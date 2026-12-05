@@ -12,35 +12,44 @@ data class BrioPalette(
     val background: Color,
     val surface: Color,
     val surfaceElevated: Color,
+    val glassNav: Color,
     val pink: Color,
     val blue: Color,
     val textPrimary: Color,
     val textSecondary: Color,
-    val border: Color
+    val border: Color,
+    val focusFill: Color,
+    val focusText: Color
 )
 
 val BrioLightPalette = BrioPalette(
     isDark = false,
-    background = Color(0xFFF4F5F7),
+    background = Color(0xFFF2F3F7),
     surface = Color(0xFFFFFFFF),
-    surfaceElevated = Color(0xFFE9ECF0),
+    surfaceElevated = Color(0xFFE7E9F0),
+    glassNav = Color(0xEBFFFFFF),
     pink = Color(0xFFFB7299),
     blue = Color(0xFF00AEEC),
-    textPrimary = Color(0xFF18191C),
-    textSecondary = Color(0xFF61666D),
-    border = Color(0x18000000)
+    textPrimary = Color(0xFF141518),
+    textSecondary = Color(0xFF6B7280),
+    border = Color(0x14000000),
+    focusFill = Color(0xFFFB7299),
+    focusText = Color(0xFFFFFFFF)
 )
 
 val BrioDarkPalette = BrioPalette(
     isDark = true,
-    background = Color(0xFF121418),
-    surface = Color(0xFF1D2129),
-    surfaceElevated = Color(0xFF282E38),
+    background = Color(0xFF0C0D10),
+    surface = Color(0xFF181A20),
+    surfaceElevated = Color(0xFF252832),
+    glassNav = Color(0xD81B1E26),
     pink = Color(0xFFFB7299),
     blue = Color(0xFF00AEEC),
-    textPrimary = Color(0xFFF1F2F3),
-    textSecondary = Color(0xFF9499A0),
-    border = Color(0x24FFFFFF)
+    textPrimary = Color(0xFFF5F6F8),
+    textSecondary = Color(0xFF98A0AE),
+    border = Color(0x1EFFFFFF),
+    focusFill = Color(0xFFFFFFFF),
+    focusText = Color(0xFF111216)
 )
 
 val LocalBrioPalette = staticCompositionLocalOf { BrioLightPalette }

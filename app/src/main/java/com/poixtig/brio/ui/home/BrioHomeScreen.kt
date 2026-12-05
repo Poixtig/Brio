@@ -354,13 +354,13 @@ fun BrioHomeScreen(
             Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            // Bilibili Tablet HD Style Top Navigation Bar
+            // Apple tvOS Floating Capsule Navigation Bar
             Row(
                 Modifier.fillMaxWidth()
-                    .shadow(3.dp, RoundedCornerShape(16.dp))
-                    .background(p.surface, RoundedCornerShape(16.dp))
-                    .border(1.dp, p.border, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .shadow(10.dp, RoundedCornerShape(28.dp))
+                    .background(p.glassNav, RoundedCornerShape(28.dp))
+                    .border(1.dp, p.border, RoundedCornerShape(28.dp))
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -605,11 +605,10 @@ private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val cardScale by animateFloatAsState(
-        targetValue = if (focused) 1.048f else 1.0f,
+        targetValue = if (focused) 1.06f else 1.0f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
         label = "card_scale"
     )
-    val borderColor by animateColorAsState(targetValue = if (focused) p.pink else p.border, label = "card_border")
     val titleColor by animateColorAsState(targetValue = if (focused) p.pink else p.textPrimary, label = "card_title")
     val pubTxt = remember(card.pubDate) { formatPubDate(card.pubDate) }
 
@@ -617,30 +616,38 @@ private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .scale(cardScale)
-            .shadow(if (focused) 16.dp else 2.dp, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                     onClick(); true
                 } else false
-            }
-            .background(p.surface, RoundedCornerShape(12.dp))
-            .border(if (focused) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
-            .padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            },
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp)).background(p.surfaceElevated)) {
+        // Apple tvOS borderless full-bleed floating artwork
+        Box(
+            Modifier.fillMaxWidth()
+                .aspectRatio(16f / 10f)
+                .shadow(if (focused) 22.dp else 4.dp, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(p.surfaceElevated)
+                .border(
+                    width = if (focused) 2.5.dp else 0.5.dp,
+                    color = if (focused) (if (p.isDark) Color.White else p.pink) else p.border,
+                    shape = RoundedCornerShape(14.dp)
+                )
+        ) {
             AsyncImage(
                 model = ImageRequest.Builder(ctx).data(card.coverUrl).size(384, 240).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
             Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(36.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
             )
             Row(
-                Modifier.align(Alignment.BottomStart).padding(horizontal = 7.dp, vertical = 4.dp),
+                Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -649,15 +656,15 @@ private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
             }
             if (card.durationSec > 0) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).padding(5.dp)
-                        .background(Color(0xC0000000), RoundedCornerShape(5.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                    Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                        .background(Color(0xB8000000), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(formatDur(card.durationSec), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
-        Column(Modifier.padding(horizontal = 3.dp, vertical = 1.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 card.title, color = titleColor, fontSize = 13.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
@@ -665,15 +672,14 @@ private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
                 modifier = Modifier.height(34.dp)
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
-                    Box(Modifier.background(p.pink.copy(alpha = 0.14f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)) {
-                        Text("UP", color = p.pink, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Text(card.authorName.ifBlank { "哔哩哔哩" }, color = p.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                Text(
+                    card.authorName.ifBlank { "哔哩哔哩" },
+                    color = p.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 if (pubTxt.isNotBlank()) {
                     Spacer(Modifier.width(6.dp))
-                    Text(pubTxt, color = p.textSecondary, fontSize = 10.sp, maxLines = 1)
+                    Text(pubTxt, color = p.textSecondary.copy(alpha = 0.85f), fontSize = 10.sp, maxLines = 1)
                 }
             }
         }

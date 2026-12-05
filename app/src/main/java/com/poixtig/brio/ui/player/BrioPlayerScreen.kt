@@ -354,6 +354,28 @@ fun BrioPlayerScreen(
             .focusable()
             .onPreviewKeyEvent { ev ->
                 val code = ev.nativeKeyEvent.keyCode
+                // Direct single-BACK handling on KeyDown: 1 press immediately closes detail/menu/info bar and resumes playback!
+                if (code == KeyEvent.KEYCODE_BACK && ev.type == KeyEventType.KeyDown) {
+                    when {
+                        detailSheetOpen -> {
+                            detailSheetOpen = false
+                            if (!playerState.isPlaying) playerHost.exoPlayer.playWhenReady = true
+                            scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
+                            return@onPreviewKeyEvent true
+                        }
+                        menuDrawerOpen -> {
+                            menuDrawerOpen = false
+                            scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
+                            return@onPreviewKeyEvent true
+                        }
+                        pausedBarVisible -> {
+                            pausedBarVisible = false
+                            if (!playerState.isPlaying) playerHost.exoPlayer.playWhenReady = true
+                            scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                }
                 if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
                     if (menuDrawerOpen || pausedBarVisible || detailSheetOpen) {
                         if (ev.type == KeyEventType.KeyUp) okDownOnRoot = false
@@ -578,8 +600,8 @@ fun BrioPlayerScreen(
         ) {
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Color(0xE6121418))
-                    .padding(horizontal = 28.dp, vertical = 16.dp),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0B0F), Color(0xF20A0B0F))))
+                    .padding(start = 32.dp, end = 32.dp, top = 28.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -614,7 +636,8 @@ fun BrioPlayerScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     BrioFocusPill(if (playerState.isPlaying) "收起信息栏" else "继续播放", active = true, modifier = Modifier.focusRequester(pauseFirstFocus)) {
                         pausedBarVisible = false
-                        if (!playerState.isPlaying) playerHost.exoPlayer.playWhenReady = true
+                        playerHost.exoPlayer.playWhenReady = true
+                        scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
                     }
                     BrioFocusPill("视频详情") { pausedBarVisible = false; detailSheetOpen = true }
                     BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } }

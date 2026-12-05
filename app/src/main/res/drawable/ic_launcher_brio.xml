@@ -1,10 +1,20 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:fillColor="#FB7299" android:pathData="M0,0h108v108h-108z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M34,36 L44,46 L64,46 L74,36 L78,40 L69,49 L76,49 C80.4,49 84,52.6 84,57 L84,74 C84,78.4 80.4,82 76,82 L32,82 C27.6,82 24,78.4 24,74 L24,57 C24,52.6 27.6,49 32,49 L39,49 L30,40 Z"/>
-    <path android:fillColor="#FB7299" android:pathData="M34,57 C34,55.3 35.3,54 37,54 L71,54 C72.7,54 74,55.3 74,57 L74,73 C74,74.7 72.7,76 71,76 L37,76 C35.3,76 34,74.7 34,73 Z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M43,62 L47,62 L47,69 L43,69 Z M61,62 L65,62 L65,69 L61,69 Z"/>
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Sakura-pink Apple tvOS style rounded canvas -->
+    <path android:fillColor="#FB7299" android:pathData="M0,0h120v120h-120z"/>
+    <path android:fillColor="#18FFFFFF" android:pathData="M0,0h120v52C90,64 30,64 0,52z"/>
+    <!-- Exact redrawn Bilibili Little TV (scaled nicely into safe zone) -->
+    <group android:translateX="14" android:translateY="15" android:scaleX="0.76" android:scaleY="0.76">
+        <path android:pathData="M 38 32 L 24 14" android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
+        <path android:pathData="M 82 32 L 96 14" android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
+        <path android:pathData="M 32,32 L 88,32 A 16,16 0 0 1 104,48 L 104,80 A 16,16 0 0 1 88,96 L 32,96 A 16,16 0 0 1 16,80 L 16,48 A 16,16 0 0 1 32,32 Z"
+            android:strokeColor="#FFFFFF" android:strokeWidth="7" android:fillColor="#00000000"/>
+        <path android:pathData="M 34 96 L 30 105 M 86 96 L 90 105" android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M 43,54 A 4,4 0 0 1 47,58 L 47,64 A 4,4 0 0 1 43,68 A 4,4 0 0 1 39,64 L 39,58 A 4,4 0 0 1 43,54 Z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M 77,54 A 4,4 0 0 1 81,58 L 81,64 A 4,4 0 0 1 77,68 A 4,4 0 0 1 73,64 L 73,58 A 4,4 0 0 1 77,54 Z"/>
+        <path android:pathData="M 52 72 Q 56 78 60 72 Q 64 78 68 72" android:strokeColor="#FFFFFF" android:strokeWidth="4.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+    </group>
 </vector>

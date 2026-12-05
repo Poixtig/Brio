@@ -97,21 +97,21 @@ fun BrioFocusPill(
     val p = LocalBrioPalette.current
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.055f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (focused) 1.06f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
         label = "pill_scale"
     )
     val bg by animateColorAsState(
         targetValue = when {
-            focused -> p.pink
-            active -> p.pink.copy(alpha = 0.16f)
-            else -> p.surfaceElevated
+            focused -> p.focusFill
+            active -> p.pink.copy(alpha = if (p.isDark) 0.22f else 0.14f)
+            else -> p.surfaceElevated.copy(alpha = if (p.isDark) 0.72f else 0.85f)
         },
         label = "pill_bg"
     )
     val fg by animateColorAsState(
         targetValue = when {
-            focused -> Color.White
+            focused -> p.focusText
             active -> p.pink
             else -> p.textPrimary
         },
@@ -120,7 +120,7 @@ fun BrioFocusPill(
     Box(
         modifier = modifier
             .scale(scale)
-            .shadow(if (focused) 8.dp else 0.dp, RoundedCornerShape(10.dp))
+            .shadow(if (focused) 12.dp else 0.dp, RoundedCornerShape(999.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
@@ -128,9 +128,17 @@ fun BrioFocusPill(
                     onClick(); true
                 } else false
             }
-            .background(bg, RoundedCornerShape(10.dp))
-            .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else if (active) p.pink.copy(alpha = 0.4f) else p.border, RoundedCornerShape(10.dp))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .background(bg, RoundedCornerShape(999.dp))
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = when {
+                    focused -> if (p.isDark) Color.White else p.pink
+                    active -> p.pink.copy(alpha = 0.35f)
+                    else -> p.border
+                },
+                shape = RoundedCornerShape(999.dp)
+            )
+            .padding(horizontal = 15.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = fg, fontSize = 13.sp, fontWeight = if (focused || active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
