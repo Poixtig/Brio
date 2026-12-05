@@ -220,7 +220,8 @@ class BiliApiClient(
                         authorMid = owner?.optLong("mid", 0L) ?: 0L,
                         durationSec = o.optLong("duration", 0L),
                         viewCount = stat?.optLong("view", 0L) ?: 0L,
-                        danmakuCount = stat?.optLong("danmaku", 0L) ?: 0L
+                        danmakuCount = stat?.optLong("danmaku", 0L) ?: 0L,
+                        pubDate = o.optLong("pubdate", 0L)
                     ))
                 }
                 BrioDiagnostics.log("Feed", "Recommend idx=$freshIdx count=${out.size}")
@@ -388,7 +389,8 @@ class BiliApiClient(
                         authorMid = o.optLong("mid", 0L),
                         durationSec = parseDurationText(o.optString("duration")),
                         viewCount = o.optLong("play", 0L),
-                        danmakuCount = o.optLong("danmaku", 0L)
+                        danmakuCount = o.optLong("danmaku", 0L),
+                        pubDate = o.optLong("pubdate", 0L)
                     ))
                 }
                 BrioDiagnostics.log("Search", "q=$keyword count=${out.size}")
@@ -844,7 +846,8 @@ class BiliApiClient(
                         authorMid = mid,
                         durationSec = parseDurationText(o.optString("length")),
                         viewCount = o.optLong("play", 0L),
-                        danmakuCount = o.optLong("video_review", 0L)
+                        danmakuCount = o.optLong("video_review", 0L),
+                        pubDate = o.optLong("created", 0L)
                     ))
                 }
                 BrioDiagnostics.log("UpSpace", "mid=$mid pn=$page count=${out.size}")
@@ -1016,6 +1019,99 @@ class BiliApiClient(
                 if (out.isEmpty()) error("未解析到可用 PGC 播放流")
                 BrioDiagnostics.log("Player", "PGC PlayUrl ok epId=$epId streams=${out.size}")
                 BiliPlayBundle(out, 0L)
+            }
+        }
+    }
+
+    suspend fun fetchPgcIndex(seasonType: Int, page: Int = 1): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/pgc/season/index/result?st=$seasonType&season_type=$seasonType&type=1&order=2&page=$page&pagesize=20"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()
+                val out = ArrayList<BiliPgcSearchItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val sid = o.optLong("season_id", 0L)
+                    if (sid <= 0L) continue
+                    val sc = o.optString("score")
+                    out.add(BiliPgcSearchItem(
+                        seasonId = sid,
+                        title = o.optString("title"),
+                        coverUrl = o.optString("cover").fixHttps(),
+                        badge = o.optString("badge"),
+                        score = if (sc.isNotBlank() && sc != "0") "${sc}分" else "",
+                        desc = o.optString("index_show").ifBlank { o.optString("subTitle") },
+                        seasonTypeName = ""
+                    ))
+                }
+                BrioDiagnostics.log("PGC", "Index st=$seasonType p=$page count=${out.size}")
+                out
+            }
+        }
+    }
+
+    suspend fun fetchPgcRank(seasonType: Int): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/pgc/web/rank/list?day=3&season_type=$seasonType"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("result")?.optJSONArray("list") ?: return@use emptyList()
+                val out = ArrayList<BiliPgcSearchItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val sid = o.optLong("season_id", 0L)
+                    if (sid <= 0L) continue
+                    val idxShow = o.optJSONObject("new_ep")?.optString("index_show").orEmpty()
+                    out.add(BiliPgcSearchItem(
+                        seasonId = sid,
+                        title = o.optString("title"),
+                        coverUrl = o.optString("cover").fixHttps(),
+                        badge = o.optString("badge").ifBlank { "TOP ${i + 1}" },
+                        score = o.optString("rating"),
+                        desc = idxShow,
+                        seasonTypeName = ""
+                    ))
+                }
+                BrioDiagnostics.log("PGC", "Rank st=$seasonType count=${out.size}")
+                out
+            }
+        }
+    }
+
+    suspend fun fetchPgcTimeline(): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/pgc/web/timeline?types=1&before=3&after=3"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val days = JSONObject(resp.body?.string().orEmpty()).optJSONArray("result") ?: return@use emptyList()
+                val out = ArrayList<BiliPgcSearchItem>()
+                for (d in 0 until days.length()) {
+                    val dayObj = days.optJSONObject(d) ?: continue
+                    val dateLabel = if (dayObj.optInt("is_today") == 1) "今天" else dayObj.optString("date")
+                    val eps = dayObj.optJSONArray("episodes") ?: continue
+                    for (i in 0 until eps.length()) {
+                        val e = eps.optJSONObject(i) ?: continue
+                        val sid = e.optLong("season_id", 0L)
+                        if (sid <= 0L) continue
+                        val pubTime = e.optString("pub_time")
+                        val pubIdx = e.optString("pub_index")
+                        out.add(BiliPgcSearchItem(
+                            seasonId = sid,
+                            title = e.optString("title"),
+                            coverUrl = e.optString("square_cover").ifBlank { e.optString("cover") }.fixHttps(),
+                            badge = "$dateLabel $pubTime".trim(),
+                            score = "",
+                            desc = pubIdx,
+                            seasonTypeName = ""
+                        ))
+                    }
+                }
+                BrioDiagnostics.log("PGC", "Timeline count=${out.size}")
+                out
             }
         }
     }

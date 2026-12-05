@@ -501,7 +501,8 @@ fun BrioSearchOverlay(
                                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp))
                                         )
                                         Text(item.title, color = if (f) p.pink else p.textPrimary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.height(32.dp))
-                                        Text("UP · ${item.authorName}", color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        val pt = formatPubDate(item.pubDate)
+                                        Text("UP · ${item.authorName}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -574,6 +575,7 @@ fun BrioSettingsDialog(
     var lanLogUrl by remember { mutableStateOf<String?>(null) }
     var lanQr by remember { mutableStateOf<ImageBitmap?>(null) }
     var downloadPct by remember { mutableIntStateOf(-1) }
+    var checkingUpdate by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { delay(60); runCatching { firstFocus.requestFocus() } }
     DisposableEffect(Unit) { onDispose { app.lanLogServer.stop() } }
@@ -640,22 +642,36 @@ fun BrioSettingsDialog(
                     }
                 }
                 item {
-                    SettingRow("检查应用更新", if (availableUpdate != null) "发现新版本 v${availableUpdate.versionName}" else "点击检查") {
-                        if (availableUpdate != null && downloadPct < 0) {
+                    val updStatus = when {
+                        downloadPct >= 0 -> "正在加速下载 $downloadPct%"
+                        checkingUpdate -> "正在 6 镜像并发测速..."
+                        availableUpdate != null -> "发现新版本 v${availableUpdate.versionName}（点击下载）"
+                        else -> "点击立即检查"
+                    }
+                    SettingRow("检查应用更新", updStatus) {
+                        if (checkingUpdate || downloadPct >= 0) return@SettingRow
+                        if (availableUpdate != null) {
                             downloadPct = 0
+                            onToast("正在通过最快镜像下载 v${availableUpdate.versionName}...")
                             scope.launch {
                                 BrioUpdater.downloadApk(ctx, app.httpClient, availableUpdate) { downloadPct = it }
                                     .onSuccess { f -> downloadPct = -1; BrioUpdater.launchInstaller(ctx, f) }
                                     .onFailure { downloadPct = -1; onToast("下载失败：${it.message}") }
                             }
                         } else {
+                            checkingUpdate = true
+                            onToast("正在 6 镜像并发检测更新...")
                             scope.launch {
                                 BrioUpdater.checkLatest(app.httpClient)
                                     .onSuccess { info ->
+                                        checkingUpdate = false
                                         onUpdateFound(info)
-                                        onToast(if (info != null) "发现新版本 v${info.versionName}，再按确认下载" else "当前已是最新版本")
+                                        onToast(if (info != null) "发现新版本 v${info.versionName}（${info.sourceLabel}），再按确认下载" else "当前已是最新版本")
                                     }
-                                    .onFailure { onToast("检查更新失败：${it.message}") }
+                                    .onFailure {
+                                        checkingUpdate = false
+                                        onToast("检查更新失败：${it.message}")
+                                    }
                             }
                         }
                     }

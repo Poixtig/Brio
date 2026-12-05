@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Brush
 import com.poixtig.brio.ui.components.BrioSeekCenterBadge
 import com.poixtig.brio.ui.components.BrioTvLoadingIndicator
+import com.poixtig.brio.ui.components.formatPubDate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -116,6 +117,11 @@ fun BrioPlayerScreen(
     var okHoldJob by remember { mutableStateOf<Job?>(null) }
     var tripleChargeProgress by remember { mutableFloatStateOf(-1f) }
     var okConsumedAsLongPress by remember { mutableStateOf(false) }
+    var okDownOnRoot by remember { mutableStateOf(false) }
+    var udHoldJob by remember { mutableStateOf<Job?>(null) }
+    var udConsumedAsLongPress by remember { mutableStateOf(false) }
+    var activeCid by remember { mutableLongStateOf(0L) }
+    val loadedDmSegs = remember { mutableSetOf<Int>() }
 
     fun showToast(m: String) {
         toastMsg = m
@@ -218,12 +224,22 @@ fun BrioPlayerScreen(
         showTitleBanner = true
         scope.launch { delay(2_800L); showTitleBanner = false }
 
-        // Prefetch segment 1 & 2 danmaku + related videos in background
+        activeCid = targetCid
+        loadedDmSegs.clear()
+        // Fetch current & next danmaku segments with Cookie for full pool, and merge both into live timeline!
         scope.launch {
-            val seg1 = BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, 1)
-            val filtered = BiliDanmakuRepo.applyFilters(seg1, settings.danmakuDedupMerge, settings.danmakuBlockColor)
-            danmakuViewRef?.setTimeline(filtered, startMs)
-            BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, 2)
+            val ck = app.preferences.settings.value.buildCookieHeader()
+            val curSeg = ((startMs / 360_000L).toInt() + 1).coerceAtLeast(1)
+            loadedDmSegs.add(curSeg)
+            val segA = BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, curSeg, ck)
+            val fA = BiliDanmakuRepo.applyFilters(segA, settings.danmakuDedupMerge, settings.danmakuBlockColor)
+            danmakuViewRef?.setTimeline(fA, startMs)
+            val nextSeg = curSeg + 1
+            if (loadedDmSegs.add(nextSeg)) {
+                val segB = BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, nextSeg, ck)
+                val fB = BiliDanmakuRepo.applyFilters(segB, settings.danmakuDedupMerge, settings.danmakuBlockColor)
+                danmakuViewRef?.appendTimeline(fB)
+            }
         }
         scope.launch {
             relatedVideos = app.apiClient.fetchRelatedVideos(card.bvid).getOrDefault(emptyList())
@@ -253,6 +269,20 @@ fun BrioPlayerScreen(
             currentPosMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
             bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L)
             tick++
+            val cidNow = activeCid
+            if (cidNow > 0L) {
+                val curSeg = ((currentPosMs / 360_000L).toInt() + 1).coerceAtLeast(1)
+                for (sIdx in listOf(curSeg, curSeg + 1)) {
+                    if (loadedDmSegs.add(sIdx)) {
+                        scope.launch {
+                            val ck = app.preferences.settings.value.buildCookieHeader()
+                            val raw = BiliDanmakuRepo.fetchSegment(app.httpClient, cidNow, sIdx, ck)
+                            val flt = BiliDanmakuRepo.applyFilters(raw, settings.danmakuDedupMerge, settings.danmakuBlockColor)
+                            danmakuViewRef?.appendTimeline(flt)
+                        }
+                    }
+                }
+            }
             if (tick % 30 == 0 && playerState.isPlaying) {
                 val d = detail
                 if (d != null) app.apiClient.reportHeartbeat(d.aid, d.cid, currentPosMs / 1000L)
@@ -325,9 +355,13 @@ fun BrioPlayerScreen(
             .onPreviewKeyEvent { ev ->
                 val code = ev.nativeKeyEvent.keyCode
                 if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen) return@onPreviewKeyEvent false
+                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen) {
+                        if (ev.type == KeyEventType.KeyUp) okDownOnRoot = false
+                        return@onPreviewKeyEvent false
+                    }
                     if (ev.type == KeyEventType.KeyDown) {
                         if (ev.nativeKeyEvent.repeatCount == 0) {
+                            okDownOnRoot = true
                             okConsumedAsLongPress = false
                             okHoldJob?.cancel()
                             okHoldJob = scope.launch {
@@ -351,6 +385,8 @@ fun BrioPlayerScreen(
                         }
                         return@onPreviewKeyEvent true
                     } else if (ev.type == KeyEventType.KeyUp) {
+                        if (!okDownOnRoot) return@onPreviewKeyEvent false
+                        okDownOnRoot = false
                         okHoldJob?.cancel()
                         okHoldJob = null
                         if (tripleChargeProgress >= 0f) {
@@ -363,6 +399,38 @@ fun BrioPlayerScreen(
                         return@onPreviewKeyEvent true
                     }
                 }
+
+                if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen) return@onPreviewKeyEvent false
+                    if (ev.type == KeyEventType.KeyDown) {
+                        if (ev.nativeKeyEvent.repeatCount == 0) {
+                            udConsumedAsLongPress = false
+                            udHoldJob?.cancel()
+                            udHoldJob = scope.launch {
+                                delay(450L)
+                                udConsumedAsLongPress = true
+                                if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                    if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } else showToast("已是最后一条")
+                                } else {
+                                    if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } else showToast("已是第一条")
+                                }
+                            }
+                        }
+                        return@onPreviewKeyEvent true
+                    } else if (ev.type == KeyEventType.KeyUp) {
+                        udHoldJob?.cancel()
+                        udHoldJob = null
+                        if (!udConsumedAsLongPress) {
+                            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                pausedBarVisible = true
+                            } else {
+                                showToast("长按上/下键切换视频，短按下键查看视频信息")
+                            }
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                }
+
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_MENU) {
                     menuDrawerOpen = !menuDrawerOpen
@@ -371,14 +439,6 @@ fun BrioPlayerScreen(
                 }
                 if (menuDrawerOpen || pausedBarVisible || detailSheetOpen) return@onPreviewKeyEvent false
                 when (code) {
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } else showToast("已是最后一条")
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } else showToast("已是第一条")
-                        true
-                    }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> { stepSeek(true); true }
                     KeyEvent.KEYCODE_DPAD_LEFT -> { stepSeek(false); true }
                     else -> false
@@ -425,7 +485,9 @@ fun BrioPlayerScreen(
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(curCard?.title.orEmpty(), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("UP · ${curCard?.authorName.orEmpty()}  ·  ${curStream?.displayLabel ?: settings.qualityPref.label}", color = p.pink, fontSize = 11.sp)
+                val pub = formatPubDate(detail?.pubDate ?: curCard?.pubDate ?: 0L)
+                val pubPart = if (pub.isNotBlank()) "  ·  发布于 $pub" else ""
+                Text("UP · ${curCard?.authorName.orEmpty()}$pubPart  ·  ${curStream?.displayLabel ?: settings.qualityPref.label}", color = p.pink, fontSize = 11.sp)
             }
         }
 
@@ -436,7 +498,9 @@ fun BrioPlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center)
         ) {
-            BrioTvLoadingIndicator(label = loadingHint ?: "努力缓冲中...")
+            val mbps = playerHost.estimatedBandwidthBps() / 8_000_000.0
+            val spd = if (mbps >= 1.0) "%.1f MB/s".format(mbps) else if (mbps > 0.05) "${(mbps * 1024).toInt()} KB/s" else ""
+            BrioTvLoadingIndicator(label = loadingHint ?: "正在缓冲...", speedText = spd)
         }
 
         // Center animated fast-forward / rewind chevrons HUD
@@ -447,11 +511,13 @@ fun BrioPlayerScreen(
             modifier = Modifier.align(Alignment.Center)
         ) {
             val deltaSec = ((seekPreviewMs - seekOriginMs) / 1000L).toInt()
+            val dur = playerState.durationMs.coerceAtLeast(1L)
             BrioSeekCenterBadge(
                 isForward = seekIsForward,
                 deltaSec = deltaSec,
                 targetTimeText = formatTime(seekPreviewMs),
-                totalTimeText = formatTime(playerState.durationMs)
+                totalTimeText = formatTime(playerState.durationMs),
+                ratio = (seekPreviewMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
             )
         }
 
@@ -517,7 +583,19 @@ fun BrioPlayerScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(curCard?.title.orEmpty(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(curCard?.title.orEmpty(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val pt = formatPubDate(detail?.pubDate ?: curCard?.pubDate ?: 0L)
+                        val meta = buildString {
+                            append("UP：${detail?.authorName ?: curCard?.authorName.orEmpty()}")
+                            if (pt.isNotBlank()) append("  ·  发布于 $pt")
+                            val vc = detail?.viewCount ?: curCard?.viewCount ?: 0L
+                            if (vc > 0L) append("  ·  播放 ${formatStat(vc)}")
+                            val lc = detail?.likeCount ?: 0L
+                            if (lc > 0L) append("  ·  点赞 ${formatStat(lc)}")
+                        }
+                        Text(meta, color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     Spacer(Modifier.width(12.dp))
                     Text(
                         "${curStream?.displayLabel ?: settings.qualityPref.label} · ${settings.playbackSpeed}x",
@@ -534,8 +612,9 @@ fun BrioPlayerScreen(
                     Text(formatTime(dur), color = Color(0xCCFFFFFF), fontSize = 12.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BrioFocusPill("继续播放", active = true, modifier = Modifier.focusRequester(pauseFirstFocus)) {
-                        pausedBarVisible = false; playerHost.togglePlayPause()
+                    BrioFocusPill(if (playerState.isPlaying) "收起信息栏" else "继续播放", active = true, modifier = Modifier.focusRequester(pauseFirstFocus)) {
+                        pausedBarVisible = false
+                        if (!playerState.isPlaying) playerHost.exoPlayer.playWhenReady = true
                     }
                     BrioFocusPill("视频详情") { pausedBarVisible = false; detailSheetOpen = true }
                     BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } }

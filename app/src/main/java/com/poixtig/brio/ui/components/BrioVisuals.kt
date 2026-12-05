@@ -14,11 +14,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -29,9 +27,32 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.poixtig.brio.ui.theme.LocalBrioPalette
-import kotlin.math.abs
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
-/** Crisp vector little-TV brand icon */
+/** Shared Bilibili-style relative/date publish timestamp formatter */
+fun formatPubDate(sec: Long): String {
+    if (sec <= 0L) return ""
+    val nowSec = System.currentTimeMillis() / 1000L
+    val diff = (nowSec - sec).coerceAtLeast(0L)
+    return when {
+        diff < 60L -> "刚刚"
+        diff < 3600L -> "${diff / 60L}分钟前"
+        diff < 86400L -> "${diff / 3600L}小时前"
+        diff < 172800L -> "昨天"
+        diff < 604800L -> "${diff / 86400L}天前"
+        else -> runCatching {
+            val nowCal = Calendar.getInstance()
+            val tCal = Calendar.getInstance().apply { timeInMillis = sec * 1000L }
+            val pattern = if (nowCal.get(Calendar.YEAR) == tCal.get(Calendar.YEAR)) "MM-dd" else "yyyy-MM-dd"
+            SimpleDateFormat(pattern, Locale.CHINA).format(Date(sec * 1000L))
+        }.getOrDefault("")
+    }
+}
+
+/** Authentic Bilibili vector little-TV icon */
 @Composable
 fun BrioLittleTvLogo(modifier: Modifier = Modifier, size: Dp = 26.dp, tint: Color = Color(0xFFFB7299)) {
     Canvas(modifier = modifier.size(size)) {
@@ -52,172 +73,182 @@ fun BrioLittleTvLogo(modifier: Modifier = Modifier, size: Dp = 26.dp, tint: Colo
     }
 }
 
-/** Cold-start brand splash screen (masks initial 2.4s WBI + Recommend preload) */
+/** Authentic Official Bilibili-style clean Splash Screen (solid light/dark bg, iconic pink TV + blinking eyes, zero gimmicks) */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun BrioSplashScreen(statusText: String = "正在为您准备精彩内容...") {
+fun BrioSplashScreen() {
     val p = LocalBrioPalette.current
-    val inf = rememberInfiniteTransition(label = "splash")
-    val logoScale by inf.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "sp_scale"
-    )
-    val dotPhase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(750, easing = LinearEasing)),
-        label = "sp_dots"
-    )
-
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(
-                if (p.isDark) listOf(Color(0xFF14171F), Color(0xFF0E1015))
-                else listOf(Color(0xFFFFF5F8), Color(0xFFF4F5F7))
-            )
+    val inf = rememberInfiniteTransition(label = "bili_splash")
+    val blink by inf.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.15f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 2200
+                1f at 0
+                1f at 1650
+                0.15f at 1800
+                1f at 1950
+                1f at 2200
+            }
         ),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Box(
-                Modifier.size(92.dp).scale(logoScale)
-                    .background(p.pink.copy(alpha = 0.13f), RoundedCornerShape(26.dp))
-                    .border(2.dp, p.pink.copy(alpha = 0.35f), RoundedCornerShape(26.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                BrioLittleTvLogo(size = 54.dp, tint = p.pink)
+        label = "tv_blink"
+    )
+    val pink = Color(0xFFFB7299)
+
+    Box(Modifier.fillMaxSize().background(p.background), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Canvas(Modifier.size(84.dp, 74.dp)) {
+                val w = size.width
+                val h = size.height
+                val antStroke = w * 0.07f
+                // Iconic tilted antennas
+                drawLine(pink, Offset(w * 0.27f, h * 0.06f), Offset(w * 0.41f, h * 0.25f), strokeWidth = antStroke, cap = StrokeCap.Round)
+                drawLine(pink, Offset(w * 0.73f, h * 0.06f), Offset(w * 0.59f, h * 0.25f), strokeWidth = antStroke, cap = StrokeCap.Round)
+                // Solid rounded pink TV shell
+                drawRoundRect(
+                    color = pink,
+                    topLeft = Offset(w * 0.06f, h * 0.24f),
+                    size = Size(w * 0.88f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f)
+                )
+                // Clean inner screen
+                drawRoundRect(
+                    color = if (p.isDark) Color(0xFF181A20) else Color.White,
+                    topLeft = Offset(w * 0.15f, h * 0.34f),
+                    size = Size(w * 0.70f, h * 0.48f),
+                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f)
+                )
+                // Blinking happy eyes
+                val eyeH = h * 0.08f * blink
+                val eyeY = h * 0.58f
+                drawLine(pink, Offset(w * 0.29f, eyeY - eyeH), Offset(w * 0.38f, eyeY + eyeH * 0.4f), strokeWidth = antStroke * 0.85f, cap = StrokeCap.Round)
+                drawLine(pink, Offset(w * 0.71f, eyeY - eyeH), Offset(w * 0.62f, eyeY + eyeH * 0.4f), strokeWidth = antStroke * 0.85f, cap = StrokeCap.Round)
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Brio", color = p.pink, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
-                Text("清爽流畅的大屏哔哩哔哩体验", color = p.textSecondary, fontSize = 14.sp)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (i in 0..2) {
-                    val d = abs(dotPhase - i.toFloat()).coerceAtMost(1.5f)
-                    val a = (1f - d * 0.55f).coerceIn(0.25f, 1f)
-                    val c = if (i == 1) p.blue else p.pink
-                    Box(Modifier.size(8.dp).background(c.copy(alpha = a), CircleShape))
-                }
-            }
-            Text(statusText, color = p.textSecondary, fontSize = 12.sp)
+            Text("Brio", color = pink, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
         }
+        Text(
+            "干杯 []~(￣▽￣)~*",
+            color = p.textSecondary.copy(alpha = 0.72f),
+            fontSize = 12.sp,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp)
+        )
     }
 }
 
-/** Refined Bilibili-style vector loading/buffering HUD (zero GIF/bitmap overhead) */
+/** Authentic Official Bilibili Player Buffering Indicator: lightweight floating pink ring + little TV + live speed (no clunky box!) */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun BrioTvLoadingIndicator(label: String, modifier: Modifier = Modifier) {
-    val inf = rememberInfiniteTransition(label = "brio_load")
+fun BrioTvLoadingIndicator(label: String, speedText: String = "", modifier: Modifier = Modifier) {
+    val inf = rememberInfiniteTransition(label = "bili_buf")
     val rot by inf.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
-        label = "ring_rot"
+        animationSpec = infiniteRepeatable(tween(880, easing = LinearEasing)),
+        label = "spin"
     )
-    val bounce by inf.animateFloat(
-        initialValue = -2.2f,
-        targetValue = 2.2f,
-        animationSpec = infiniteRepeatable(tween(440, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "tv_bounce"
-    )
-    val dotPhase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(720, easing = LinearEasing)),
-        label = "dot_phase"
+    val bob by inf.animateFloat(
+        initialValue = -1.8f,
+        targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(tween(460, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "bob"
     )
     val pink = Color(0xFFFB7299)
-    val blue = Color(0xFF00AEEC)
 
     Column(
         modifier = modifier
-            .background(Color(0xDC121418), RoundedCornerShape(18.dp))
-            .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp))
-            .padding(horizontal = 26.dp, vertical = 18.dp),
+            .background(Color(0x99000000), RoundedCornerShape(12.dp))
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
-                val stroke = 3.5.dp.toPx()
-                drawCircle(color = Color(0x24FFFFFF), style = Stroke(width = stroke))
-                drawArc(pink, startAngle = rot, sweepAngle = 125f, useCenter = false, style = Stroke(width = stroke, cap = StrokeCap.Round))
-                drawArc(blue, startAngle = rot + 185f, sweepAngle = 75f, useCenter = false, style = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round))
+                val st = 3.dp.toPx()
+                drawCircle(color = Color(0x33FFFFFF), style = Stroke(width = st))
+                drawArc(
+                    color = pink,
+                    startAngle = rot,
+                    sweepAngle = 105f,
+                    useCenter = false,
+                    style = Stroke(width = st, cap = StrokeCap.Round)
+                )
+                // Clean little white TV inside
                 val cx = size.width / 2f
-                val cy = size.height / 2f + bounce.dp.toPx() * 0.55f
-                val tw = size.width * 0.45f
-                val th = size.height * 0.34f
-                val st = 2.2.dp.toPx()
-                // Antennas
-                drawLine(pink, Offset(cx - tw * 0.28f, cy - th * 0.86f), Offset(cx - tw * 0.08f, cy - th * 0.50f), strokeWidth = st, cap = StrokeCap.Round)
-                drawLine(blue, Offset(cx + tw * 0.28f, cy - th * 0.86f), Offset(cx + tw * 0.08f, cy - th * 0.50f), strokeWidth = st, cap = StrokeCap.Round)
-                // TV Frame
+                val cy = size.height / 2f + bob.dp.toPx() * 0.45f
+                val tw = size.width * 0.42f
+                val th = size.height * 0.30f
+                val tSt = 1.8.dp.toPx()
+                drawLine(Color.White, Offset(cx - tw * 0.26f, cy - th * 0.85f), Offset(cx - tw * 0.08f, cy - th * 0.50f), strokeWidth = tSt, cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(cx + tw * 0.26f, cy - th * 0.85f), Offset(cx + tw * 0.08f, cy - th * 0.50f), strokeWidth = tSt, cap = StrokeCap.Round)
                 drawRoundRect(
                     color = Color.White,
                     topLeft = Offset(cx - tw / 2f, cy - th / 2f),
                     size = Size(tw, th),
-                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
-                    style = Stroke(width = st)
+                    cornerRadius = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx()),
+                    style = Stroke(width = tSt)
                 )
-                // Cute happy slanted eyes
-                drawLine(pink, Offset(cx - tw * 0.28f, cy - th * 0.05f), Offset(cx - tw * 0.12f, cy + th * 0.08f), strokeWidth = st, cap = StrokeCap.Round)
-                drawLine(pink, Offset(cx + tw * 0.28f, cy - th * 0.05f), Offset(cx + tw * 0.12f, cy + th * 0.08f), strokeWidth = st, cap = StrokeCap.Round)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            for (i in 0..2) {
-                val d = abs(dotPhase - i.toFloat()).coerceAtMost(1.5f)
-                val a = (1f - d * 0.55f).coerceIn(0.25f, 1f)
-                Box(Modifier.size(4.dp).background(pink.copy(alpha = a), CircleShape))
-            }
-        }
+        val text = if (speedText.isNotBlank()) "$label $speedText" else label
+        Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
-/** Bilibili-style long-press OK Triple-Like (一键三连) circular charge HUD */
+/** Authentic Official Bilibili Long-Press Triple-Like: 3 horizontal icons each filling a synchronized sakura-pink ring */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun BrioTripleChargeOverlay(progress: Float, modifier: Modifier = Modifier) {
     val pink = Color(0xFFFB7299)
-    val blue = Color(0xFF00AEEC)
     val clamped = progress.coerceIn(0f, 1f)
+    val inf = rememberInfiniteTransition(label = "triple_shake")
+    val shake by inf.animateFloat(
+        initialValue = -1.5f,
+        targetValue = 1.5f,
+        animationSpec = infiniteRepeatable(tween(70, easing = LinearEasing), RepeatMode.Reverse),
+        label = "sh"
+    )
+    val items = listOf("👍" to "点赞", "🪙" to "投币", "⭐" to "收藏")
 
     Column(
         modifier = modifier
-            .background(Color(0xE0121418), RoundedCornerShape(20.dp))
-            .border(1.5.dp, pink.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 28.dp, vertical = 20.dp),
+            .background(Color(0xB8000000), RoundedCornerShape(16.dp))
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val st = 5.dp.toPx()
-                drawCircle(color = Color(0x30FFFFFF), style = Stroke(width = st))
-                drawArc(
-                    brush = Brush.sweepGradient(listOf(pink, blue, pink)),
-                    startAngle = -90f,
-                    sweepAngle = 360f * clamped,
-                    useCenter = false,
-                    style = Stroke(width = st, cap = StrokeCap.Round)
-                )
+        Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
+            items.forEach { (icon, title) ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(
+                        Modifier.size(52.dp).offset(x = if (clamped < 0.99f) shake.dp else 0.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val st = 3.5.dp.toPx()
+                            drawCircle(color = Color(0x38FFFFFF), style = Stroke(width = st))
+                            drawArc(
+                                color = pink,
+                                startAngle = -90f,
+                                sweepAngle = 360f * clamped,
+                                useCenter = false,
+                                style = Stroke(width = st, cap = StrokeCap.Round)
+                            )
+                        }
+                        Text(icon, fontSize = 20.sp)
+                    }
+                    Text(title, color = if (clamped >= 0.95f) pink else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
             }
-            Text("${(clamped * 100).toInt()}%", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("👍 点赞", color = if (clamped >= 0.33f) pink else Color(0x99FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("🪙 投币", color = if (clamped >= 0.66f) pink else Color(0x99FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("⭐ 收藏", color = if (clamped >= 0.95f) pink else Color(0x99FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Text("持续按住确认键一键三连，松手取消", color = Color(0xBBFFFFFF), fontSize = 11.sp)
+        Text(
+            if (clamped >= 0.98f) "一键三连！" else "持续按住确认键三连，松手取消",
+            color = Color(0xCCFFFFFF), fontSize = 11.sp
+        )
     }
 }
 
-/** Bilibili-style center animated fast-forward / rewind badge */
+/** Authentic Official Bilibili Center Seek Pill: clean translucent pill + time + mini sakura-pink progress bar */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun BrioSeekCenterBadge(
@@ -225,45 +256,33 @@ fun BrioSeekCenterBadge(
     deltaSec: Int,
     targetTimeText: String,
     totalTimeText: String,
+    ratio: Float,
     modifier: Modifier = Modifier
 ) {
-    val inf = rememberInfiniteTransition(label = "seek_chev")
-    val phase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(520, easing = LinearEasing)),
-        label = "chev_phase"
-    )
     val pink = Color(0xFFFB7299)
-    val chev = if (isForward) "▸" else "◂"
+    val arrow = if (isForward) "▸▸" else "◂◂"
     val sign = if (deltaSec >= 0) "+${deltaSec}s" else "${deltaSec}s"
 
     Column(
         modifier = modifier
-            .background(Color(0xD8121418), RoundedCornerShape(16.dp))
-            .border(1.5.dp, pink.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 24.dp, vertical = 14.dp),
+            .background(Color(0xB8000000), RoundedCornerShape(12.dp))
+            .padding(horizontal = 22.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (i in 0..2) {
-                val idx = if (isForward) i else (2 - i)
-                val dist = abs(phase - idx.toFloat()).coerceAtMost(1.5f)
-                val alpha = (1f - dist * 0.52f).coerceIn(0.28f, 1f)
-                Text(chev, color = pink.copy(alpha = alpha), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(sign, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(arrow, color = pink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(targetTimeText, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("/ $totalTimeText", color = Color(0xAAFFFFFF), fontSize = 14.sp)
+            Text(sign, color = pink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(targetTimeText, color = pink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text("/ $totalTimeText", color = Color(0xCCFFFFFF), fontSize = 14.sp)
+        Box(Modifier.width(160.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x44FFFFFF))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(ratio.coerceIn(0f, 1f)).background(pink))
         }
     }
 }
 
-/** Pulsing skeleton placeholder grid */
+/** Clean pulsing skeleton grid */
 @Composable
 fun BrioSkeletonGrid(modifier: Modifier = Modifier) {
     val p = LocalBrioPalette.current

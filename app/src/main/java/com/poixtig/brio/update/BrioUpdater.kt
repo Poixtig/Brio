@@ -5,59 +5,85 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.poixtig.brio.BuildConfig
 import com.poixtig.brio.diag.BrioDiagnostics
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 data class BrioUpdateInfo(
     val versionCode: Int,
     val versionName: String,
     val notes: String,
     val apkUrl: String,
-    val sourceLabel: String
+    val sourceLabel: String,
+    val winnerPrefix: String = ""
 )
 
 object BrioUpdater {
     private const val RAW_URL = "https://raw.githubusercontent.com/Poixtig/Brio/main/latest.json"
-    private val MIRRORS = listOf(
-        "ghfast 镜像" to "https://ghfast.top/$RAW_URL",
-        "gh-proxy 镜像" to "https://gh-proxy.com/$RAW_URL",
-        "GitHub 直连" to RAW_URL
+    private val MIRROR_PREFIXES = listOf(
+        "gh-proxy" to "https://gh-proxy.com/",
+        "ghproxy.net" to "https://ghproxy.net/",
+        "gh.llkk.cc" to "https://gh.llkk.cc/",
+        "gh.ddlc.top" to "https://gh.ddlc.top/",
+        "ghfast" to "https://ghfast.top/",
+        "GitHub 直连" to ""
     )
 
+    @Volatile
+    private var lastFastPrefix: String = "https://gh-proxy.com/"
+
+    /** True parallel race across all mirrors: first HTTP 200 wins immediately! */
     suspend fun checkLatest(httpClient: OkHttpClient): Result<BrioUpdateInfo?> = withContext(Dispatchers.IO) {
         val quick = httpClient.newBuilder()
-            .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
             .build()
-        var lastErr: Throwable = IllegalStateException("所有更新源均超时")
-        for ((label, url) in MIRRORS) {
-            val res = runCatching {
-                val req = Request.Builder().url(url).get().header("User-Agent", "Brio-TV/${BuildConfig.VERSION_NAME}").build()
-                quick.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    val obj = JSONObject(resp.body?.string().orEmpty())
-                    val code = obj.optInt("versionCode", 0)
-                    val ver = obj.optString("versionName").orEmpty()
-                    val notes = obj.optString("notes").ifBlank { "包含体验优化与问题修复" }
-                    val apkUrl = obj.optString("apkUrl").orEmpty()
-                    BrioDiagnostics.log("Update", "Checked via $label: remote=$ver($code) local=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
-                    if (code > BuildConfig.VERSION_CODE && apkUrl.isNotBlank()) {
-                        BrioUpdateInfo(code, ver, notes, apkUrl, label)
-                    } else null
+        val ch = Channel<Result<BrioUpdateInfo?>>(MIRROR_PREFIXES.size)
+        coroutineScope {
+            for ((label, prefix) in MIRROR_PREFIXES) {
+                launch {
+                    val url = if (prefix.isEmpty()) RAW_URL else "$prefix$RAW_URL"
+                    val res = runCatching {
+                        val req = Request.Builder().url(url).get().header("User-Agent", "Brio-TV/${BuildConfig.VERSION_NAME}").build()
+                        quick.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                            val obj = JSONObject(resp.body?.string().orEmpty())
+                            val code = obj.optInt("versionCode", 0)
+                            val ver = obj.optString("versionName").orEmpty()
+                            if (code <= 0 || ver.isBlank()) error("invalid latest.json")
+                            val notes = obj.optString("notes").ifBlank { "包含体验优化与问题修复" }
+                            val apkUrl = obj.optString("apkUrl").orEmpty()
+                            lastFastPrefix = prefix
+                            BrioDiagnostics.log("Update", "Winner=$label remote=$ver($code) local=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
+                            if (code > BuildConfig.VERSION_CODE && apkUrl.isNotBlank()) {
+                                BrioUpdateInfo(code, ver, notes, apkUrl, label, prefix)
+                            } else null
+                        }
+                    }
+                    ch.trySend(res)
                 }
             }
-            if (res.isSuccess) return@withContext res
-            lastErr = res.exceptionOrNull() ?: lastErr
-            BrioDiagnostics.log("Update", "Fail $label: ${lastErr.message?.take(50)}")
+            var lastErr: Throwable = IllegalStateException("所有更新镜像均不可用")
+            repeat(MIRROR_PREFIXES.size) {
+                val r = ch.receive()
+                if (r.isSuccess) {
+                    coroutineContext.cancelChildren()
+                    return@coroutineScope r
+                } else {
+                    lastErr = r.exceptionOrNull() ?: lastErr
+                }
+            }
+            Result.failure(lastErr)
         }
-        Result.failure(lastErr)
     }
 
     suspend fun downloadApk(
@@ -66,23 +92,31 @@ object BrioUpdater {
         info: BrioUpdateInfo,
         onProgress: (Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        val candidates = listOf(
-            "https://ghfast.top/${info.apkUrl}",
-            "https://gh-proxy.com/${info.apkUrl}",
-            info.apkUrl
-        )
+        val orderedPrefixes = buildList {
+            if (info.winnerPrefix.isNotEmpty() || info.sourceLabel == "GitHub 直连") add(info.winnerPrefix)
+            if (lastFastPrefix !in this) add(lastFastPrefix)
+            for ((_, p) in MIRROR_PREFIXES) if (p !in this) add(p)
+        }
+
+        val dlClient = httpClient.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+
         var lastErr: Throwable = IllegalStateException("下载失败")
-        for (url in candidates) {
+        for (prefix in orderedPrefixes) {
+            val url = if (prefix.isEmpty()) info.apkUrl else "$prefix${info.apkUrl}"
             val r = runCatching {
+                BrioDiagnostics.log("Update", "Downloading via ${prefix.ifBlank { "direct" }}")
                 val req = Request.Builder().url(url).get().header("User-Agent", "Brio-TV/${BuildConfig.VERSION_NAME}").build()
-                httpClient.newCall(req).execute().use { resp ->
+                dlClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
                     val body = resp.body ?: error("empty body")
                     val total = body.contentLength().coerceAtLeast(1L)
                     val out = File(context.cacheDir, "brio-update-${info.versionName}.apk")
                     body.byteStream().use { input ->
                         out.outputStream().use { output ->
-                            val buf = ByteArray(16384)
+                            val buf = ByteArray(32768)
                             var read = 0L
                             var lastPct = -1
                             while (true) {
@@ -95,11 +129,14 @@ object BrioUpdater {
                             }
                         }
                     }
+                    if (out.length() < 500_000L) error("APK 文件不完整")
                     out
                 }
             }
             if (r.isSuccess) return@withContext r
+            if (r.exceptionOrNull() is CancellationException) throw r.exceptionOrNull()!!
             lastErr = r.exceptionOrNull() ?: lastErr
+            BrioDiagnostics.log("Update", "Download fail ${prefix.ifBlank { "direct" }}: ${lastErr.message?.take(50)}")
         }
         Result.failure(lastErr)
     }

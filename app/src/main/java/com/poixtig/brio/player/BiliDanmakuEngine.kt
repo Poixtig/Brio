@@ -28,16 +28,17 @@ data class BiliDanmakuElem(
 object BiliDanmakuRepo {
     private val segCache = LruCache<String, List<BiliDanmakuElem>>(16)
 
-    suspend fun fetchSegment(client: OkHttpClient, cid: Long, segIdx: Int): List<BiliDanmakuElem> = withContext(Dispatchers.IO) {
+    suspend fun fetchSegment(client: OkHttpClient, cid: Long, segIdx: Int, cookie: String = ""): List<BiliDanmakuElem> = withContext(Dispatchers.IO) {
         if (cid <= 0L || segIdx <= 0) return@withContext emptyList()
         val key = "${cid}_$segIdx"
         segCache.get(key)?.let { return@withContext it }
         val url = "https://api.bilibili.com/x/v2/dm/web/seg.so?type=1&oid=$cid&segment_index=$segIdx"
-        val req = Request.Builder()
+        val reqB = Request.Builder()
             .url(url)
             .header("User-Agent", BiliApiClient.USER_AGENT)
             .header("Referer", BiliApiClient.REFERER)
-            .build()
+        if (cookie.isNotBlank()) reqB.header("Cookie", cookie)
+        val req = reqB.build()
         val parsed = runCatching {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use emptyList()
@@ -152,7 +153,7 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
     private var timeline: List<BiliDanmakuElem> = emptyList()
     private var cursorIdx = 0
     private val active = ArrayList<ActiveItem>(32)
-    private val trackFreeAt = LongArray(8)
+    private val trackFreeAt = LongArray(11)
     private var playing = false
     private var enabledFlag = true
     private var opacity = 0.85f
@@ -170,6 +171,17 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
         trackFreeAt.fill(0L)
         cursorIdx = items.indexOfFirst { it.progressMs >= currentPosMs }.let { if (it < 0) items.size else it }
         syncClock(currentPosMs, playing, speed)
+    }
+
+    fun appendTimeline(more: List<BiliDanmakuElem>) {
+        if (more.isEmpty()) return
+        val seen = timeline.map { it.id }.toHashSet()
+        val fresh = more.filter { it.id == 0L || it.id !in seen }
+        if (fresh.isEmpty()) return
+        val merged = (timeline + fresh).sortedBy { it.progressMs }
+        val nowMs = currentVirtualMs()
+        timeline = merged
+        cursorIdx = merged.indexOfFirst { it.progressMs >= nowMs }.let { if (it < 0) merged.size else it }
     }
 
     fun updateConfig(enabled: Boolean, isPlaying: Boolean, alpha: Float, playbackSpeed: Float) {
@@ -222,7 +234,7 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
         if (!running) return
         val nowMs = currentVirtualMs()
         val w = width.toFloat().coerceAtLeast(1f)
-        if (active.size < 28 && timeline.isNotEmpty()) {
+        if (active.size < 45 && timeline.isNotEmpty()) {
             while (cursorIdx < timeline.size && timeline[cursorIdx].progressMs <= nowMs) {
                 val e = timeline[cursorIdx++]
                 if (nowMs - e.progressMs > 1500L) continue

@@ -45,6 +45,7 @@ import com.poixtig.brio.data.api.BiliUpProfile
 import com.poixtig.brio.data.api.BiliVideoCard
 import com.poixtig.brio.ui.components.BrioFocusPill
 import com.poixtig.brio.ui.components.BrioSkeletonGrid
+import com.poixtig.brio.ui.components.formatPubDate
 import com.poixtig.brio.ui.theme.LocalBrioPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -189,7 +190,8 @@ fun BrioUpSpaceScreen(
                                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp))
                             )
                             Text(card.title, color = if (f) p.pink else p.textPrimary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.height(32.dp))
-                            Text("▶ ${formatUpStat(card.viewCount)}", color = p.textSecondary, fontSize = 10.sp)
+                            val pt = formatPubDate(card.pubDate)
+                            Text("▶ ${formatUpStat(card.viewCount)}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 10.sp)
                         }
                     }
                     if (hasMore) {
