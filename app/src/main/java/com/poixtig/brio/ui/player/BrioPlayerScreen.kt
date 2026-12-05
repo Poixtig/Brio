@@ -80,6 +80,7 @@ fun BrioPlayerScreen(
         scope.launch { delay(2_400L); if (toastMsg == m) toastMsg = null }
     }
 
+    val hostRef = remember { arrayOfNulls<BrioPlayerHost>(1) }
     val playerHost = remember {
         BrioPlayerHost(
             context = ctx,
@@ -90,17 +91,18 @@ fun BrioPlayerScreen(
                 }
             },
             onErrorFallback = { err ->
+                val host = hostRef[0]
                 val curOpt = streams.getOrNull(activeStreamIdx)
-                if (curOpt != null && activeBackupIdx < curOpt.backupVideoUrls.size) {
+                if (host != null && curOpt != null && activeBackupIdx < curOpt.backupVideoUrls.size) {
                     activeBackupIdx++
                     showToast("切换备用线路重试中...")
-                    playerHost.playStream(curOpt, playerHost.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx)
-                } else if (activeStreamIdx + 1 < streams.size) {
+                    host.playStream(curOpt, host.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx)
+                } else if (host != null && activeStreamIdx + 1 < streams.size) {
                     activeBackupIdx = 0
                     activeStreamIdx++
                     showToast("自动降级至 ${streams[activeStreamIdx].label}")
-                    playerHost.playStream(streams[activeStreamIdx], playerHost.exoPlayer.currentPosition, settings.playbackSpeed, 0)
-                } else if (!triedDurlFallback) {
+                    host.playStream(streams[activeStreamIdx], host.exoPlayer.currentPosition, settings.playbackSpeed, 0)
+                } else if (host != null && !triedDurlFallback) {
                     triedDurlFallback = true
                     val cCard = queue.getOrNull(currentIdx)
                     val cid = detail?.pages?.getOrNull(activeEpIdx)?.cid ?: detail?.cid ?: cCard?.cid ?: 0L
@@ -109,7 +111,7 @@ fun BrioPlayerScreen(
                             val durl = app.apiClient.fetchPlayDurlFallback(cCard.bvid, cid)
                             if (durl != null) {
                                 showToast("已切换至兼容 MP4 线路")
-                                playerHost.playStream(durl, playerHost.exoPlayer.currentPosition, settings.playbackSpeed, 0)
+                                host.playStream(durl, host.exoPlayer.currentPosition, settings.playbackSpeed, 0)
                             } else {
                                 showToast("播放失败，可按菜单键开启强制 H.264")
                             }
@@ -119,7 +121,7 @@ fun BrioPlayerScreen(
                     showToast("播放失败：$err")
                 }
             }
-        )
+        ).also { hostRef[0] = it }
     }
     val playerState by playerHost.state.collectAsState()
 
