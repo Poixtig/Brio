@@ -29,8 +29,7 @@ object BrioDiagnostics {
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())
-            val trace = "Time=$ts | Thread=${t.name}
-${e.stackTraceToString().take(3500)}"
+            val trace = "Time=$ts | Thread=${t.name}\n${e.stackTraceToString().take(3500)}"
             lastCrash = trace
             runCatching { crashFile?.writeText(trace, Charsets.UTF_8) }
             log("Crash", "${e.javaClass.simpleName}: ${e.message}")
