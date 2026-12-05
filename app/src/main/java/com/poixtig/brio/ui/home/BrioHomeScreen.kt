@@ -2,23 +2,31 @@ package com.poixtig.brio.ui.home
 
 import android.graphics.Bitmap
 import android.view.KeyEvent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -40,6 +48,7 @@ import com.poixtig.brio.data.prefs.BrioSettings
 import com.poixtig.brio.ui.components.BrioFocusPill
 import com.poixtig.brio.ui.theme.LocalBrioPalette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class HomeTab(val label: String) {
     RECOMMEND("推荐"), POPULAR("热门"), DYNAMIC("动态"), PARTITION("分区"), MINE("我的")
@@ -61,27 +70,37 @@ fun BrioHomeScreen(
     onOpenSettings: () -> Unit
 ) {
     val p = LocalBrioPalette.current
-    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val firstTabFocus = remember { FocusRequester() }
+    val gridState = rememberLazyGridState()
 
     var activeTab by remember { mutableStateOf(HomeTab.RECOMMEND) }
     var activePartition by remember { mutableStateOf(BiliPartition.ANIME) }
     var activeMineSub by remember { mutableStateOf(MineSubTab.HISTORY) }
     var refreshNonce by remember { mutableIntStateOf(1) }
+    var pageNum by remember { mutableIntStateOf(1) }
     var items by remember { mutableStateOf<List<BiliVideoCard>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var hasMore by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val supportsPagination = activeTab == HomeTab.RECOMMEND || activeTab == HomeTab.POPULAR || activeTab == HomeTab.PARTITION
 
     LaunchedEffect(Unit) { delay(60); runCatching { firstTabFocus.requestFocus() } }
 
     LaunchedEffect(activeTab, activePartition, activeMineSub, refreshNonce, settings.isLoggedIn) {
         loading = true
+        loadingMore = false
         errorMsg = null
+        pageNum = 1
+        hasMore = supportsPagination
+        runCatching { gridState.scrollToItem(0) }
         val res = when (activeTab) {
             HomeTab.RECOMMEND -> app.apiClient.fetchRecommend(refreshNonce)
             HomeTab.POPULAR -> app.apiClient.fetchPopular(1)
             HomeTab.DYNAMIC -> app.apiClient.fetchDynamic()
-            HomeTab.PARTITION -> app.apiClient.fetchPartition(activePartition.rid)
+            HomeTab.PARTITION -> app.apiClient.fetchPartition(activePartition.rid, 1)
             HomeTab.MINE -> when (activeMineSub) {
                 MineSubTab.HISTORY -> app.apiClient.fetchHistory()
                 MineSubTab.WATCH_LATER -> app.apiClient.fetchWatchLater()
@@ -90,27 +109,73 @@ fun BrioHomeScreen(
         }
         res.onSuccess { list ->
             items = list
-            if (list.isEmpty()) errorMsg = "暂无内容"
+            if (list.isEmpty()) {
+                errorMsg = "暂无内容"
+                hasMore = false
+            }
         }.onFailure { err ->
             items = emptyList()
             errorMsg = err.message ?: "加载失败"
+            hasMore = false
         }
         loading = false
     }
 
+    // Infinite scroll trigger when user focuses near the bottom rows
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val lastIdx = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val total = gridState.layoutInfo.totalItemsCount
+            supportsPagination && hasMore && !loading && !loadingMore && total > 0 && lastIdx >= total - 8
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore) {
+        if (!shouldLoadMore) return@LaunchedEffect
+        loadingMore = true
+        val nextPage = pageNum + 1
+        val res = when (activeTab) {
+            HomeTab.RECOMMEND -> app.apiClient.fetchRecommend(refreshNonce + nextPage)
+            HomeTab.POPULAR -> app.apiClient.fetchPopular(nextPage)
+            HomeTab.PARTITION -> app.apiClient.fetchPartition(activePartition.rid, nextPage)
+            else -> Result.success(emptyList())
+        }
+        res.onSuccess { more ->
+            if (more.isEmpty()) {
+                hasMore = false
+            } else {
+                val seen = items.map { it.bvid }.toHashSet()
+                val fresh = more.filter { it.bvid !in seen }
+                if (fresh.isNotEmpty()) {
+                    items = items + fresh
+                    pageNum = nextPage
+                } else {
+                    hasMore = false
+                }
+            }
+        }
+        loadingMore = false
+    }
+
     Column(
-        Modifier.fillMaxSize().background(p.background).padding(horizontal = 28.dp, vertical = 18.dp),
+        Modifier.fillMaxSize().background(p.background).padding(horizontal = 28.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Top navigation bar + right quick capsules
+        // Polished Top Navigation Bar
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth()
+                .background(p.surface, RoundedCornerShape(16.dp))
+                .border(1.dp, p.border, RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Brio", color = p.pink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.width(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(10.dp).background(p.pink, CircleShape))
+                    Text("Brio", color = p.pink, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Spacer(Modifier.width(8.dp))
                 HomeTab.values().forEachIndexed { idx, tab ->
                     BrioFocusPill(
                         label = tab.label,
@@ -157,7 +222,7 @@ fun BrioHomeScreen(
             }
         }
 
-        // Video Grid
+        // Video Grid with Infinite Scroll
         when {
             loading && items.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -174,14 +239,22 @@ fun BrioHomeScreen(
             }
             else -> {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(4),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(items, key = { i, v -> "${v.bvid}_$i" }, contentType = { _, _ -> "bcard" }) { idx, card ->
                         BrioVideoCardItem(card = card) { onOpenPlayer(items, idx) }
+                    }
+                    if (loadingMore) {
+                        item(span = { GridItemSpan(4) }) {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                                Text("正在加载更多视频...", color = p.textSecondary, fontSize = 13.sp)
+                            }
+                        }
                     }
                 }
             }
@@ -195,10 +268,17 @@ private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
     val p = LocalBrioPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
+    val cardScale by animateFloatAsState(
+        targetValue = if (focused) 1.045f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "card_scale"
+    )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .scale(cardScale)
+            .shadow(if (focused) 14.dp else 2.dp, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
@@ -208,14 +288,14 @@ private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
             }
             .background(p.surface, RoundedCornerShape(12.dp))
             .border(if (focused) 2.5.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(12.dp))
-            .padding(7.dp),
+            .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp)).background(p.surfaceElevated)) {
             AsyncImage(
                 model = ImageRequest.Builder(ctx)
                     .data(card.coverUrl)
-                    .size(360, 225)
+                    .size(384, 240)
                     .bitmapConfig(Bitmap.Config.RGB_565)
                     .crossfade(false)
                     .build(),
@@ -223,15 +303,32 @@ private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            if (card.durationSec > 0L) {
-                Text(
-                    "%02d:%02d".format(card.durationSec / 60L, card.durationSec % 60L),
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp)
-                        .background(Color(0xA6000000), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                )
+            // Bottom gradient scrim for crisp play/danmaku/duration badges
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+            )
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val stats = buildString {
+                    if (card.viewCount > 0L) append("▶ ${formatCount(card.viewCount)}")
+                    if (card.danmakuCount > 0L) {
+                        if (isNotEmpty()) append("  ")
+                        append("弹 ${formatCount(card.danmakuCount)}")
+                    }
+                }
+                Text(stats, color = Color.White, fontSize = 10.sp, maxLines = 1)
+                if (card.durationSec > 0L) {
+                    Text(
+                        "%02d:%02d".format(card.durationSec / 60L, card.durationSec % 60L),
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
         Text(
@@ -242,13 +339,27 @@ private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             lineHeight = 17.sp,
-            modifier = Modifier.height(34.dp)
+            modifier = Modifier.height(34.dp).padding(horizontal = 2.dp)
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(card.authorName, color = p.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (card.viewCount > 0L) {
-                Text(formatCount(card.viewCount), color = p.blue, fontSize = 11.sp)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                Modifier.background(p.pink.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text("UP", color = p.pink, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
+            Text(
+                card.authorName,
+                color = p.textSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

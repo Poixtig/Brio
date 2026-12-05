@@ -63,6 +63,8 @@ fun BrioPlayerScreen(
     var activeEpIdx by remember { mutableIntStateOf(0) }
     var streams by remember { mutableStateOf<List<BiliStreamOption>>(emptyList()) }
     var activeStreamIdx by remember { mutableIntStateOf(0) }
+    var activeBackupIdx by remember { mutableIntStateOf(0) }
+    var triedDurlFallback by remember { mutableStateOf(false) }
     var loadingHint by remember { mutableStateOf<String?>("正在解析视频...") }
     var toastMsg by remember { mutableStateOf<String?>(null) }
     var pausedBarVisible by remember { mutableStateOf(false) }
@@ -88,9 +90,31 @@ fun BrioPlayerScreen(
                 }
             },
             onErrorFallback = { err ->
-                if (activeStreamIdx + 1 < streams.size) {
+                val curOpt = streams.getOrNull(activeStreamIdx)
+                if (curOpt != null && activeBackupIdx < curOpt.backupVideoUrls.size) {
+                    activeBackupIdx++
+                    showToast("切换备用线路重试中...")
+                    playerHost.playStream(curOpt, playerHost.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx)
+                } else if (activeStreamIdx + 1 < streams.size) {
+                    activeBackupIdx = 0
                     activeStreamIdx++
-                    showToast("解码异常，自动降级至 ${streams[activeStreamIdx].label}")
+                    showToast("自动降级至 ${streams[activeStreamIdx].label}")
+                    playerHost.playStream(streams[activeStreamIdx], playerHost.exoPlayer.currentPosition, settings.playbackSpeed, 0)
+                } else if (!triedDurlFallback) {
+                    triedDurlFallback = true
+                    val cCard = queue.getOrNull(currentIdx)
+                    val cid = detail?.pages?.getOrNull(activeEpIdx)?.cid ?: detail?.cid ?: cCard?.cid ?: 0L
+                    if (cCard != null && cid > 0L) {
+                        scope.launch {
+                            val durl = app.apiClient.fetchPlayDurlFallback(cCard.bvid, cid)
+                            if (durl != null) {
+                                showToast("已切换至兼容 MP4 线路")
+                                playerHost.playStream(durl, playerHost.exoPlayer.currentPosition, settings.playbackSpeed, 0)
+                            } else {
+                                showToast("播放失败，可按菜单键开启强制 H.264")
+                            }
+                        }
+                    }
                 } else {
                     showToast("播放失败：$err")
                 }
@@ -121,6 +145,8 @@ fun BrioPlayerScreen(
             .getOrNull() ?: return@LaunchedEffect
         streams = bundle.streams
         activeStreamIdx = 0
+        activeBackupIdx = 0
+        triedDurlFallback = false
         val startMs = if (bundle.resumeMs > 3_000L) {
             showToast("已从云端进度 ${formatTime(bundle.resumeMs)} 续播")
             bundle.resumeMs

@@ -70,10 +70,16 @@ class BrioPlayerHost(
                 if (playbackState == Player.STATE_ENDED) onVideoEnded()
             }
             override fun onPlayerError(error: PlaybackException) {
-                val msg = "${error.errorCodeName}: ${error.message?.take(60) ?: "解码/网络异常"}"
-                BrioDiagnostics.log("Player", "Error $msg")
-                _state.value = _state.value.copy(errorMsg = msg, isBuffering = false)
-                onErrorFallback(msg)
+                val c1 = error.cause
+                val c2 = c1?.cause
+                val detail = buildString {
+                    append(error.errorCodeName)
+                    if (c1 != null) append(" | ${c1.javaClass.simpleName}: ${c1.message?.take(80)}")
+                    if (c2 != null) append(" -> ${c2.javaClass.simpleName}: ${c2.message?.take(60)}")
+                }
+                BrioDiagnostics.log("Player", "Error $detail")
+                _state.value = _state.value.copy(errorMsg = detail, isBuffering = false)
+                onErrorFallback(detail)
             }
         })
     }
@@ -83,13 +89,17 @@ class BrioPlayerHost(
         exoPlayer.setVideoSurfaceView(sv)
     }
 
-    fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float) {
+    fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float, backupIdx: Int = 0) {
         _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = speed)
+        val vUrl = if (backupIdx == 0) option.videoUrl else option.backupVideoUrls.getOrElse(backupIdx - 1) { option.videoUrl }
+        val aUrl = if (backupIdx == 0) option.audioUrl else option.backupAudioUrls.getOrElse(backupIdx - 1) { option.audioUrl }
+        val vHost = runCatching { Uri.parse(vUrl).host.orEmpty() }.getOrDefault("")
+        BrioDiagnostics.log("Player", "Start qn=${option.qn} codec=${option.codecId} durl=${option.isDurlFallback} host=$vHost bIdx=$backupIdx")
         val vSrc = ProgressiveMediaSource.Factory(dataSourceFactory)
-            .createMediaSource(MediaItem.fromUri(Uri.parse(option.videoUrl)))
-        val source = if (!option.isDurlFallback && option.audioUrl.isNotBlank()) {
+            .createMediaSource(MediaItem.fromUri(Uri.parse(vUrl)))
+        val source = if (!option.isDurlFallback && aUrl.isNotBlank()) {
             val aSrc = ProgressiveMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(MediaItem.fromUri(Uri.parse(option.audioUrl)))
+                .createMediaSource(MediaItem.fromUri(Uri.parse(aUrl)))
             MergingMediaSource(vSrc, aSrc)
         } else vSrc
         exoPlayer.setMediaSource(source, startPosMs.coerceAtLeast(0L))

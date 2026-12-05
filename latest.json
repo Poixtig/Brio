@@ -1,7 +1,7 @@
 {
-  "versionCode": 1,
-  "versionName": "0.1.0",
+  "versionCode": 2,
+  "versionName": "0.1.1",
   "releaseDate": "2026-12-05",
-  "notes": "### Brio v0.1.0 (MVP 首版)\n- 顶部频道栏（推荐 / 热门 / 动态 / 分区 / 我的）与浅色/深色/跟随系统实时主题切换\n- 抖音式全屏上下切视频播放器（Media3 DASH 合流、防抖快进、强制 H.264 选项、跨端进度续播与 15s 心跳）\n- 60fps 分段 Protobuf 弹幕引擎（5 秒重复弹幕合并与屏蔽彩色弹幕）\n- 全链路 WBI 签名 + buvid3/buvid4 自动初始化防 412 + IPv4 优先自定义 DNS\n- 官方 Web 扫码登录、多镜像竞速应用内自动更新、局域网扫码日志导出与本地日志导出",
-  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v0.1.0/Brio-TV-v0.1.0-armeabi-v7a-release.apk"
+  "notes": "### Brio v0.1.1 更新日志\n- **彻底修复视频无法播放（Source error）**：为 Media3 添加完整 R8 保留规则、自动避开不稳定的 PCDN/MCDN 节点并优先选择官方 upos CDN 线路、支持同清晰度备用线路自动切换及直连 MP4（durl）兜底，并在日志中输出精确失败原因与节点域名；\n- **修复全部分区空白**：切换至 `/x/web-interface/newlist` 接口，动画/游戏/知识/科技/音乐/生活/美食/影视全部正常加载；\n- **首页无限下拉分页**：推荐、热门、分区均支持滚到底部自动续拉下一页，告别只显示 4~5 排；\n- **界面视觉精修**：升级卡片聚焦弹性缩放、阴影与樱花粉高亮边框，封面底部增加渐变蒙层、播放量/弹幕数与时长角标，以及 UP 主标签与播放器顶部信息条。",
+  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v0.1.1/Brio-TV-v0.1.1-armeabi-v7a-release.apk"
 }

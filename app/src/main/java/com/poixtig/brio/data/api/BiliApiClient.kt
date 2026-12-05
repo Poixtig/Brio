@@ -174,14 +174,16 @@ class BiliApiClient(
         }
     }
 
-    suspend fun fetchPartition(rid: Int): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+    suspend fun fetchPartition(rid: Int, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val url = "https://api.bilibili.com/x/web-interface/dynamic/region?rid=$rid&ps=20"
+            val url = "https://api.bilibili.com/x/web-interface/newlist?rid=$rid&pn=$page&ps=20"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val list = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("archives") ?: return@use emptyList()
-                parseStandardVideoArray(list)
+                val res = parseStandardVideoArray(list)
+                BrioDiagnostics.log("Feed", "Partition rid=$rid pn=$page count=${res.size}")
+                res
             }
         }
     }
@@ -402,8 +404,9 @@ class BiliApiClient(
                             val u = a.optString("baseUrl").ifBlank { a.optString("base_url") }
                             if (u.isNotBlank() && bw > bestAudioBw) {
                                 bestAudioBw = bw
-                                bestAudioUrl = u
-                                bestAudioBackups = jsonStrList(a.optJSONArray("backupUrl") ?: a.optJSONArray("backup_url"))
+                                val ranked = rankCdnUrls(u, jsonStrList(a.optJSONArray("backupUrl") ?: a.optJSONArray("backup_url")))
+                                bestAudioUrl = ranked.first()
+                                bestAudioBackups = ranked.drop(1)
                             }
                         }
                     }
@@ -424,14 +427,14 @@ class BiliApiClient(
                                 ?: list.firstOrNull { it.optInt("codecid") == 7 }
                                 ?: list.first()
                         }
-                        val vUrl = chosen.optString("baseUrl").ifBlank { chosen.optString("base_url") }
-                        if (vUrl.isBlank()) continue
-                        val backups = jsonStrList(chosen.optJSONArray("backupUrl") ?: chosen.optJSONArray("backup_url"))
+                        val rawV = chosen.optString("baseUrl").ifBlank { chosen.optString("base_url") }
+                        if (rawV.isBlank()) continue
+                        val rankedV = rankCdnUrls(rawV, jsonStrList(chosen.optJSONArray("backupUrl") ?: chosen.optJSONArray("backup_url")))
                         out.add(BiliStreamOption(
                             qn = qn,
                             label = qnLabel(qn),
-                            videoUrl = vUrl,
-                            backupVideoUrls = backups,
+                            videoUrl = rankedV.first(),
+                            backupVideoUrls = rankedV.drop(1),
                             audioUrl = bestAudioUrl,
                             backupAudioUrls = bestAudioBackups,
                             codecId = chosen.optInt("codecid", 7)
@@ -592,5 +595,36 @@ class BiliApiClient(
         startsWith("//") -> "https:$this"
         startsWith("http://") -> replaceFirst("http://", "https://")
         else -> this
+    }
+
+    suspend fun fetchPlayDurlFallback(bvid: String, cid: Long): BiliStreamOption? = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val q = BiliWbiSigner.signQuery(mapOf("bvid" to bvid, "cid" to cid.toString(), "qn" to "64", "fnval" to "1", "platform" to "html5"))
+            val url = "https://api.bilibili.com/x/player/wbi/playurl?$q"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                val durl = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("durl")?.optJSONObject(0)
+                val u = durl?.optString("url").orEmpty()
+                if (u.startsWith("http")) {
+                    BrioDiagnostics.log("Player", "Durl MP4 fallback ready bvid=$bvid")
+                    BiliStreamOption(64, "兼容 MP4", u, emptyList(), "", emptyList(), 7, isDurlFallback = true)
+                } else null
+            }
+        }.getOrNull()
+    }
+
+    private fun rankCdnUrls(primary: String, backups: List<String>): List<String> {
+        val all = (listOf(primary) + backups).filter { it.startsWith("http") }.distinct()
+        if (all.size <= 1) return all
+        fun score(u: String): Int {
+            val h = u.lowercase()
+            return when {
+                h.contains("mcdn.bilivideo") || h.contains("szbdyd.com") || h.contains("pcdn") -> 3
+                h.contains("upos-sz-mirror") || h.contains("upos-hz-mirror") -> 0
+                h.contains("bilivideo.com") -> 1
+                else -> 2
+            }
+        }
+        return all.sortedBy { score(it) }
     }
 }
