@@ -695,7 +695,7 @@ fun BrioSettingsDialog(
                     }
                 }
                 item {
-                    SettingRow("导出诊断日志到本地", "点击导出 .log") {
+                    SettingRow("导出诊断报告到本地", "点击导出 .txt") {
                         BrioDiagnostics.exportToLocalFile(ctx)
                             .onSuccess { onToast("已导出：${it.name}") }
                             .onFailure { onToast("导出失败：${it.message}") }
@@ -749,5 +749,41 @@ private fun SettingRow(title: String, value: String, modifier: Modifier = Modifi
     ) {
         Text(title, color = if (f) Color.White else p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text(value, color = if (f) Color.White else p.textSecondary, fontSize = 13.sp)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun BrioExitConfirmDialog(
+    onConfirmExit: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalBrioPalette.current
+    val noFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(50); runCatching { noFocus.requestFocus() } }
+
+    Box(
+        Modifier.fillMaxSize().background(Color(0xC4000000))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) { onDismiss(); true } else false
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.width(360.dp)
+                .shadow(24.dp, RoundedCornerShape(22.dp))
+                .background(p.surface, RoundedCornerShape(22.dp))
+                .border(1.dp, p.border, RoundedCornerShape(22.dp))
+                .padding(26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            BrioLittleTvLogo(size = 42.dp, tint = p.pink)
+            Text("确认退出 Brio 吗？", color = p.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                BrioFocusPill("否", active = false, modifier = Modifier.weight(1f).focusRequester(noFocus), onClick = onDismiss)
+                BrioFocusPill("是", active = true, modifier = Modifier.weight(1f), onClick = onConfirmExit)
+            }
+        }
     }
 }

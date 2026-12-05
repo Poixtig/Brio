@@ -12,9 +12,9 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -50,11 +50,33 @@ import com.poixtig.brio.ui.theme.LocalBrioPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+enum class UpSortOrder(val label: String, val apiKey: String) {
+    NEWEST("最新发布", "pubdate"),
+    MOST_PLAYED("最多播放", "click"),
+    OLDEST("最早发布", "oldest")
+}
+
+@Stable
+class BrioUpSpaceState(val mid: Long) {
+    var profile by mutableStateOf<BiliUpProfile?>(null)
+    var sortOrder by mutableStateOf(UpSortOrder.NEWEST)
+    var videos by mutableStateOf<List<BiliVideoCard>>(emptyList())
+    var page by mutableIntStateOf(1)
+    var totalCount by mutableIntStateOf(0)
+    var loading by mutableStateOf(true)
+    var loadingMore by mutableStateOf(false)
+    var hasMore by mutableStateOf(true)
+    var err by mutableStateOf<String?>(null)
+    var loadedSortKey by mutableStateOf("")
+    var lastClickedIndex by mutableIntStateOf(-1)
+    val gridState = LazyGridState()
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun BrioUpSpaceScreen(
     app: BrioApp,
-    mid: Long,
+    upState: BrioUpSpaceState,
     initialName: String,
     onOpenPlayer: (List<BiliVideoCard>, Int) -> Unit,
     onBack: () -> Unit
@@ -62,142 +84,186 @@ fun BrioUpSpaceScreen(
     val p = LocalBrioPalette.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val gridState = rememberLazyGridState()
     val backFocus = remember { FocusRequester() }
-    val firstCardFocus = remember { FocusRequester() }
-
-    var profile by remember { mutableStateOf<BiliUpProfile?>(null) }
-    var videos by remember { mutableStateOf<List<BiliVideoCard>>(emptyList()) }
-    var page by remember { mutableIntStateOf(1) }
-    var loading by remember { mutableStateOf(true) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var hasMore by remember { mutableStateOf(true) }
-    var err by remember { mutableStateOf<String?>(null) }
+    val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
 
     BackHandler(enabled = true) { onBack() }
 
-    LaunchedEffect(mid) {
-        loading = true; err = null; page = 1; hasMore = true
-        launch { profile = app.apiClient.fetchUpProfile(mid).getOrNull() }
-        app.apiClient.fetchUpVideos(mid, 1)
-            .onSuccess {
-                videos = it
-                if (it.size < 20) hasMore = false
-                if (it.isEmpty()) err = "该 UP 主暂无公开投稿"
+    val sortKey = "${upState.mid}|${upState.sortOrder.apiKey}"
+
+    LaunchedEffect(sortKey) {
+        if (upState.profile == null) {
+            launch { upState.profile = app.apiClient.fetchUpProfile(upState.mid).getOrNull() }
+        }
+        // Preserve already-loaded list & restore focus to exact clicked video when returning from Player!
+        if (upState.loadedSortKey == sortKey && upState.videos.isNotEmpty()) {
+            upState.loading = false
+            delay(70)
+            val targetIdx = upState.lastClickedIndex.coerceIn(0, upState.videos.lastIndex)
+            runCatching { cardRequesters[targetIdx]?.requestFocus() ?: backFocus.requestFocus() }
+            return@LaunchedEffect
+        }
+        upState.loading = true; upState.err = null; upState.page = 1; upState.hasMore = true; upState.videos = emptyList()
+        app.apiClient.fetchUpVideos(upState.mid, 1, upState.sortOrder.apiKey, upState.totalCount)
+            .onSuccess { (list, total) ->
+                upState.videos = list
+                upState.totalCount = total
+                upState.loadedSortKey = sortKey
+                upState.lastClickedIndex = 0
+                if (list.size < 20) upState.hasMore = false
+                if (list.isEmpty()) upState.err = "该 UP 主暂无公开投稿"
             }
-            .onFailure { err = it.message ?: "加载投稿失败"; hasMore = false }
-        loading = false
+            .onFailure { upState.err = it.message ?: "加载投稿失败"; upState.hasMore = false }
+        upState.loading = false
         delay(80)
-        if (videos.isNotEmpty()) runCatching { firstCardFocus.requestFocus() } else runCatching { backFocus.requestFocus() }
+        if (upState.videos.isNotEmpty()) runCatching { cardRequesters[0]?.requestFocus() } else runCatching { backFocus.requestFocus() }
     }
 
     fun loadMore() {
-        if (loading || loadingMore || !hasMore) return
-        loadingMore = true
-        val next = page + 1
+        if (upState.loading || upState.loadingMore || !upState.hasMore) return
+        upState.loadingMore = true
+        val next = upState.page + 1
+        val curOrder = upState.sortOrder.apiKey
         scope.launch {
             try {
-                app.apiClient.fetchUpVideos(mid, next).onSuccess { more ->
-                    val seen = videos.map { it.bvid }.toHashSet()
+                app.apiClient.fetchUpVideos(upState.mid, next, curOrder, upState.totalCount).onSuccess { (more, total) ->
+                    upState.totalCount = total
+                    val seen = upState.videos.map { it.bvid }.toHashSet()
                     val fresh = more.filter { it.bvid !in seen }
-                    if (fresh.isNotEmpty()) { videos = videos + fresh; page = next } else hasMore = false
+                    if (fresh.isNotEmpty()) { upState.videos = upState.videos + fresh; upState.page = next }
+                    else upState.hasMore = false
                 }
             } finally {
-                loadingMore = false
+                upState.loadingMore = false
             }
         }
     }
 
     val nearBottom by remember {
         derivedStateOf {
-            val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            val total = gridState.layoutInfo.totalItemsCount
+            val last = upState.gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val total = upState.gridState.layoutInfo.totalItemsCount
             total > 0 && last >= total - 8
         }
     }
-    LaunchedEffect(nearBottom, videos.size) { if (nearBottom) loadMore() }
+    LaunchedEffect(nearBottom, upState.videos.size) { if (nearBottom) loadMore() }
 
     Column(
         Modifier.fillMaxSize().background(p.background).padding(horizontal = 28.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // UP Header Card
+        // Mobile-inspired rich UP Space Profile Header
         Row(
             Modifier.fillMaxWidth()
-                .background(p.surface, RoundedCornerShape(16.dp))
-                .border(1.dp, p.border, RoundedCornerShape(16.dp))
-                .padding(16.dp),
+                .shadow(6.dp, RoundedCornerShape(20.dp))
+                .background(p.surface, RoundedCornerShape(20.dp))
+                .border(1.dp, p.border, RoundedCornerShape(20.dp))
+                .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             AsyncImage(
-                model = ImageRequest.Builder(ctx).data(profile?.faceUrl.orEmpty()).size(128, 128).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(64.dp).clip(CircleShape).background(p.surfaceElevated).border(2.dp, p.pink, CircleShape)
+                model = ImageRequest.Builder(ctx).data(upState.profile?.faceUrl.orEmpty()).size(144, 144).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(72.dp).clip(CircleShape).background(p.surfaceElevated).border(2.5.dp, p.pink, CircleShape)
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(profile?.name ?: initialName.ifBlank { "UP 主空间" }, color = p.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    profile?.let {
-                        Text("粉丝 ${formatUpStat(it.fansCount)}", color = p.pink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("投稿 ${it.archiveCount}", color = p.textSecondary, fontSize = 12.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(upState.profile?.name ?: initialName.ifBlank { "UP 主空间" }, color = p.textPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    val lv = upState.profile?.level ?: 0
+                    if (lv > 0) {
+                        Box(Modifier.background(p.pink.copy(alpha = 0.16f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                            Text("LV$lv", color = p.pink, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    val off = upState.profile?.officialTitle.orEmpty()
+                    if (off.isNotBlank()) {
+                        Text(off, color = p.blue, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    upState.profile?.let { prof ->
+                        Text("粉丝 ${formatUpStat(prof.fansCount)}", color = p.pink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("关注 ${formatUpStat(prof.followingCount)}", color = p.textSecondary, fontSize = 13.sp)
+                        Text("投稿 ${prof.archiveCount}", color = p.textSecondary, fontSize = 13.sp)
                     }
                 }
                 Text(
-                    profile?.sign?.ifBlank { "这个 UP 主还没有填写签名" } ?: "正在加载 UP 主简介...",
+                    upState.profile?.sign?.ifBlank { "这个 UP 主还没有填写简介" } ?: "正在加载 UP 主资料...",
                     color = p.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }
             BrioFocusPill("返回", modifier = Modifier.focusRequester(backFocus)) { onBack() }
         }
 
+        // Sort Bar: 最新发布 | 最多播放 | 最早发布
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("投稿排序：", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            UpSortOrder.values().forEach { order ->
+                BrioFocusPill(order.label, active = (upState.sortOrder == order)) {
+                    if (upState.sortOrder != order) {
+                        upState.sortOrder = order
+                        upState.lastClickedIndex = 0
+                    }
+                }
+            }
+            if (upState.totalCount > 0) {
+                Spacer(Modifier.weight(1f))
+                Text("共 ${upState.totalCount} 个视频", color = p.textSecondary, fontSize = 12.sp)
+            }
+        }
+
         when {
-            loading && videos.isEmpty() -> BrioSkeletonGrid()
-            !err.isNullOrBlank() && videos.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textSecondary, fontSize = 15.sp) }
+            upState.loading && upState.videos.isEmpty() -> BrioSkeletonGrid()
+            !upState.err.isNullOrBlank() && upState.videos.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(upState.err!!, color = p.textSecondary, fontSize = 15.sp) }
             else -> {
                 LazyVerticalGrid(
-                    state = gridState,
+                    state = upState.gridState,
                     columns = GridCells.Fixed(4),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    itemsIndexed(videos, key = { i, v -> "${v.bvid}_$i" }) { idx, card ->
+                    itemsIndexed(upState.videos, key = { i, v -> "${v.bvid}_$i" }) { idx, card ->
+                        val req = remember(idx) { cardRequesters.getOrPut(idx) { FocusRequester() } }
                         var f by remember { mutableStateOf(false) }
-                        val sc by animateFloatAsState(if (f) 1.045f else 1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium), label = "up_sc")
+                        val sc by animateFloatAsState(if (f) 1.055f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "up_sc")
+                        val pt = remember(card.pubDate) { formatPubDate(card.pubDate) }
                         Column(
                             Modifier.fillMaxWidth()
                                 .scale(sc)
-                                .shadow(if (f) 12.dp else 2.dp, RoundedCornerShape(12.dp))
-                                .let { if (idx == 0) it.focusRequester(firstCardFocus) else it }
+                                .focusRequester(req)
                                 .onFocusChanged { f = it.isFocused }
                                 .focusable()
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                        onOpenPlayer(videos, idx); true
+                                        upState.lastClickedIndex = idx
+                                        onOpenPlayer(upState.videos, idx)
+                                        true
                                     } else false
-                                }
-                                .background(p.surface, RoundedCornerShape(12.dp))
-                                .border(if (f) 2.5.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(12.dp))
-                                .padding(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                },
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(ctx).data(card.coverUrl).size(360, 225).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
-                                contentDescription = null, contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp))
-                            )
-                            Text(card.title, color = if (f) p.pink else p.textPrimary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.height(32.dp))
-                            val pt = formatPubDate(card.pubDate)
-                            Text("▶ ${formatUpStat(card.viewCount)}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 10.sp)
+                            Box(
+                                Modifier.fillMaxWidth().aspectRatio(16f / 10f)
+                                    .shadow(if (f) 18.dp else 4.dp, RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(if (f) 2.5.dp else 0.5.dp, if (f) (if (p.isDark) Color.White else p.pink) else p.border, RoundedCornerShape(12.dp))
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(ctx).data(card.coverUrl).size(360, 225).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                                    contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Text(card.title, color = if (f) p.pink else p.textPrimary, fontSize = 12.5.sp, fontWeight = if (f) FontWeight.SemiBold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.height(32.dp))
+                            Text("▶ ${formatUpStat(card.viewCount)}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 10.5.sp)
                         }
                     }
-                    if (hasMore) {
+                    if (upState.hasMore) {
                         item(span = { GridItemSpan(4) }) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                if (loadingMore) Text("正在加载更多投稿...", color = p.pink, fontSize = 13.sp)
+                                if (upState.loadingMore) Text("正在加载更多投稿...", color = p.pink, fontSize = 13.sp)
                                 else BrioFocusPill("加载更多投稿") { loadMore() }
                             }
                         }

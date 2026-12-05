@@ -21,7 +21,7 @@ class BrioApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-        BrioDiagnostics.installCrashHandler()
+        BrioDiagnostics.installCrashHandler(this)
         preferences = BrioPreferences(this)
         val dns = BrioDns { preferences.settings.value.dnsMode }
         httpClient = OkHttpClient.Builder()

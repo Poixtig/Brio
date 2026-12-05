@@ -97,8 +97,14 @@ data class BiliUpProfile(
     val faceUrl: String,
     val sign: String,
     val fansCount: Long,
-    val archiveCount: Long
+    val archiveCount: Long,
+    val followingCount: Long = 0L,
+    val level: Int = 0,
+    val officialTitle: String = ""
 )
+
+data class BiliPgcFilterOption(val name: String, val keyword: String)
+data class BiliPgcFilterGroup(val field: String, val name: String, val options: List<BiliPgcFilterOption>)
 
 data class BiliPgcSearchItem(
     val seasonId: Long,
@@ -819,21 +825,38 @@ class BiliApiClient(
                     faceUrl = card.optString("face").fixHttps(),
                     sign = card.optString("sign"),
                     fansCount = card.optLong("fans", 0L),
-                    archiveCount = data.optLong("archive_count", 0L)
+                    archiveCount = data.optLong("archive_count", 0L),
+                    followingCount = card.optLong("friend", 0L),
+                    level = card.optJSONObject("level_info")?.optInt("current_level", 0) ?: 0,
+                    officialTitle = card.optJSONObject("Official")?.optString("title").orEmpty()
                 )
             }
         }
     }
 
-    suspend fun fetchUpVideos(mid: Long, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+    suspend fun fetchUpVideos(mid: Long, page: Int = 1, order: String = "pubdate", totalHint: Int = 0): Result<Pair<List<BiliVideoCard>, Int>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val q = BiliWbiSigner.signQuery(mapOf("mid" to mid.toString(), "pn" to page.toString(), "ps" to "20", "order" to "pubdate"))
+            val isOldest = (order == "oldest")
+            val apiOrder = if (isOldest) "pubdate" else order
+            var knownTotal = totalHint
+            if (isOldest && knownTotal <= 0) {
+                val probeQ = BiliWbiSigner.signQuery(mapOf("mid" to mid.toString(), "pn" to "1", "ps" to "1", "order" to "pubdate"))
+                httpClient.newCall(baseReq("https://api.bilibili.com/x/space/wbi/arc/search?$probeQ").get().build()).execute().use { r ->
+                    knownTotal = JSONObject(r.body?.string().orEmpty()).optJSONObject("data")?.optJSONObject("page")?.optInt("count", 0) ?: 0
+                }
+            }
+            val totalPages = if (knownTotal > 0) ((knownTotal + 19) / 20).coerceAtLeast(1) else 1
+            val targetPn = if (isOldest) (totalPages - page + 1) else page
+            if (targetPn < 1) return@runCatching (emptyList<BiliVideoCard>() to knownTotal)
+
+            val q = BiliWbiSigner.signQuery(mapOf("mid" to mid.toString(), "pn" to targetPn.toString(), "ps" to "20", "order" to apiOrder))
             val url = "https://api.bilibili.com/x/space/wbi/arc/search?$q"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val vlist = JSONObject(resp.body?.string().orEmpty())
-                    .optJSONObject("data")?.optJSONObject("list")?.optJSONArray("vlist") ?: return@use emptyList()
+                val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")
+                val totalCnt = data?.optJSONObject("page")?.optInt("count", knownTotal) ?: knownTotal
+                val vlist = data?.optJSONObject("list")?.optJSONArray("vlist") ?: return@use (emptyList<BiliVideoCard>() to totalCnt)
                 val out = ArrayList<BiliVideoCard>(vlist.length())
                 for (i in 0 until vlist.length()) {
                     val o = vlist.optJSONObject(i) ?: continue
@@ -852,8 +875,9 @@ class BiliApiClient(
                         pubDate = o.optLong("created", 0L)
                     ))
                 }
-                BrioDiagnostics.log("UpSpace", "mid=$mid pn=$page count=${out.size}")
-                out
+                if (isOldest) out.reverse()
+                BrioDiagnostics.log("UpSpace", "mid=$mid order=$order pn=$page/$totalPages count=${out.size} total=$totalCnt")
+                out to totalCnt
             }
         }
     }
@@ -1025,10 +1049,42 @@ class BiliApiClient(
         }
     }
 
-    suspend fun fetchPgcIndex(seasonType: Int, page: Int = 1): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
+    suspend fun fetchPgcConditions(seasonType: Int): Result<List<BiliPgcFilterGroup>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val url = "https://api.bilibili.com/pgc/season/index/result?st=$seasonType&season_type=$seasonType&type=1&order=2&page=$page&pagesize=20"
+            val url = "https://api.bilibili.com/pgc/season/index/condition?season_type=$seasonType&type=1"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("filter") ?: return@use emptyList()
+                val preferred = setOf("style_id", "area", "year", "release_date", "season_status", "is_finish", "producer_id")
+                val out = ArrayList<BiliPgcFilterGroup>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val field = o.optString("field")
+                    if (field !in preferred) continue
+                    val vals = o.optJSONArray("values") ?: continue
+                    val opts = ArrayList<BiliPgcFilterOption>()
+                    for (j in 0 until vals.length().coerceAtMost(18)) {
+                        val v = vals.optJSONObject(j) ?: continue
+                        val nm = v.optString("name")
+                        val kw = v.optString("keyword")
+                        if (nm.isNotBlank() && kw.isNotBlank()) opts.add(BiliPgcFilterOption(nm, kw))
+                    }
+                    if (opts.size > 1) out.add(BiliPgcFilterGroup(field, o.optString("name"), opts))
+                }
+                out.take(4)
+            }
+        }
+    }
+
+    suspend fun fetchPgcIndex(seasonType: Int, page: Int = 1, filters: Map<String, String> = emptyMap()): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val extra = filters.entries
+                .filter { it.value.isNotBlank() && it.value != "-1" }
+                .joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
+            val extraPart = if (extra.isNotBlank()) "&$extra" else ""
+            val url = "https://api.bilibili.com/pgc/season/index/result?st=$seasonType&season_type=$seasonType&type=1&order=2&page=$page&pagesize=20$extraPart"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()

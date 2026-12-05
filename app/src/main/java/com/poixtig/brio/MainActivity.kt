@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.poixtig.brio.data.api.BiliVideoCard
+import com.poixtig.brio.ui.components.BrioExitConfirmDialog
 import com.poixtig.brio.ui.components.BrioQrLoginDialog
 import com.poixtig.brio.ui.components.BrioSearchOverlay
 import com.poixtig.brio.ui.components.BrioSettingsDialog
@@ -34,9 +35,11 @@ import com.poixtig.brio.ui.home.CachedFeed
 import com.poixtig.brio.ui.pgc.BrioPgcDetailScreen
 import com.poixtig.brio.ui.player.BrioPlayerScreen
 import com.poixtig.brio.ui.space.BrioUpSpaceScreen
+import com.poixtig.brio.ui.space.BrioUpSpaceState
 import com.poixtig.brio.ui.theme.BrioTheme
 import com.poixtig.brio.update.BrioUpdateInfo
 import com.poixtig.brio.update.BrioUpdater
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,14 +66,18 @@ class MainActivity : ComponentActivity() {
             val settings by app.preferences.settings.collectAsState()
             val scope = rememberCoroutineScope()
             val homeState = remember { BrioHomeState() }
+            val upSpaceCache = remember { mutableMapOf<Long, BrioUpSpaceState>() }
 
             var showSplash by remember { mutableStateOf(true) }
             var routeStack by remember { mutableStateOf<List<BrioRoute>>(listOf(BrioRoute.Home)) }
             var showLogin by remember { mutableStateOf(false) }
             var showSettings by remember { mutableStateOf(false) }
+            var showExitDialog by remember { mutableStateOf(false) }
+            var jumpToTopSignal by remember { mutableIntStateOf(0) }
             var availableUpdate by remember { mutableStateOf<BrioUpdateInfo?>(null) }
             var toastMsg by remember { mutableStateOf<String?>(null) }
-            var lastExitBackMs by remember { mutableLongStateOf(0L) }
+            var homeBackJob by remember { mutableStateOf<Job?>(null) }
+            var lastHomeBackMs by remember { mutableLongStateOf(0L) }
 
             val currentRoute = routeStack.lastOrNull() ?: BrioRoute.Home
 
@@ -83,14 +90,14 @@ class MainActivity : ComponentActivity() {
                 scope.launch { delay(2_400L); if (toastMsg == m) toastMsg = null }
             }
 
-            // Cold-start parallel WBI bootstrap + Recommend feed preload behind brand Splash (max 3.0s timeout)
+            // Cold-start parallel WBI + Recommend preload behind redrawn Little-TV Splash
             LaunchedEffect(Unit) {
                 val startMs = System.currentTimeMillis()
                 withTimeoutOrNull(3_000L) {
                     app.apiClient.ensureBootstrap()
                     app.apiClient.fetchRecommend(1).onSuccess { list ->
                         if (list.isNotEmpty()) {
-                            val cKey = "${homeState.activeTab.name}|${homeState.activeAnimeSub.name}|${homeState.activeCinemaSub.name}|${homeState.activePartition.rid}|${homeState.activeMineSub.name}|${settings.isLoggedIn}"
+                            val cKey = "${homeState.activeTab.name}|${homeState.activeAnimeSub.name}|${homeState.activeCinemaSub.name}||${homeState.activePartition.rid}|${homeState.activeMineSub.name}|${settings.isLoggedIn}"
                             homeState.items = list
                             homeState.loadedKey = "$cKey|${homeState.refreshNonce}"
                             homeState.loading = false
@@ -99,37 +106,45 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val elapsed = System.currentTimeMillis() - startMs
-                if (elapsed < 750L) delay(750L - elapsed)
+                if (elapsed < 950L) delay(950L - elapsed)
                 showSplash = false
             }
 
-            // Silent update check after launch
             LaunchedEffect(Unit) {
                 delay(4_500L)
                 BrioUpdater.checkLatest(app.httpClient).onSuccess { availableUpdate = it }
             }
 
-            // Double-press BACK exit confirmation on Home
-            BackHandler(enabled = (!showSplash && currentRoute == BrioRoute.Home && !showLogin && !showSettings)) {
+            // Home BACK behavior:
+            // - Double-BACK within 320ms -> Jump directly to Top Channel Bar!
+            // - Single-BACK -> Open Exit Confirmation Dialog ("是" / "否")!
+            BackHandler(enabled = (!showSplash && currentRoute == BrioRoute.Home && !showLogin && !showSettings && !showExitDialog)) {
                 val now = System.currentTimeMillis()
-                if (now - lastExitBackMs <= 2_200L) {
-                    finish()
+                if (now - lastHomeBackMs <= 320L) {
+                    homeBackJob?.cancel()
+                    homeBackJob = null
+                    lastHomeBackMs = 0L
+                    jumpToTopSignal++
                 } else {
-                    lastExitBackMs = now
-                    showToast("再按一次返回键退出 Brio")
+                    lastHomeBackMs = now
+                    homeBackJob?.cancel()
+                    homeBackJob = scope.launch {
+                        delay(320L)
+                        showExitDialog = true
+                    }
                 }
             }
 
             BrioTheme(mode = settings.themeMode) {
                 Box(Modifier.fillMaxSize()) {
-                    // Mutually exclusive top-level routes: completely prevents TV D-pad focus bleed!
-                    if (!showSplash && !showLogin && !showSettings) {
+                    if (!showSplash && !showLogin && !showSettings && !showExitDialog) {
                         when (val r = currentRoute) {
                             BrioRoute.Home -> BrioHomeScreen(
                                 app = app,
                                 settings = settings,
                                 homeState = homeState,
                                 hasUpdate = availableUpdate != null,
+                                jumpToTopSignal = jumpToTopSignal,
                                 onToast = { showToast(it) },
                                 onOpenPlayer = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
                                 onOpenPgc = { sid -> pushRoute(BrioRoute.PgcDetail(sid)) },
@@ -143,13 +158,16 @@ class MainActivity : ComponentActivity() {
                                 onOpenPgc = { sid -> pushRoute(BrioRoute.PgcDetail(sid)) },
                                 onDismiss = { popRoute() }
                             )
-                            is BrioRoute.UpSpace -> BrioUpSpaceScreen(
-                                app = app,
-                                mid = r.mid,
-                                initialName = r.name,
-                                onOpenPlayer = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
-                                onBack = { popRoute() }
-                            )
+                            is BrioRoute.UpSpace -> {
+                                val upSt = remember(r.mid) { upSpaceCache.getOrPut(r.mid) { BrioUpSpaceState(r.mid) } }
+                                BrioUpSpaceScreen(
+                                    app = app,
+                                    upState = upSt,
+                                    initialName = r.name,
+                                    onOpenPlayer = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
+                                    onBack = { popRoute() }
+                                )
+                            }
                             is BrioRoute.PgcDetail -> BrioPgcDetailScreen(
                                 app = app,
                                 seasonId = r.seasonId,
@@ -182,6 +200,13 @@ class MainActivity : ComponentActivity() {
                             onUpdateFound = { availableUpdate = it },
                             onToast = { showToast(it) },
                             onDismiss = { showSettings = false }
+                        )
+                    }
+
+                    if (showExitDialog) {
+                        BrioExitConfirmDialog(
+                            onConfirmExit = { finish() },
+                            onDismiss = { showExitDialog = false }
                         )
                     }
 

@@ -23,7 +23,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -268,6 +271,7 @@ fun BrioPlayerScreen(
             delay(500L)
             currentPosMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
             bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L)
+            playerHost.sampleRealtimeSpeed()
             tick++
             val cidNow = activeCid
             if (cidNow > 0L) {
@@ -520,8 +524,12 @@ fun BrioPlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center)
         ) {
-            val mbps = playerHost.estimatedBandwidthBps() / 8_000_000.0
-            val spd = if (mbps >= 1.0) "%.1f MB/s".format(mbps) else if (mbps > 0.05) "${(mbps * 1024).toInt()} KB/s" else ""
+            val realBps = playerState.realtimeBytesPerSec
+            val spd = when {
+                realBps >= 1_048_576L -> "%.1f MB/s".format(realBps / 1_048_576.0)
+                realBps >= 1_024L -> "${realBps / 1_024L} KB/s"
+                else -> ""
+            }
             BrioTvLoadingIndicator(label = loadingHint ?: "正在缓冲...", speedText = spd)
         }
 
@@ -700,15 +708,48 @@ fun BrioPlayerScreen(
                     }
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item {
+                            val descScroll = rememberScrollState()
+                            var descFocused by remember { mutableStateOf(false) }
                             Column(
-                                Modifier.fillMaxWidth().background(p.surfaceElevated, RoundedCornerShape(12.dp)).padding(14.dp),
+                                Modifier.fillMaxWidth()
+                                    .onFocusChanged { descFocused = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        when (ev.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                if (descScroll.value < descScroll.maxValue) {
+                                                    scope.launch { descScroll.animateScrollBy(140f) }
+                                                    true
+                                                } else false
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_UP -> {
+                                                if (descScroll.value > 0) {
+                                                    scope.launch { descScroll.animateScrollBy(-140f) }
+                                                    true
+                                                } else false
+                                            }
+                                            else -> false
+                                        }
+                                    }
+                                    .background(p.surfaceElevated, RoundedCornerShape(12.dp))
+                                    .border(if (descFocused) 2.dp else 1.dp, if (descFocused) p.pink else p.border, RoundedCornerShape(12.dp))
+                                    .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("视频简介", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    detail?.desc?.ifBlank { "UP 主很懒，没有写简介~" } ?: "正在加载简介...",
-                                    color = p.textSecondary, fontSize = 13.sp, lineHeight = 19.sp
-                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("视频简介", color = if (descFocused) p.pink else p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    if (descScroll.maxValue > 0) {
+                                        val pct = ((descScroll.value.toFloat() / descScroll.maxValue.coerceAtLeast(1)) * 100).toInt()
+                                        Text("↑/↓ 分段浏览简介 ($pct%)", color = p.pink, fontSize = 11.sp)
+                                    }
+                                }
+                                Box(Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(descScroll)) {
+                                    Text(
+                                        detail?.desc?.ifBlank { "UP 主很懒，没有写简介~" } ?: "正在加载简介...",
+                                        color = p.textSecondary, fontSize = 13.sp, lineHeight = 20.sp
+                                    )
+                                }
                             }
                         }
                         val eps: List<BiliPageEpisode> = detail?.pages.orEmpty()

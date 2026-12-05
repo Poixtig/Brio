@@ -28,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import com.poixtig.brio.data.api.BiliPgcFilterGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -111,6 +113,10 @@ class BrioHomeState {
     var hasMore by mutableStateOf(true)
     var errorMsg by mutableStateOf<String?>(null)
     var loadedKey by mutableStateOf("")
+    var lastClickedIndex by mutableIntStateOf(-1)
+    var pgcFilters by mutableStateOf<Map<String, String>>(emptyMap())
+    var pgcFilterGroups by mutableStateOf<List<BiliPgcFilterGroup>>(emptyList())
+    var activeFilterField by mutableStateOf<String?>(null)
     val tabCache = mutableMapOf<String, CachedFeed>()
     val gridState = LazyGridState()
 }
@@ -122,6 +128,7 @@ fun BrioHomeScreen(
     settings: BrioSettings,
     homeState: BrioHomeState,
     hasUpdate: Boolean,
+    jumpToTopSignal: Int,
     onToast: (String) -> Unit,
     onOpenPlayer: (List<BiliVideoCard>, Int) -> Unit,
     onOpenPgc: (Long) -> Unit,
@@ -132,6 +139,10 @@ fun BrioHomeScreen(
     val p = LocalBrioPalette.current
     val scope = rememberCoroutineScope()
     val tabRequesters = remember { HomeTab.values().map { FocusRequester() } }
+    val searchFocus = remember { FocusRequester() }
+    val loginFocus = remember { FocusRequester() }
+    val settingsFocus = remember { FocusRequester() }
+    val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     var upPressTimes by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     val isPgcTab = (homeState.activeTab == HomeTab.ANIME || homeState.activeTab == HomeTab.CINEMA)
@@ -147,11 +158,40 @@ fun BrioHomeScreen(
     }
 
     LaunchedEffect(Unit) {
-        delay(60)
-        if (homeState.items.isEmpty() && homeState.pgcItems.isEmpty()) runCatching { tabRequesters[0].requestFocus() }
+        delay(80)
+        val total = if (isPgcTab) homeState.pgcItems.size else homeState.items.size
+        if (homeState.lastClickedIndex in 0 until total) {
+            runCatching { cardRequesters[homeState.lastClickedIndex]?.requestFocus() }
+        } else if (total == 0) {
+            runCatching { tabRequesters[0].requestFocus() }
+        }
     }
 
-    val cacheKey = "${homeState.activeTab.name}|${homeState.activeAnimeSub.name}|${homeState.activeCinemaSub.name}|${homeState.activePartition.rid}|${homeState.activeMineSub.name}|${settings.isLoggedIn}"
+    LaunchedEffect(jumpToTopSignal) {
+        if (jumpToTopSignal > 0) jumpToTopNav(showHint = true)
+    }
+
+    val activePgcSeasonType: Int? = when (homeState.activeTab) {
+        HomeTab.CINEMA -> homeState.activeCinemaSub.seasonType
+        HomeTab.ANIME -> when (homeState.activeAnimeSub) {
+            AnimeSubTab.BANGUMI_INDEX -> 1
+            AnimeSubTab.GUOCHUANG_INDEX -> 4
+            else -> null
+        }
+        else -> null
+    }
+
+    LaunchedEffect(activePgcSeasonType) {
+        homeState.activeFilterField = null
+        if (activePgcSeasonType != null) {
+            homeState.pgcFilterGroups = app.apiClient.fetchPgcConditions(activePgcSeasonType).getOrDefault(emptyList())
+        } else {
+            homeState.pgcFilterGroups = emptyList()
+        }
+    }
+
+    val filterSig = homeState.pgcFilters.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
+    val cacheKey = "${homeState.activeTab.name}|${homeState.activeAnimeSub.name}|${homeState.activeCinemaSub.name}|$filterSig|${homeState.activePartition.rid}|${homeState.activeMineSub.name}|${settings.isLoggedIn}"
     val currentKey = "$cacheKey|${homeState.refreshNonce}"
 
     fun supportsPaging(): Boolean = when (homeState.activeTab) {
@@ -178,7 +218,7 @@ fun BrioHomeScreen(
                         targetAnime == AnimeSubTab.BANGUMI_INDEX -> 1
                         else -> 4
                     }
-                    app.apiClient.fetchPgcIndex(st, nextPage).onSuccess { more ->
+                    app.apiClient.fetchPgcIndex(st, nextPage, homeState.pgcFilters).onSuccess { more ->
                         if (homeState.activeTab != targetTab) return@onSuccess
                         val seen = homeState.pgcItems.map { it.seasonId }.toHashSet()
                         val fresh = more.filter { it.seasonId !in seen }
@@ -257,11 +297,11 @@ fun BrioHomeScreen(
                 HomeTab.ANIME -> when (homeState.activeAnimeSub) {
                     AnimeSubTab.BANGUMI_RANK -> app.apiClient.fetchPgcRank(1)
                     AnimeSubTab.GUOCHUANG_RANK -> app.apiClient.fetchPgcRank(4)
-                    AnimeSubTab.BANGUMI_INDEX -> app.apiClient.fetchPgcIndex(1, 1)
-                    AnimeSubTab.GUOCHUANG_INDEX -> app.apiClient.fetchPgcIndex(4, 1)
+                    AnimeSubTab.BANGUMI_INDEX -> app.apiClient.fetchPgcIndex(1, 1, homeState.pgcFilters)
+                    AnimeSubTab.GUOCHUANG_INDEX -> app.apiClient.fetchPgcIndex(4, 1, homeState.pgcFilters)
                     AnimeSubTab.TIMELINE -> app.apiClient.fetchPgcTimeline()
                 }
-                else -> app.apiClient.fetchPgcIndex(homeState.activeCinemaSub.seasonType, 1)
+                else -> app.apiClient.fetchPgcIndex(homeState.activeCinemaSub.seasonType, 1, homeState.pgcFilters)
             }
             res.onSuccess { list ->
                 homeState.pgcItems = list
@@ -374,27 +414,43 @@ fun BrioHomeScreen(
                         BrioFocusPill(
                             label = tab.label,
                             active = (homeState.activeTab == tab),
-                            modifier = Modifier.focusRequester(tabRequesters[idx])
+                            modifier = Modifier
+                                .focusRequester(tabRequesters[idx])
+                                .focusProperties {
+                                    if (idx == 0) left = settingsFocus
+                                    if (idx == HomeTab.values().lastIndex) right = searchFocus
+                                }
                         ) {
                             if (homeState.activeTab == tab) {
                                 homeState.tabCache.remove(cacheKey)
                                 homeState.refreshNonce++
                                 onToast("正在刷新 ${tab.label}...")
                             } else {
+                                homeState.lastClickedIndex = -1
+                                homeState.pgcFilters = emptyMap()
                                 homeState.activeTab = tab
                             }
                         }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BrioFocusPill("搜索", onClick = onOpenSearch)
                     BrioFocusPill(
-                        label = if (settings.isLoggedIn) settings.nickname.ifBlank { "已登录" } else "登录",
-                        active = settings.isLoggedIn,
+                        "搜索",
+                        modifier = Modifier.focusRequester(searchFocus).focusProperties { left = tabRequesters.last(); right = loginFocus },
+                        onClick = onOpenSearch
+                    )
+                    BrioFocusPill(
+                        label = if (settings.isLoggedIn) settings.nickname.ifBlank { "用户名" } else "未登录",
+                        active = false,
+                        modifier = Modifier.focusRequester(loginFocus).focusProperties { left = searchFocus; right = settingsFocus },
                         onClick = onOpenLogin
                     )
                     Box {
-                        BrioFocusPill("设置", onClick = onOpenSettings)
+                        BrioFocusPill(
+                            "设置",
+                            modifier = Modifier.focusRequester(settingsFocus).focusProperties { left = loginFocus; right = tabRequesters.first() },
+                            onClick = onOpenSettings
+                        )
                         if (hasUpdate) {
                             Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(8.dp).background(p.pink, CircleShape))
                         }
@@ -411,7 +467,7 @@ fun BrioHomeScreen(
                                 if (homeState.activeAnimeSub == sub) {
                                     homeState.tabCache.remove(cacheKey)
                                     homeState.refreshNonce++
-                                } else homeState.activeAnimeSub = sub
+                                } else { homeState.pgcFilters = emptyMap(); homeState.activeAnimeSub = sub }
                             }
                         }
                     }
@@ -423,7 +479,7 @@ fun BrioHomeScreen(
                                 if (homeState.activeCinemaSub == sub) {
                                     homeState.tabCache.remove(cacheKey)
                                     homeState.refreshNonce++
-                                } else homeState.activeCinemaSub = sub
+                                } else { homeState.pgcFilters = emptyMap(); homeState.activeCinemaSub = sub }
                             }
                         }
                     }
@@ -456,6 +512,49 @@ fun BrioHomeScreen(
                 else -> {}
             }
 
+            // Real Bilibili PGC Secondary Filter Bar (地区 / 风格 / 年份 / 付费 / 出品)
+            if (isPgcTab && homeState.pgcFilterGroups.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        items(homeState.pgcFilterGroups.size) { i ->
+                            val grp = homeState.pgcFilterGroups[i]
+                            val selKw = homeState.pgcFilters[grp.field] ?: "-1"
+                            val selName = grp.options.firstOrNull { it.keyword == selKw }?.name ?: "全部"
+                            val expanded = (homeState.activeFilterField == grp.field)
+                            BrioFocusPill(
+                                label = "${grp.name}：$selName${if (expanded) " ▲" else " ▼"}",
+                                active = (selKw != "-1" || expanded)
+                            ) {
+                                homeState.activeFilterField = if (expanded) null else grp.field
+                            }
+                        }
+                        if (homeState.pgcFilters.isNotEmpty()) {
+                            item {
+                                BrioFocusPill("重置筛选") {
+                                    homeState.pgcFilters = emptyMap()
+                                    homeState.activeFilterField = null
+                                }
+                            }
+                        }
+                    }
+                    val openGrp = homeState.pgcFilterGroups.firstOrNull { it.field == homeState.activeFilterField }
+                    if (openGrp != null) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(openGrp.options.size) { j ->
+                                val opt = openGrp.options[j]
+                                val isCur = (homeState.pgcFilters[openGrp.field] ?: "-1") == opt.keyword
+                                BrioFocusPill(opt.name, active = isCur) {
+                                    val next = homeState.pgcFilters.toMutableMap()
+                                    if (opt.keyword == "-1") next.remove(openGrp.field) else next[openGrp.field] = opt.keyword
+                                    homeState.pgcFilters = next
+                                    homeState.activeFilterField = null
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Content Area
             val isEmpty = if (isPgcTab) homeState.pgcItems.isEmpty() else homeState.items.isEmpty()
             when {
@@ -478,8 +577,12 @@ fun BrioHomeScreen(
                         contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        itemsIndexed(homeState.pgcItems, key = { i, v -> "${v.seasonId}_$i" }) { _, item ->
-                            BrioPgcPosterCard(item = item) { onOpenPgc(item.seasonId) }
+                        itemsIndexed(homeState.pgcItems, key = { i, v -> "${v.seasonId}_$i" }) { idx, item ->
+                            val req = remember(idx) { cardRequesters.getOrPut(idx) { FocusRequester() } }
+                            BrioPgcPosterCard(item = item, modifier = Modifier.focusRequester(req)) {
+                                homeState.lastClickedIndex = idx
+                                onOpenPgc(item.seasonId)
+                            }
                         }
                         if (homeState.hasMore) {
                             item(span = { GridItemSpan(5) }) {
@@ -501,7 +604,11 @@ fun BrioHomeScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         itemsIndexed(homeState.items, key = { i, v -> "${v.bvid}_$i" }, contentType = { _, _ -> "bcard" }) { idx, card ->
-                            BrioVideoCardItem(card = card) { onOpenPlayer(homeState.items, idx) }
+                            val req = remember(idx) { cardRequesters.getOrPut(idx) { FocusRequester() } }
+                            BrioVideoCardItem(card = card, modifier = Modifier.focusRequester(req)) {
+                                homeState.lastClickedIndex = idx
+                                onOpenPlayer(homeState.items, idx)
+                            }
                         }
                         if (homeState.hasMore) {
                             item(span = { GridItemSpan(4) }) {
@@ -535,14 +642,14 @@ fun BrioHomeScreen(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun BrioPgcPosterCard(item: BiliPgcSearchItem, onClick: () -> Unit) {
+private fun BrioPgcPosterCard(item: BiliPgcSearchItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = LocalBrioPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(if (focused) 1.045f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "pgc_card")
 
     Column(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .scale(sc)
             .shadow(if (focused) 14.dp else 2.dp, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
@@ -600,7 +707,7 @@ private fun BrioPgcPosterCard(item: BiliPgcSearchItem, onClick: () -> Unit) {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
+private fun BrioVideoCardItem(card: BiliVideoCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = LocalBrioPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
@@ -613,7 +720,7 @@ private fun BrioVideoCardItem(card: BiliVideoCard, onClick: () -> Unit) {
     val pubTxt = remember(card.pubDate) { formatPubDate(card.pubDate) }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .scale(cardScale)
             .onFocusChanged { focused = it.isFocused }

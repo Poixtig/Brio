@@ -35,18 +35,25 @@ class BrioLanLogServer {
                                 report.toByteArray(Charsets.UTF_8)
                             } else {
                                 val escaped = report.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                                "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Brio TV Logs</title><style>body{font-family:monospace;background:#121418;color:#e6edf3;padding:16px}a{display:inline-block;padding:8px 14px;background:#fb7299;color:#fff;text-decoration:none;border-radius:8px;margin-bottom:12px}pre{white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5}</style></head><body><a href='/download'>下载 .log 文件</a><pre>$escaped</pre></body></html>".toByteArray(Charsets.UTF_8)
+                                "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Brio TV 诊断报告</title><style>body{font-family:monospace;background:#121418;color:#e6edf3;padding:16px}a{display:inline-block;padding:8px 14px;background:#fb7299;color:#fff;text-decoration:none;border-radius:8px;margin-bottom:12px}pre{white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5}</style></head><body><a href='/download'>下载 .txt 诊断报告</a><pre>$escaped</pre></body></html>".toByteArray(Charsets.UTF_8)
                             }
                             val hdr = buildString {
-                                append("HTTP/1.1 200 OK\r\n")
+                                append("HTTP/1.1 200 OK
+")
                                 if (isDownload) {
-                                    append("Content-Type: text/plain; charset=utf-8\r\n")
-                                    append("Content-Disposition: attachment; filename=\"brio-tv.log\"\r\n")
+                                    append("Content-Type: text/plain; charset=utf-8
+")
+                                    append("Content-Disposition: attachment; filename="brio-tv-report.txt"
+")
                                 } else {
-                                    append("Content-Type: text/html; charset=utf-8\r\n")
+                                    append("Content-Type: text/html; charset=utf-8
+")
                                 }
-                                append("Content-Length: ${bodyBytes.size}\r\n")
-                                append("Connection: close\r\n\r\n")
+                                append("Content-Length: ${bodyBytes.size}
+")
+                                append("Connection: close
+
+")
                             }
                             val out = sock.getOutputStream()
                             out.write(hdr.toByteArray(Charsets.UTF_8))

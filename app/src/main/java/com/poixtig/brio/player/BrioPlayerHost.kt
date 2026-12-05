@@ -3,6 +3,7 @@ package com.poixtig.brio.player
 import android.content.Context
 import android.media.MediaCodecList
 import android.net.Uri
+import android.os.SystemClock
 import android.view.SurfaceView
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -11,6 +12,9 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -25,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.OkHttpClient
+import java.util.concurrent.atomic.AtomicLong
 
 data class BrioPlayerState(
     val isPlaying: Boolean = false,
@@ -34,7 +39,8 @@ data class BrioPlayerState(
     val errorMsg: String? = null,
     val videoAspectRatio: Float = 16f / 9f,
     val videoWidth: Int = 0,
-    val videoHeight: Int = 0
+    val videoHeight: Int = 0,
+    val realtimeBytesPerSec: Long = 0L
 )
 
 @OptIn(UnstableApi::class)
@@ -45,11 +51,32 @@ class BrioPlayerHost(
     private val onErrorFallback: (String) -> Unit
 ) {
     private val bandwidthMeter = DefaultBandwidthMeter.Builder(context).build()
+    private val transferredBytes = AtomicLong(0L)
+    private var lastSampleBytes = 0L
+    private var lastSampleTimeMs = SystemClock.elapsedRealtime()
+
+    private val realtimeTransferListener = object : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            bandwidthMeter.onTransferInitializing(source, dataSpec, isNetwork)
+        }
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            bandwidthMeter.onTransferStart(source, dataSpec, isNetwork)
+        }
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (isNetwork && bytesTransferred > 0) {
+                transferredBytes.addAndGet(bytesTransferred.toLong())
+            }
+            bandwidthMeter.onBytesTransferred(source, dataSpec, isNetwork, bytesTransferred)
+        }
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            bandwidthMeter.onTransferEnd(source, dataSpec, isNetwork)
+        }
+    }
 
     private val dataSourceFactory = OkHttpDataSource.Factory(httpClient)
         .setUserAgent(BiliApiClient.USER_AGENT)
         .setDefaultRequestProperties(mapOf("Referer" to BiliApiClient.REFERER))
-        .setTransferListener(bandwidthMeter)
+        .setTransferListener(realtimeTransferListener)
 
     private val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(8_000, 24_000, 1_200, 2_500)
@@ -110,7 +137,24 @@ class BrioPlayerHost(
         })
     }
 
-    fun estimatedBandwidthBps(): Long = bandwidthMeter.bitrateEstimate
+    /** Sample true live network transfer speed (bytes/sec) — never returns ExoPlayer's fake 307KB/s default! */
+    fun sampleRealtimeSpeed(): Long {
+        val now = SystemClock.elapsedRealtime()
+        val dt = (now - lastSampleTimeMs).coerceAtLeast(1L)
+        if (dt < 350L) return _state.value.realtimeBytesPerSec
+        val cur = transferredBytes.get()
+        val delta = (cur - lastSampleBytes).coerceAtLeast(0L)
+        val bps = (delta * 1000L) / dt
+        lastSampleBytes = cur
+        lastSampleTimeMs = now
+        _state.value = _state.value.copy(realtimeBytesPerSec = bps)
+        return bps
+    }
+
+    fun estimatedBandwidthBps(): Long {
+        val live = _state.value.realtimeBytesPerSec * 8L
+        return if (live > 0L) live else bandwidthMeter.bitrateEstimate
+    }
 
     fun pickBestStreamIndex(streams: List<BiliStreamOption>, pref: QualityPref): Int {
         if (streams.isEmpty()) return 0
@@ -140,7 +184,9 @@ class BrioPlayerHost(
     }
 
     fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float, backupIdx: Int = 0, useAltCodec: Boolean = false) {
-        _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = speed)
+        _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = speed, realtimeBytesPerSec = 0L)
+        lastSampleBytes = transferredBytes.get()
+        lastSampleTimeMs = SystemClock.elapsedRealtime()
         val vUrl = when {
             useAltCodec && option.altVideoUrl.isNotBlank() -> option.altVideoUrl
             backupIdx == 0 -> option.videoUrl
@@ -178,7 +224,6 @@ class BrioPlayerHost(
         exoPlayer.seekTo(posMs.coerceAtLeast(0L))
     }
 
-    /** Strict ACodec-safe teardown sequence: pause -> clearVideoSurface -> stop -> release */
     fun releaseSafely() {
         runCatching { exoPlayer.pause() }
         runCatching { surfaceView?.let { exoPlayer.clearVideoSurfaceView(it) } }
