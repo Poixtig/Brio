@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.os.SystemClock
 import android.util.LruCache
 import android.view.Choreographer
@@ -161,6 +164,19 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
     private var enabledFlag = true
     private var opacity = 0.85f
     private var areaRatio = 0.50f
+    private var antiBlockEnabled = true
+    private var maskSession: BiliWebMaskSession? = null
+    private val maskVideoRect = RectF()
+    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        style = Paint.Style.FILL
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
+
+    fun setMaskSession(session: BiliWebMaskSession?) {
+        maskSession = session
+        invalidate()
+    }
     private var anchorPlayerMs = 0L
     private var anchorRealMs = 0L
     private var speed = 1.0f
@@ -188,10 +204,11 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
         cursorIdx = merged.indexOfFirst { it.progressMs >= nowMs }.let { if (it < 0) merged.size else it }
     }
 
-    fun updateConfig(enabled: Boolean, isPlaying: Boolean, alpha: Float, playbackSpeed: Float, area: Float = 0.50f) {
+    fun updateConfig(enabled: Boolean, isPlaying: Boolean, alpha: Float, playbackSpeed: Float, area: Float = 0.50f, antiBlock: Boolean = true) {
         enabledFlag = enabled
         opacity = alpha.coerceIn(0.2f, 1.0f)
         areaRatio = area.coerceIn(0.25f, 1.0f)
+        antiBlockEnabled = antiBlock
         val pos = exoPlayer?.currentPosition ?: anchorPlayerMs
         syncClock(pos, isPlaying, playbackSpeed)
         if (enabled && isPlaying) startLoop() else stopLoop()
@@ -266,6 +283,10 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
         if (!enabledFlag || active.isEmpty()) return
         val nowMs = currentVirtualMs()
         val w = width.toFloat()
+        val h = height.toFloat()
+        val maskPath = if (antiBlockEnabled) maskSession?.getMaskForTime(nowMs, w, h, maskVideoRect) else null
+        val savedLayer = if (maskPath != null) canvas.saveLayer(0f, 0f, w, h, null) else -1
+
         val alphaInt = (opacity * 255).toInt().coerceIn(40, 255)
         val lineH = textPaint.textSize * 1.32f
         val topPad = 24f * resources.displayMetrics.density
@@ -278,6 +299,14 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
             textPaint.alpha = alphaInt
             canvas.drawText(a.text, x, y, strokePaint)
             canvas.drawText(a.text, x, y, textPaint)
+        }
+
+        if (maskPath != null && savedLayer >= 0) {
+            canvas.save()
+            canvas.clipRect(maskVideoRect)
+            canvas.drawPath(maskPath, maskPaint)
+            canvas.restore()
+            canvas.restoreToCount(savedLayer)
         }
     }
 }

@@ -59,6 +59,8 @@ import com.poixtig.brio.data.prefs.CodecPref
 import com.poixtig.brio.ui.components.BrioTripleChargeOverlay
 import com.poixtig.brio.data.prefs.QualityPref
 import com.poixtig.brio.player.BiliDanmakuRepo
+import com.poixtig.brio.player.BiliWebMaskRepo
+import com.poixtig.brio.player.BiliWebMaskSession
 import com.poixtig.brio.player.BrioDanmakuView
 import com.poixtig.brio.player.BrioPlayerHost
 import com.poixtig.brio.ui.components.BrioFocusPill
@@ -116,6 +118,8 @@ fun BrioPlayerScreen(
     var showTitleBanner by remember { mutableStateOf(false) }
     var seekCommitJob by remember { mutableStateOf<Job?>(null) }
     var danmakuViewRef by remember { mutableStateOf<BrioDanmakuView?>(null) }
+    var webMaskSession by remember { mutableStateOf<BiliWebMaskSession?>(null) }
+    var hasWebMask by remember { mutableStateOf(false) }
     var rcmdFreshIdx by remember { mutableIntStateOf(2) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var okHoldJob by remember { mutableStateOf<Job?>(null) }
@@ -184,7 +188,7 @@ fun BrioPlayerScreen(
     val playerState by playerHost.state.collectAsState()
 
     DisposableEffect(Unit) {
-        onDispose { playerHost.releaseSafely() }
+        onDispose { webMaskSession?.clear(); webMaskSession = null; playerHost.releaseSafely() }
     }
 
     // Load video detail + playurl + danmaku + related videos
@@ -230,6 +234,26 @@ fun BrioPlayerScreen(
 
         activeCid = targetCid
         loadedDmSegs.clear()
+        webMaskSession?.clear()
+        webMaskSession = null
+        hasWebMask = false
+        danmakuViewRef?.setMaskSession(null)
+        val maskAid = d?.aid ?: card.aid
+        if (maskAid > 0L && targetCid > 0L) {
+            scope.launch {
+                val ck = app.preferences.settings.value.buildCookieHeader()
+                val mUrl = BiliWebMaskRepo.fetchMaskUrl(app.httpClient, maskAid, targetCid, ck)
+                if (!mUrl.isNullOrBlank() && activeCid == targetCid) {
+                    val sess = BiliWebMaskSession(app.httpClient, mUrl)
+                    if (sess.initIndex() && activeCid == targetCid) {
+                        sess.ensureSegmentFor(startMs)
+                        webMaskSession = sess
+                        hasWebMask = true
+                        danmakuViewRef?.setMaskSession(sess)
+                    }
+                }
+            }
+        }
         // Fetch current & next danmaku segments with Cookie for full pool, and merge both into live timeline!
         scope.launch {
             val ck = app.preferences.settings.value.buildCookieHeader()
@@ -262,8 +286,15 @@ fun BrioPlayerScreen(
     }
 
     // Sync danmaku config & 15s cloud heartbeat
-    LaunchedEffect(settings.danmakuEnabled, playerState.isPlaying, settings.danmakuOpacity, playerState.playbackSpeed, settings.danmakuAreaRatio) {
-        danmakuViewRef?.updateConfig(settings.danmakuEnabled, playerState.isPlaying, settings.danmakuOpacity, playerState.playbackSpeed, settings.danmakuAreaRatio)
+    LaunchedEffect(settings.danmakuEnabled, playerState.isPlaying, settings.danmakuOpacity, playerState.playbackSpeed, settings.danmakuAreaRatio, settings.danmakuAntiBlock) {
+        danmakuViewRef?.updateConfig(settings.danmakuEnabled, playerState.isPlaying, settings.danmakuOpacity, playerState.playbackSpeed, settings.danmakuAreaRatio, settings.danmakuAntiBlock)
+    }
+
+    LaunchedEffect(webMaskSession, settings.danmakuAntiBlock, settings.danmakuEnabled, playerState.positionMs / 2_000L) {
+        val sess = webMaskSession ?: return@LaunchedEffect
+        if (settings.danmakuEnabled && settings.danmakuAntiBlock) {
+            sess.ensureSegmentFor(playerState.positionMs)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -923,6 +954,18 @@ fun BrioPlayerScreen(
                     item {
                         BrioFocusPill("5秒重复合并：${if (settings.danmakuDedupMerge) "开" else "关"}", modifier = Modifier.fillMaxWidth()) {
                             app.preferences.update { it.copy(danmakuDedupMerge = !it.danmakuDedupMerge) }
+                        }
+                    }
+                    item {
+                        val maskStatus = when {
+                            !settings.danmakuAntiBlock -> "关"
+                            hasWebMask -> "开 · 已生效"
+                            else -> "开 · 本视频无蒙版"
+                        }
+                        BrioFocusPill("人像防挡弹幕：$maskStatus", modifier = Modifier.fillMaxWidth()) {
+                            val next = !settings.danmakuAntiBlock
+                            app.preferences.update { it.copy(danmakuAntiBlock = next) }
+                            showToast(if (next) (if (hasWebMask) "已开启人像防挡弹幕" else "已开启（当前视频服务端无蒙版）") else "已关闭人像防挡弹幕")
                         }
                     }
                     item {

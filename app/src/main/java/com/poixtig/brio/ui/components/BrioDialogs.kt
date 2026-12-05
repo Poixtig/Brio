@@ -645,6 +645,11 @@ fun BrioSettingsDialog(
                     }
                 }
                 item {
+                    SettingRow("人像防挡弹幕 (官方蒙版)", if (settings.danmakuAntiBlock) "开启" else "关闭") {
+                        app.preferences.update { it.copy(danmakuAntiBlock = !it.danmakuAntiBlock) }
+                    }
+                }
+                item {
                     val aiLbl = if (settings.danmakuAiLevel == 0) "关闭" else "${settings.danmakuAiLevel} 级"
                     SettingRow("弹幕智能云屏蔽", aiLbl) {
                         val next = (settings.danmakuAiLevel + 1) % 11
