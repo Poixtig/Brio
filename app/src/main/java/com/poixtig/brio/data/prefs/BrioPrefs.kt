@@ -25,6 +25,13 @@ enum class QualityPref(val label: String, val qn: Int) {
     Q_360P("360P 流畅", 16)
 }
 
+enum class AspectMode(val label: String) {
+    FIT("自适应 (推荐)"),
+    R16_9("16:9 画面"),
+    R4_3("4:3 画面"),
+    FILL("铺满屏幕")
+}
+
 enum class CodecPref(val label: String, val codecid: Int) {
     AUTO("自动 (硬件自适应)", 0),
     HEVC("HEVC / H.265 优先", 12),
@@ -37,6 +44,7 @@ data class BrioSettings(
     val dnsMode: DnsMode = DnsMode.IPV4_FIRST,
     val qualityPref: QualityPref = QualityPref.AUTO,
     val codecPref: CodecPref = CodecPref.AUTO,
+    val aspectMode: AspectMode = AspectMode.FIT,
     val forceH264: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val autoPlayNext: Boolean = true,
@@ -74,6 +82,7 @@ class BrioPreferences(context: Context) {
         dnsMode = runCatching { DnsMode.valueOf(sp.getString("dnsMode", DnsMode.IPV4_FIRST.name)!!) }.getOrDefault(DnsMode.IPV4_FIRST),
         qualityPref = runCatching { QualityPref.valueOf(sp.getString("qualityPref", QualityPref.AUTO.name)!!) }.getOrDefault(QualityPref.AUTO),
         codecPref = runCatching { CodecPref.valueOf(sp.getString("codecPref", CodecPref.AUTO.name)!!) }.getOrDefault(CodecPref.AUTO),
+        aspectMode = runCatching { AspectMode.valueOf(sp.getString("aspectMode", AspectMode.FIT.name)!!) }.getOrDefault(AspectMode.FIT),
         forceH264 = sp.getBoolean("forceH264", false),
         playbackSpeed = sp.getFloat("playbackSpeed", 1.0f),
         autoPlayNext = sp.getBoolean("autoPlayNext", true),
@@ -98,6 +107,7 @@ class BrioPreferences(context: Context) {
             .putString("dnsMode", next.dnsMode.name)
             .putString("qualityPref", next.qualityPref.name)
             .putString("codecPref", next.codecPref.name)
+            .putString("aspectMode", next.aspectMode.name)
             .putBoolean("forceH264", next.forceH264)
             .putFloat("playbackSpeed", next.playbackSpeed)
             .putBoolean("autoPlayNext", next.autoPlayNext)

@@ -50,7 +50,9 @@ import com.poixtig.brio.data.api.BiliPageEpisode
 import com.poixtig.brio.data.api.BiliStreamOption
 import com.poixtig.brio.data.api.BiliVideoCard
 import com.poixtig.brio.data.api.BiliVideoDetail
+import com.poixtig.brio.data.prefs.AspectMode
 import com.poixtig.brio.data.prefs.CodecPref
+import com.poixtig.brio.ui.components.BrioTripleChargeOverlay
 import com.poixtig.brio.data.prefs.QualityPref
 import com.poixtig.brio.player.BiliDanmakuRepo
 import com.poixtig.brio.player.BrioDanmakuView
@@ -71,6 +73,7 @@ fun BrioPlayerScreen(
     app: BrioApp,
     initialQueue: List<BiliVideoCard>,
     initialIndex: Int,
+    onOpenUpSpace: (Long, String) -> Unit,
     onExit: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -110,6 +113,9 @@ fun BrioPlayerScreen(
     var danmakuViewRef by remember { mutableStateOf<BrioDanmakuView?>(null) }
     var rcmdFreshIdx by remember { mutableIntStateOf(2) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    var okHoldJob by remember { mutableStateOf<Job?>(null) }
+    var tripleChargeProgress by remember { mutableFloatStateOf(-1f) }
+    var okConsumedAsLongPress by remember { mutableStateOf(false) }
 
     fun showToast(m: String) {
         toastMsg = m
@@ -180,14 +186,21 @@ fun BrioPlayerScreen(
         seekPreviewMs = -1L
         relatedVideos = emptyList()
 
-        val d = app.apiClient.fetchVideoDetail(card.bvid).getOrNull()
+        val d = if (card.isPgc) null else app.apiClient.fetchVideoDetail(card.bvid).getOrNull()
         detail = d
+        if (d != null && d.dimWidth > 0 && d.dimHeight > 0) {
+            playerHost.setInitialHintRatio(d.dimWidth, d.dimHeight, d.dimRotate)
+        }
         val targetCid = d?.pages?.getOrNull(activeEpIdx)?.cid ?: d?.cid ?: card.cid
-        if (targetCid <= 0L) {
+        if (targetCid <= 0L && !card.isPgc) {
             loadingHint = "未获取到视频分P信息"
             return@LaunchedEffect
         }
-        val bundle = app.apiClient.fetchPlayBundle(card.bvid, targetCid, settings.qualityPref, settings.effectiveCodecPref)
+        val bundle = if (card.isPgc && card.epId > 0L) {
+            app.apiClient.fetchPgcPlayBundle(card.epId, targetCid, settings.qualityPref, settings.effectiveCodecPref)
+        } else {
+            app.apiClient.fetchPlayBundle(card.bvid, targetCid, settings.qualityPref, settings.effectiveCodecPref)
+        }
             .onFailure { loadingHint = "解析失败：${it.message}"; showToast("解析失败：${it.message}") }
             .getOrNull() ?: return@LaunchedEffect
         streams = bundle.streams
@@ -310,8 +323,47 @@ fun BrioPlayerScreen(
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = ev.nativeKeyEvent.keyCode
+                if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen) return@onPreviewKeyEvent false
+                    if (ev.type == KeyEventType.KeyDown) {
+                        if (ev.nativeKeyEvent.repeatCount == 0) {
+                            okConsumedAsLongPress = false
+                            okHoldJob?.cancel()
+                            okHoldJob = scope.launch {
+                                delay(320L)
+                                okConsumedAsLongPress = true
+                                val steps = 26
+                                for (i in 1..steps) {
+                                    tripleChargeProgress = i.toFloat() / steps.toFloat()
+                                    delay(45L)
+                                }
+                                tripleChargeProgress = -1f
+                                val bvid = queue.getOrNull(currentIdx)?.bvid
+                                if (bvid.isNullOrBlank() || queue.getOrNull(currentIdx)?.isPgc == true) {
+                                    showToast("当前内容暂不支持一键三连")
+                                } else {
+                                    app.apiClient.tripleVideo(bvid)
+                                        .onSuccess { showToast(it) }
+                                        .onFailure { showToast(it.message ?: "一键三连失败") }
+                                }
+                            }
+                        }
+                        return@onPreviewKeyEvent true
+                    } else if (ev.type == KeyEventType.KeyUp) {
+                        okHoldJob?.cancel()
+                        okHoldJob = null
+                        if (tripleChargeProgress >= 0f) {
+                            tripleChargeProgress = -1f
+                            showToast("松手已取消一键三连")
+                        } else if (!okConsumedAsLongPress) {
+                            val playing = playerHost.togglePlayPause()
+                            pausedBarVisible = !playing
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                }
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_MENU) {
                     menuDrawerOpen = !menuDrawerOpen
                     if (menuDrawerOpen) { pausedBarVisible = false; detailSheetOpen = false }
@@ -329,20 +381,29 @@ fun BrioPlayerScreen(
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> { stepSeek(true); true }
                     KeyEvent.KEYCODE_DPAD_LEFT -> { stepSeek(false); true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        val playing = playerHost.togglePlayPause()
-                        pausedBarVisible = !playing
-                        true
-                    }
                     else -> false
                 }
             }
     ) {
-        // Video SurfaceView
-        AndroidView(
-            factory = { c -> SurfaceView(c).also { playerHost.attachSurface(it) } },
-            modifier = Modifier.fillMaxSize()
-        )
+        // Aspect-ratio-aware Video SurfaceView (fixes portrait & non-16:9 videos cleanly!)
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            val containerRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else (16f / 9f)
+            val targetRatio = when (settings.aspectMode) {
+                AspectMode.FIT -> playerState.videoAspectRatio
+                AspectMode.R16_9 -> 16f / 9f
+                AspectMode.R4_3 -> 4f / 3f
+                AspectMode.FILL -> containerRatio
+            }
+            val surfaceMod = when {
+                settings.aspectMode == AspectMode.FILL -> Modifier.fillMaxSize()
+                targetRatio > containerRatio -> Modifier.fillMaxWidth().aspectRatio(targetRatio)
+                else -> Modifier.fillMaxHeight().aspectRatio(targetRatio)
+            }
+            AndroidView(
+                factory = { c -> SurfaceView(c).also { playerHost.attachSurface(it) } },
+                modifier = surfaceMod
+            )
+        }
 
         // 60fps Danmaku overlay
         AndroidView(
@@ -392,6 +453,16 @@ fun BrioPlayerScreen(
                 targetTimeText = formatTime(seekPreviewMs),
                 totalTimeText = formatTime(playerState.durationMs)
             )
+        }
+
+        // Long-press OK Triple-Like (一键三连) Charge HUD
+        AnimatedVisibility(
+            visible = tripleChargeProgress >= 0f,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            BrioTripleChargeOverlay(progress = tripleChargeProgress)
         }
 
         // Full-width Bilibili-style bottom seek progress bar while seeking
@@ -502,8 +573,18 @@ fun BrioPlayerScreen(
                             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(12.dp))
-                        BrioFocusPill("关闭", active = true, modifier = Modifier.focusRequester(detailFirstFocus)) {
-                            detailSheetOpen = false
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
+                            val upName = detail?.authorName ?: curCard?.authorName.orEmpty()
+                            if (upMid > 0L) {
+                                BrioFocusPill("进入 UP 主主页") {
+                                    detailSheetOpen = false
+                                    onOpenUpSpace(upMid, upName)
+                                }
+                            }
+                            BrioFocusPill("关闭", active = true, modifier = Modifier.focusRequester(detailFirstFocus)) {
+                                detailSheetOpen = false
+                            }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -608,6 +689,24 @@ fun BrioPlayerScreen(
                     }
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
+                        val upName = detail?.authorName ?: curCard?.authorName.orEmpty()
+                        if (upMid > 0L) {
+                            BrioFocusPill("进入 UP 主主页：$upName", modifier = Modifier.fillMaxWidth()) {
+                                menuDrawerOpen = false
+                                onOpenUpSpace(upMid, upName)
+                            }
+                        }
+                    }
+                    item {
+                        BrioFocusPill("画面比例：${settings.aspectMode.label}", modifier = Modifier.fillMaxWidth()) {
+                            val all = AspectMode.values()
+                            val next = all[(all.indexOf(settings.aspectMode) + 1) % all.size]
+                            app.preferences.update { it.copy(aspectMode = next) }
+                            showToast("画面比例：${next.label}")
+                        }
+                    }
                     item {
                         BrioFocusPill("查看视频详情 / 简介", active = false, modifier = Modifier.fillMaxWidth().focusRequester(drawerFirstFocus)) {
                             menuDrawerOpen = false

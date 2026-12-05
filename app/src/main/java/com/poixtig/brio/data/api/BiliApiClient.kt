@@ -22,7 +22,9 @@ data class BiliVideoCard(
     val authorMid: Long = 0L,
     val durationSec: Long = 0L,
     val viewCount: Long = 0L,
-    val danmakuCount: Long = 0L
+    val danmakuCount: Long = 0L,
+    val epId: Long = 0L,
+    val isPgc: Boolean = false
 )
 
 data class BiliPageEpisode(
@@ -48,7 +50,10 @@ data class BiliVideoDetail(
     val coinCount: Long = 0L,
     val favCount: Long = 0L,
     val shareCount: Long = 0L,
-    val tname: String = ""
+    val tname: String = "",
+    val dimWidth: Int = 0,
+    val dimHeight: Int = 0,
+    val dimRotate: Int = 0
 )
 
 data class BiliStreamOption(
@@ -84,6 +89,46 @@ data class BiliQrSession(val qrcodeKey: String, val qrUrl: String)
 
 enum class QrPollStatus { WAITING, SCANNED, SUCCESS, EXPIRED, ERROR }
 data class BiliQrPollResult(val status: QrPollStatus, val message: String = "")
+
+data class BiliUpProfile(
+    val mid: Long,
+    val name: String,
+    val faceUrl: String,
+    val sign: String,
+    val fansCount: Long,
+    val archiveCount: Long
+)
+
+data class BiliPgcSearchItem(
+    val seasonId: Long,
+    val title: String,
+    val coverUrl: String,
+    val badge: String,
+    val score: String,
+    val desc: String,
+    val seasonTypeName: String
+)
+
+data class BiliPgcEpisode(
+    val epId: Long,
+    val aid: Long,
+    val cid: Long,
+    val bvid: String,
+    val title: String,
+    val longTitle: String,
+    val badge: String,
+    val coverUrl: String
+)
+
+data class BiliPgcSeasonDetail(
+    val seasonId: Long,
+    val title: String,
+    val coverUrl: String,
+    val evaluate: String,
+    val score: String,
+    val statusText: String,
+    val episodes: List<BiliPgcEpisode>
+)
 
 enum class BiliPartition(val label: String, val rid: Int) {
     ANIME("动画", 1),
@@ -391,7 +436,10 @@ class BiliApiClient(
                     coinCount = stat?.optLong("coin", 0L) ?: 0L,
                     favCount = stat?.optLong("favorite", 0L) ?: 0L,
                     shareCount = stat?.optLong("share", 0L) ?: 0L,
-                    tname = data.optString("tname")
+                    tname = data.optString("tname"),
+                    dimWidth = data.optJSONObject("dimension")?.optInt("width", 0) ?: 0,
+                    dimHeight = data.optJSONObject("dimension")?.optInt("height", 0) ?: 0,
+                    dimRotate = data.optJSONObject("dimension")?.optInt("rotate", 0) ?: 0
                 )
             }
         }
@@ -723,5 +771,252 @@ class BiliApiClient(
             }
         }
         return all.sortedBy { score(it) }
+    }
+
+    suspend fun tripleVideo(bvid: String): Result<String> = withContext(Dispatchers.IO) {
+        val jct = prefs.settings.value.biliJct
+        if (!prefs.settings.value.isLoggedIn || jct.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("请先扫码登录以使用一键三连"))
+        }
+        runCatching {
+            val body = FormBody.Builder()
+                .add("bvid", bvid)
+                .add("csrf", jct)
+                .build()
+            val req = baseReq("https://api.bilibili.com/x/web-interface/archive/like/triple").post(body).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val json = JSONObject(resp.body?.string().orEmpty())
+                val code = json.optInt("code", -1)
+                if (code == 0) {
+                    val d = json.optJSONObject("data")
+                    val like = d?.optBoolean("like", true) ?: true
+                    val coin = d?.optBoolean("coin", true) ?: true
+                    val fav = d?.optBoolean("fav", true) ?: true
+                    BrioDiagnostics.log("Action", "Triple ok bvid=$bvid like=$like coin=$coin fav=$fav")
+                    "一键三连成功！感谢支持~"
+                } else {
+                    error(json.optString("message").ifBlank { "三连失败 ($code)" })
+                }
+            }
+        }
+    }
+
+    suspend fun fetchUpProfile(mid: Long): Result<BiliUpProfile> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/x/web-interface/card?mid=$mid"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: error("UP 主信息为空")
+                val card = data.optJSONObject("card") ?: error("UP 主资料为空")
+                BiliUpProfile(
+                    mid = mid,
+                    name = card.optString("name").ifBlank { "UP主" },
+                    faceUrl = card.optString("face").fixHttps(),
+                    sign = card.optString("sign"),
+                    fansCount = card.optLong("fans", 0L),
+                    archiveCount = data.optLong("archive_count", 0L)
+                )
+            }
+        }
+    }
+
+    suspend fun fetchUpVideos(mid: Long, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val q = BiliWbiSigner.signQuery(mapOf("mid" to mid.toString(), "pn" to page.toString(), "ps" to "20", "order" to "pubdate"))
+            val url = "https://api.bilibili.com/x/space/wbi/arc/search?$q"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val vlist = JSONObject(resp.body?.string().orEmpty())
+                    .optJSONObject("data")?.optJSONObject("list")?.optJSONArray("vlist") ?: return@use emptyList()
+                val out = ArrayList<BiliVideoCard>(vlist.length())
+                for (i in 0 until vlist.length()) {
+                    val o = vlist.optJSONObject(i) ?: continue
+                    val bvid = o.optString("bvid")
+                    if (bvid.isBlank()) continue
+                    out.add(BiliVideoCard(
+                        bvid = bvid,
+                        aid = o.optLong("aid", 0L),
+                        title = o.optString("title").cleanHtml(),
+                        coverUrl = o.optString("pic").fixHttps(),
+                        authorName = o.optString("author").orEmpty(),
+                        authorMid = mid,
+                        durationSec = parseDurationText(o.optString("length")),
+                        viewCount = o.optLong("play", 0L),
+                        danmakuCount = o.optLong("video_review", 0L)
+                    ))
+                }
+                BrioDiagnostics.log("UpSpace", "mid=$mid pn=$page count=${out.size}")
+                out
+            }
+        }
+    }
+
+    suspend fun searchPgc(keyword: String, searchType: String): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val q = BiliWbiSigner.signQuery(mapOf("search_type" to searchType, "keyword" to keyword, "page" to "1"))
+            val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$q"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList()
+                val out = ArrayList<BiliPgcSearchItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val sid = o.optLong("season_id", 0L)
+                    if (sid <= 0L) continue
+                    val mediaScore = o.optJSONObject("media_score")
+                    val scoreNum = mediaScore?.optDouble("score", 0.0) ?: 0.0
+                    val badges = o.optJSONArray("badges")
+                    val badgeTxt = badges?.optJSONObject(0)?.optString("text").orEmpty()
+                    out.add(BiliPgcSearchItem(
+                        seasonId = sid,
+                        title = o.optString("title").cleanHtml(),
+                        coverUrl = o.optString("cover").fixHttps(),
+                        badge = badgeTxt,
+                        score = if (scoreNum > 0.1) "%.1f分".format(scoreNum) else "",
+                        desc = o.optString("desc").cleanHtml(),
+                        seasonTypeName = o.optString("season_type_name")
+                    ))
+                }
+                BrioDiagnostics.log("Search", "type=$searchType q=$keyword count=${out.size}")
+                out
+            }
+        }
+    }
+
+    suspend fun fetchPgcSeason(seasonId: Long): Result<BiliPgcSeasonDetail> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/pgc/view/web/season?season_id=$seasonId"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val res = JSONObject(resp.body?.string().orEmpty()).optJSONObject("result") ?: error("未获取到番剧/影视详情")
+                val epsArr = res.optJSONArray("episodes")
+                val eps = ArrayList<BiliPgcEpisode>()
+                if (epsArr != null) {
+                    for (i in 0 until epsArr.length()) {
+                        val e = epsArr.optJSONObject(i) ?: continue
+                        val epId = e.optLong("id", 0L)
+                        if (epId <= 0L) continue
+                        eps.add(BiliPgcEpisode(
+                            epId = epId,
+                            aid = e.optLong("aid", 0L),
+                            cid = e.optLong("cid", 0L),
+                            bvid = e.optString("bvid"),
+                            title = e.optString("title").ifBlank { "${i + 1}" },
+                            longTitle = e.optString("long_title"),
+                            badge = e.optString("badge"),
+                            coverUrl = e.optString("cover").fixHttps()
+                        ))
+                    }
+                }
+                val rating = res.optJSONObject("rating")?.optDouble("score", 0.0) ?: 0.0
+                val newEpDesc = res.optJSONObject("new_ep")?.optString("desc").orEmpty()
+                BiliPgcSeasonDetail(
+                    seasonId = seasonId,
+                    title = res.optString("title"),
+                    coverUrl = res.optString("cover").fixHttps(),
+                    evaluate = res.optString("evaluate"),
+                    score = if (rating > 0.1) "%.1f分".format(rating) else "",
+                    statusText = newEpDesc,
+                    episodes = eps
+                )
+            }
+        }
+    }
+
+    suspend fun fetchPgcPlayBundle(epId: Long, cid: Long, pref: QualityPref, codecPref: CodecPref): Result<BiliPlayBundle> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val qn = if (pref == QualityPref.AUTO) 127 else pref.qn
+            val url = "https://api.bilibili.com/pgc/player/web/playurl?ep_id=$epId&cid=$cid&qn=$qn&fnval=4048&fourk=1"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val root = JSONObject(resp.body?.string().orEmpty())
+                val code = root.optInt("code", -1)
+                if (code != 0) {
+                    val msg = root.optString("message")
+                    error(if (code == -10403) "该番剧/影视需要大会员或受地区版权限制" else msg.ifBlank { "PGC 取流失败 ($code)" })
+                }
+                val data = root.optJSONObject("result") ?: error("PGC 播放数据为空")
+                val dash = data.optJSONObject("dash")
+                val out = ArrayList<BiliStreamOption>()
+                if (dash != null) {
+                    val audios = dash.optJSONArray("audio")
+                    var bestAudioUrl = ""
+                    var bestAudioBackups = emptyList<String>()
+                    var bestAudioBw = -1L
+                    if (audios != null) {
+                        for (i in 0 until audios.length()) {
+                            val a = audios.optJSONObject(i) ?: continue
+                            val bw = a.optLong("bandwidth", 0L)
+                            val u = a.optString("baseUrl").ifBlank { a.optString("base_url") }
+                            if (u.isNotBlank() && bw > bestAudioBw) {
+                                bestAudioBw = bw
+                                val ranked = rankCdnUrls(u, jsonStrList(a.optJSONArray("backupUrl") ?: a.optJSONArray("backup_url")))
+                                bestAudioUrl = ranked.first()
+                                bestAudioBackups = ranked.drop(1)
+                            }
+                        }
+                    }
+                    val videos = dash.optJSONArray("video")
+                    val grouped = LinkedHashMap<Int, MutableList<JSONObject>>()
+                    if (videos != null) {
+                        for (i in 0 until videos.length()) {
+                            val v = videos.optJSONObject(i) ?: continue
+                            grouped.getOrPut(v.optInt("id", 0)) { mutableListOf() }.add(v)
+                        }
+                    }
+                    for ((qId, list) in grouped.entries.sortedByDescending { it.key }) {
+                        val avc = list.firstOrNull { it.optInt("codecid") == 7 }
+                        val hevc = list.firstOrNull { it.optInt("codecid") == 12 }
+                        val av1 = list.firstOrNull { it.optInt("codecid") == 13 }
+                        val chosen = when (codecPref) {
+                            CodecPref.AVC -> avc ?: hevc ?: av1 ?: list.first()
+                            CodecPref.HEVC -> hevc ?: avc ?: av1 ?: list.first()
+                            CodecPref.AV1 -> av1 ?: hevc ?: avc ?: list.first()
+                            CodecPref.AUTO -> hevc ?: avc ?: av1 ?: list.first()
+                        }
+                        val alt = when (chosen.optInt("codecid")) {
+                            12 -> avc ?: av1
+                            13 -> hevc ?: avc
+                            else -> hevc ?: av1
+                        }
+                        val rawV = chosen.optString("baseUrl").ifBlank { chosen.optString("base_url") }
+                        if (rawV.isBlank()) continue
+                        val rankedV = rankCdnUrls(rawV, jsonStrList(chosen.optJSONArray("backupUrl") ?: chosen.optJSONArray("backup_url")))
+                        val altRaw = alt?.let { it.optString("baseUrl").ifBlank { it.optString("base_url") } }.orEmpty()
+                        val altBest = if (altRaw.isNotBlank()) rankCdnUrls(altRaw, jsonStrList(alt?.optJSONArray("backupUrl") ?: alt?.optJSONArray("backup_url"))).first() else ""
+                        out.add(BiliStreamOption(
+                            qn = qId,
+                            label = qnLabel(qId),
+                            videoUrl = rankedV.first(),
+                            backupVideoUrls = rankedV.drop(1),
+                            audioUrl = bestAudioUrl,
+                            backupAudioUrls = bestAudioBackups,
+                            codecId = chosen.optInt("codecid", 7),
+                            bandwidth = chosen.optLong("bandwidth", 0L),
+                            width = chosen.optInt("width", 0),
+                            height = chosen.optInt("height", 0),
+                            frameRate = chosen.optString("frameRate").ifBlank { chosen.optString("frame_rate") },
+                            altVideoUrl = altBest,
+                            altCodecId = alt?.optInt("codecid", 0) ?: 0
+                        ))
+                    }
+                }
+                if (out.isEmpty()) {
+                    val durl = data.optJSONArray("durl")?.optJSONObject(0)
+                    val u = durl?.optString("url").orEmpty()
+                    if (u.isNotBlank()) {
+                        out.add(BiliStreamOption(80, "PGC MP4", u, emptyList(), "", emptyList(), 7, isDurlFallback = true))
+                    }
+                }
+                if (out.isEmpty()) error("未解析到可用 PGC 播放流")
+                BrioDiagnostics.log("Player", "PGC PlayUrl ok epId=$epId streams=${out.size}")
+                BiliPlayBundle(out, 0L)
+            }
+        }
     }
 }

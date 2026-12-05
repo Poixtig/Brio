@@ -6,6 +6,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -24,14 +27,27 @@ import com.poixtig.brio.data.api.BiliVideoCard
 import com.poixtig.brio.ui.components.BrioQrLoginDialog
 import com.poixtig.brio.ui.components.BrioSearchOverlay
 import com.poixtig.brio.ui.components.BrioSettingsDialog
+import com.poixtig.brio.ui.components.BrioSplashScreen
 import com.poixtig.brio.ui.home.BrioHomeScreen
 import com.poixtig.brio.ui.home.BrioHomeState
+import com.poixtig.brio.ui.home.CachedFeed
+import com.poixtig.brio.ui.pgc.BrioPgcDetailScreen
 import com.poixtig.brio.ui.player.BrioPlayerScreen
+import com.poixtig.brio.ui.space.BrioUpSpaceScreen
 import com.poixtig.brio.ui.theme.BrioTheme
 import com.poixtig.brio.update.BrioUpdateInfo
 import com.poixtig.brio.update.BrioUpdater
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+private sealed interface BrioRoute {
+    data object Home : BrioRoute
+    data object Search : BrioRoute
+    data class UpSpace(val mid: Long, val name: String) : BrioRoute
+    data class PgcDetail(val seasonId: Long) : BrioRoute
+    data class Player(val queue: List<BiliVideoCard>, val index: Int) : BrioRoute
+}
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -47,26 +63,54 @@ class MainActivity : ComponentActivity() {
             val settings by app.preferences.settings.collectAsState()
             val scope = rememberCoroutineScope()
             val homeState = remember { BrioHomeState() }
-            var playerQueue by remember { mutableStateOf<Pair<List<BiliVideoCard>, Int>?>(null) }
-            var showSearch by remember { mutableStateOf(false) }
+
+            var showSplash by remember { mutableStateOf(true) }
+            var routeStack by remember { mutableStateOf<List<BrioRoute>>(listOf(BrioRoute.Home)) }
             var showLogin by remember { mutableStateOf(false) }
             var showSettings by remember { mutableStateOf(false) }
             var availableUpdate by remember { mutableStateOf<BrioUpdateInfo?>(null) }
             var toastMsg by remember { mutableStateOf<String?>(null) }
             var lastExitBackMs by remember { mutableLongStateOf(0L) }
 
+            val currentRoute = routeStack.lastOrNull() ?: BrioRoute.Home
+
+            fun pushRoute(r: BrioRoute) { routeStack = routeStack + r }
+            fun popRoute() {
+                if (routeStack.size > 1) routeStack = routeStack.dropLast(1)
+            }
             fun showToast(m: String) {
                 toastMsg = m
                 scope.launch { delay(2_400L); if (toastMsg == m) toastMsg = null }
             }
 
+            // Cold-start parallel WBI bootstrap + Recommend feed preload behind brand Splash (max 3.0s timeout)
             LaunchedEffect(Unit) {
-                delay(4_000L)
+                val startMs = System.currentTimeMillis()
+                withTimeoutOrNull(3_000L) {
+                    app.apiClient.ensureBootstrap()
+                    app.apiClient.fetchRecommend(1).onSuccess { list ->
+                        if (list.isNotEmpty()) {
+                            val cKey = "${homeState.activeTab.name}|${homeState.activePartition.rid}|${homeState.activeMineSub.name}|${settings.isLoggedIn}"
+                            homeState.items = list
+                            homeState.loadedKey = "$cKey|${homeState.refreshNonce}"
+                            homeState.loading = false
+                            homeState.tabCache[cKey] = CachedFeed(list, 1, true)
+                        }
+                    }
+                }
+                val elapsed = System.currentTimeMillis() - startMs
+                if (elapsed < 750L) delay(750L - elapsed)
+                showSplash = false
+            }
+
+            // Silent update check after launch
+            LaunchedEffect(Unit) {
+                delay(4_500L)
                 BrioUpdater.checkLatest(app.httpClient).onSuccess { availableUpdate = it }
             }
 
-            // Double-press BACK confirmation on Home to prevent accidental app exit
-            BackHandler(enabled = (playerQueue == null && !showSearch && !showLogin && !showSettings)) {
+            // Double-press BACK exit confirmation on Home
+            BackHandler(enabled = (!showSplash && currentRoute == BrioRoute.Home && !showLogin && !showSettings)) {
                 val now = System.currentTimeMillis()
                 if (now - lastExitBackMs <= 2_200L) {
                     finish()
@@ -78,34 +122,47 @@ class MainActivity : ComponentActivity() {
 
             BrioTheme(mode = settings.themeMode) {
                 Box(Modifier.fillMaxSize()) {
-                    if (playerQueue != null) {
-                        val (q, idx) = playerQueue!!
-                        BrioPlayerScreen(
-                            app = app,
-                            initialQueue = q,
-                            initialIndex = idx,
-                            onExit = { playerQueue = null }
-                        )
-                    } else {
-                        BrioHomeScreen(
-                            app = app,
-                            settings = settings,
-                            homeState = homeState,
-                            hasUpdate = availableUpdate != null,
-                            onToast = { showToast(it) },
-                            onOpenPlayer = { list, idx -> playerQueue = list to idx },
-                            onOpenSearch = { showSearch = true },
-                            onOpenLogin = { showLogin = true },
-                            onOpenSettings = { showSettings = true }
-                        )
-                    }
-
-                    if (showSearch) {
-                        BrioSearchOverlay(
-                            app = app,
-                            onPlayQueue = { list, idx -> showSearch = false; playerQueue = list to idx },
-                            onDismiss = { showSearch = false }
-                        )
+                    // Mutually exclusive top-level routes: completely prevents TV D-pad focus bleed!
+                    if (!showSplash && !showLogin && !showSettings) {
+                        when (val r = currentRoute) {
+                            BrioRoute.Home -> BrioHomeScreen(
+                                app = app,
+                                settings = settings,
+                                homeState = homeState,
+                                hasUpdate = availableUpdate != null,
+                                onToast = { showToast(it) },
+                                onOpenPlayer = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
+                                onOpenSearch = { pushRoute(BrioRoute.Search) },
+                                onOpenLogin = { showLogin = true },
+                                onOpenSettings = { showSettings = true }
+                            )
+                            BrioRoute.Search -> BrioSearchOverlay(
+                                app = app,
+                                onPlayQueue = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
+                                onOpenPgc = { sid -> pushRoute(BrioRoute.PgcDetail(sid)) },
+                                onDismiss = { popRoute() }
+                            )
+                            is BrioRoute.UpSpace -> BrioUpSpaceScreen(
+                                app = app,
+                                mid = r.mid,
+                                initialName = r.name,
+                                onOpenPlayer = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
+                                onBack = { popRoute() }
+                            )
+                            is BrioRoute.PgcDetail -> BrioPgcDetailScreen(
+                                app = app,
+                                seasonId = r.seasonId,
+                                onPlayQueue = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
+                                onBack = { popRoute() }
+                            )
+                            is BrioRoute.Player -> BrioPlayerScreen(
+                                app = app,
+                                initialQueue = r.queue,
+                                initialIndex = r.index,
+                                onOpenUpSpace = { mid, name -> pushRoute(BrioRoute.UpSpace(mid, name)) },
+                                onExit = { popRoute() }
+                            )
+                        }
                     }
 
                     if (showLogin) {
@@ -125,6 +182,14 @@ class MainActivity : ComponentActivity() {
                             onToast = { showToast(it) },
                             onDismiss = { showSettings = false }
                         )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showSplash,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        BrioSplashScreen()
                     }
 
                     toastMsg?.let { m ->

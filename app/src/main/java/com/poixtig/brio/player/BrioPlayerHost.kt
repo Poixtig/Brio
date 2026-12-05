@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -30,7 +31,10 @@ data class BrioPlayerState(
     val isBuffering: Boolean = true,
     val durationMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
-    val errorMsg: String? = null
+    val errorMsg: String? = null,
+    val videoAspectRatio: Float = 16f / 9f,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0
 )
 
 @OptIn(UnstableApi::class)
@@ -64,6 +68,22 @@ class BrioPlayerHost(
 
     init {
         exoPlayer.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                val w = videoSize.width
+                val h = videoSize.height
+                if (w > 0 && h > 0) {
+                    val sar = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
+                    val raw = (w * sar) / h.toFloat()
+                    val rot = videoSize.unappliedRotationDegrees
+                    val eff = if (rot == 90 || rot == 270) (1f / raw) else raw
+                    _state.value = _state.value.copy(
+                        videoAspectRatio = eff.coerceIn(0.35f, 3.2f),
+                        videoWidth = if (rot == 90 || rot == 270) h else w,
+                        videoHeight = if (rot == 90 || rot == 270) w else h
+                    )
+                    BrioDiagnostics.log("Player", "VideoSize ${w}x${h} sar=$sar rot=$rot ratio=%.3f".format(eff))
+                }
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _state.value = _state.value.copy(isPlaying = isPlaying)
             }
@@ -104,6 +124,14 @@ class BrioPlayerHost(
         val safeBudget = (estBps * 0.72).toLong()
         val fit = streams.indexOfFirst { it.bandwidth <= 0L || it.bandwidth <= safeBudget }
         return if (fit >= 0) fit else streams.lastIndex
+    }
+
+    fun setInitialHintRatio(w: Int, h: Int, rotate: Int) {
+        if (w > 0 && h > 0) {
+            val raw = w.toFloat() / h.toFloat()
+            val eff = if (rotate == 1) (1f / raw) else raw
+            _state.value = _state.value.copy(videoAspectRatio = eff.coerceIn(0.35f, 3.2f))
+        }
     }
 
     fun attachSurface(sv: SurfaceView) {
