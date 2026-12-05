@@ -24,7 +24,8 @@ data class BiliVideoCard(
     val viewCount: Long = 0L,
     val danmakuCount: Long = 0L,
     val epId: Long = 0L,
-    val isPgc: Boolean = false
+    val isPgc: Boolean = false,
+    val pubDate: Long = 0L
 )
 
 data class BiliPageEpisode(
@@ -698,7 +699,8 @@ class BiliApiClient(
                 authorMid = owner?.optLong("mid", 0L) ?: 0L,
                 durationSec = o.optLong("duration", 0L),
                 viewCount = stat?.optLong("view", 0L) ?: 0L,
-                danmakuCount = stat?.optLong("danmaku", 0L) ?: 0L
+                danmakuCount = stat?.optLong("danmaku", 0L) ?: 0L,
+                pubDate = o.optLong("pubdate", 0L)
             ))
         }
         return out
