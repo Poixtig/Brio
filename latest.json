@@ -1,7 +1,7 @@
 {
-  "versionCode": 2,
-  "versionName": "0.1.1",
+  "versionCode": 3,
+  "versionName": "0.1.2",
   "releaseDate": "2026-12-05",
-  "notes": "### Brio v0.1.1 更新日志\n- **彻底修复视频无法播放（Source error）**：为 Media3 添加完整 R8 保留规则、自动避开不稳定的 PCDN/MCDN 节点并优先选择官方 upos CDN 线路、支持同清晰度备用线路自动切换及直连 MP4（durl）兜底，并在日志中输出精确失败原因与节点域名；\n- **修复全部分区空白**：切换至 `/x/web-interface/newlist` 接口，动画/游戏/知识/科技/音乐/生活/美食/影视全部正常加载；\n- **首页无限下拉分页**：推荐、热门、分区均支持滚到底部自动续拉下一页，告别只显示 4~5 排；\n- **界面视觉精修**：升级卡片聚焦弹性缩放、阴影与樱花粉高亮边框，封面底部增加渐变蒙层、播放量/弹幕数与时长角标，以及 UP 主标签与播放器顶部信息条。",
-  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v0.1.1/Brio-TV-v0.1.1-armeabi-v7a-release.apk"
+  "notes": "### Brio v0.1.2 更新日志\n- **紧急修复首页全部频道卡在加载中/什么都加载不出来**：修复 `v0.1.1` 中在列表尚未挂载时调用 `gridState.scrollToItem(0)` 导致的 Compose 协程死锁问题，现在推荐、热门、动态、分区、我的均可立即发起请求并正常加载；\n- **修复翻页状态监听**：在无限下拉分页的 `derivedStateOf` 中直接读取 `activeTab` 状态，避免切换频道后分页判断残留；\n- **增强首页诊断日志**：首页接口异常时同步写入 `brio-tv.log`，便于后续快速排查；\n- **包含 v0.1.1 全部播放与界面改进**：Media3 完整 R8 保留规则 + 官方 CDN 优先 + 备用线路/MP4 兜底、8 大分区 `newlist` 接口、无限下拉分页与新版卡片视觉。",
+  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v0.1.2/Brio-TV-v0.1.2-armeabi-v7a-release.apk"
 }

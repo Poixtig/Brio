@@ -46,6 +46,7 @@ import com.poixtig.brio.data.api.BiliPartition
 import com.poixtig.brio.data.api.BiliVideoCard
 import com.poixtig.brio.data.prefs.BrioSettings
 import com.poixtig.brio.ui.components.BrioFocusPill
+import com.poixtig.brio.diag.BrioDiagnostics
 import com.poixtig.brio.ui.theme.LocalBrioPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,17 +86,15 @@ fun BrioHomeScreen(
     var hasMore by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val supportsPagination = activeTab == HomeTab.RECOMMEND || activeTab == HomeTab.POPULAR || activeTab == HomeTab.PARTITION
-
     LaunchedEffect(Unit) { delay(60); runCatching { firstTabFocus.requestFocus() } }
 
     LaunchedEffect(activeTab, activePartition, activeMineSub, refreshNonce, settings.isLoggedIn) {
         loading = true
         loadingMore = false
         errorMsg = null
+        items = emptyList()
         pageNum = 1
-        hasMore = supportsPagination
-        runCatching { gridState.scrollToItem(0) }
+        hasMore = (activeTab == HomeTab.RECOMMEND || activeTab == HomeTab.POPULAR || activeTab == HomeTab.PARTITION)
         val res = when (activeTab) {
             HomeTab.RECOMMEND -> app.apiClient.fetchRecommend(refreshNonce)
             HomeTab.POPULAR -> app.apiClient.fetchPopular(1)
@@ -112,8 +111,11 @@ fun BrioHomeScreen(
             if (list.isEmpty()) {
                 errorMsg = "暂无内容"
                 hasMore = false
+            } else if (gridState.firstVisibleItemIndex > 0) {
+                scope.launch { runCatching { gridState.scrollToItem(0) } }
             }
         }.onFailure { err ->
+            BrioDiagnostics.log("Home", "Load ${activeTab.name} failed: ${err.message}")
             items = emptyList()
             errorMsg = err.message ?: "加载失败"
             hasMore = false
@@ -124,9 +126,10 @@ fun BrioHomeScreen(
     // Infinite scroll trigger when user focuses near the bottom rows
     val shouldLoadMore by remember {
         derivedStateOf {
+            val canPage = activeTab == HomeTab.RECOMMEND || activeTab == HomeTab.POPULAR || activeTab == HomeTab.PARTITION
             val lastIdx = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val total = gridState.layoutInfo.totalItemsCount
-            supportsPagination && hasMore && !loading && !loadingMore && total > 0 && lastIdx >= total - 8
+            canPage && hasMore && !loading && !loadingMore && total > 0 && lastIdx >= total - 8
         }
     }
 
