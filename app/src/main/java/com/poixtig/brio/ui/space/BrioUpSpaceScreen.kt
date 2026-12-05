@@ -21,7 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -85,9 +85,27 @@ fun BrioUpSpaceScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val backFocus = remember { FocusRequester() }
+    val sortFirstFocus = remember { FocusRequester() }
+    var inVideoGrid by remember { mutableStateOf(false) }
     val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
 
-    BackHandler(enabled = true) { onBack() }
+    fun jumpToSortBar() {
+        scope.launch {
+            runCatching { upState.gridState.animateScrollToItem(0) }
+            delay(40)
+            inVideoGrid = false
+            runCatching { sortFirstFocus.requestFocus() }
+        }
+    }
+
+    // Two-step BACK: 1st BACK from video grid returns to top Sort Bar; 2nd BACK exits UP Space!
+    BackHandler(enabled = true) {
+        if (inVideoGrid || upState.gridState.firstVisibleItemIndex > 0) {
+            jumpToSortBar()
+        } else {
+            onBack()
+        }
+    }
 
     val sortKey = "${upState.mid}|${upState.sortOrder.apiKey}"
 
@@ -149,7 +167,13 @@ fun BrioUpSpaceScreen(
     LaunchedEffect(nearBottom, upState.videos.size) { if (nearBottom) loadMore() }
 
     Column(
-        Modifier.fillMaxSize().background(p.background).padding(horizontal = 28.dp, vertical = 18.dp),
+        Modifier.fillMaxSize().background(p.background)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
+                    jumpToSortBar(); true
+                } else false
+            }
+            .padding(horizontal = 28.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Mobile-inspired rich UP Space Profile Header
@@ -158,14 +182,14 @@ fun BrioUpSpaceScreen(
                 .shadow(6.dp, RoundedCornerShape(20.dp))
                 .background(p.surface, RoundedCornerShape(20.dp))
                 .border(1.dp, p.border, RoundedCornerShape(20.dp))
-                .padding(18.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(ctx).data(upState.profile?.faceUrl.orEmpty()).size(144, 144).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
                 contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(72.dp).clip(CircleShape).background(p.surfaceElevated).border(2.5.dp, p.pink, CircleShape)
+                modifier = Modifier.size(54.dp).clip(CircleShape).background(p.surfaceElevated).border(2.5.dp, p.pink, CircleShape)
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -199,8 +223,8 @@ fun BrioUpSpaceScreen(
         // Sort Bar: 最新发布 | 最多播放 | 最早发布
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("投稿排序：", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            UpSortOrder.values().forEach { order ->
-                BrioFocusPill(order.label, active = (upState.sortOrder == order)) {
+            UpSortOrder.values().forEachIndexed { sIdx, order ->
+                BrioFocusPill(order.label, active = (upState.sortOrder == order), modifier = if (sIdx == 0) Modifier.focusRequester(sortFirstFocus) else Modifier) {
                     if (upState.sortOrder != order) {
                         upState.sortOrder = order
                         upState.lastClickedIndex = 0
@@ -219,9 +243,9 @@ fun BrioUpSpaceScreen(
             else -> {
                 LazyVerticalGrid(
                     state = upState.gridState,
-                    columns = GridCells.Fixed(4),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    columns = GridCells.Fixed(5),
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -232,9 +256,8 @@ fun BrioUpSpaceScreen(
                         val pt = remember(card.pubDate) { formatPubDate(card.pubDate) }
                         Column(
                             Modifier.fillMaxWidth()
-                                .scale(sc)
                                 .focusRequester(req)
-                                .onFocusChanged { f = it.isFocused }
+                                .onFocusChanged { f = it.isFocused; if (it.isFocused) inVideoGrid = true }
                                 .focusable()
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -246,10 +269,10 @@ fun BrioUpSpaceScreen(
                             verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Box(
-                                Modifier.fillMaxWidth().aspectRatio(16f / 10f)
-                                    .shadow(if (f) 18.dp else 4.dp, RoundedCornerShape(12.dp))
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .border(if (f) 2.5.dp else 0.5.dp, if (f) (if (p.isDark) Color.White else p.pink) else p.border, RoundedCornerShape(12.dp))
+                                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                                    .graphicsLayer { scaleX = sc; scaleY = sc }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(2.dp, if (f) (if (p.isDark) Color.White else p.pink) else Color.Transparent, RoundedCornerShape(10.dp))
                             ) {
                                 AsyncImage(
                                     model = ImageRequest.Builder(ctx).data(card.coverUrl).size(360, 225).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
@@ -261,7 +284,7 @@ fun BrioUpSpaceScreen(
                         }
                     }
                     if (upState.hasMore) {
-                        item(span = { GridItemSpan(4) }) {
+                        item(span = { GridItemSpan(5) }) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                                 if (upState.loadingMore) Text("正在加载更多投稿...", color = p.pink, fontSize = 13.sp)
                                 else BrioFocusPill("加载更多投稿") { loadMore() }

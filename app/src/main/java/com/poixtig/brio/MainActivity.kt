@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -137,7 +138,8 @@ class MainActivity : ComponentActivity() {
 
             BrioTheme(mode = settings.themeMode) {
                 Box(Modifier.fillMaxSize()) {
-                    if (!showSplash && !showLogin && !showSettings && !showExitDialog) {
+                    if (!showSplash && !showLogin && !showSettings) {
+                        Box(Modifier.fillMaxSize().focusProperties { canFocus = !showExitDialog }) {
                         when (val r = currentRoute) {
                             BrioRoute.Home -> BrioHomeScreen(
                                 app = app,
@@ -181,6 +183,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenUpSpace = { mid, name -> pushRoute(BrioRoute.UpSpace(mid, name)) },
                                 onExit = { popRoute() }
                             )
+                        }
                         }
                     }
 

@@ -104,6 +104,24 @@ data class BiliUpProfile(
 )
 
 data class BiliPgcFilterOption(val name: String, val keyword: String)
+data class BiliFavFolder(
+    val id: Long,
+    val title: String,
+    val mediaCount: Int
+)
+
+data class BiliCommentItem(
+    val rpid: Long,
+    val uname: String,
+    val avatarUrl: String,
+    val content: String,
+    val likeCount: Long,
+    val replyCount: Int,
+    val ctimeSec: Long,
+    val location: String,
+    val isUpLiked: Boolean
+)
+
 data class BiliPgcFilterGroup(val field: String, val name: String, val options: List<BiliPgcFilterOption>)
 
 data class BiliPgcSearchItem(
@@ -1077,14 +1095,14 @@ class BiliApiClient(
         }
     }
 
-    suspend fun fetchPgcIndex(seasonType: Int, page: Int = 1, filters: Map<String, String> = emptyMap()): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
+    suspend fun fetchPgcIndex(seasonType: Int, page: Int = 1, filters: Map<String, String> = emptyMap(), order: String = "2"): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
             val extra = filters.entries
                 .filter { it.value.isNotBlank() && it.value != "-1" }
                 .joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
             val extraPart = if (extra.isNotBlank()) "&$extra" else ""
-            val url = "https://api.bilibili.com/pgc/season/index/result?st=$seasonType&season_type=$seasonType&type=1&order=2&page=$page&pagesize=20$extraPart"
+            val url = "https://api.bilibili.com/pgc/season/index/result?st=$seasonType&season_type=$seasonType&type=1&order=$order&page=$page&pagesize=20$extraPart"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()
@@ -1169,6 +1187,122 @@ class BiliApiClient(
                     }
                 }
                 BrioDiagnostics.log("PGC", "Timeline count=${out.size}")
+                out
+            }
+        }
+    }
+
+    suspend fun fetchUserFavFolders(): Result<List<BiliFavFolder>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        val mid = prefs.settings.value.dedeUserId
+        if (!prefs.settings.value.isLoggedIn || mid.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("请先扫码登录查看收藏夹"))
+        }
+        runCatching {
+            val url = "https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=$mid"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()
+                val out = ArrayList<BiliFavFolder>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optLong("id", 0L)
+                    if (id > 0L) {
+                        out.add(BiliFavFolder(id, o.optString("title").ifBlank { "收藏夹" }, o.optInt("media_count", 0)))
+                    }
+                }
+                out
+            }
+        }
+    }
+
+    suspend fun fetchFavFolderResources(mediaId: Long, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/x/v3/fav/resource/list?media_id=$mediaId&pn=$page&ps=20&platform=web"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("medias") ?: return@use emptyList()
+                val out = ArrayList<BiliVideoCard>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val bvid = o.optString("bvid")
+                    if (bvid.isBlank()) continue
+                    val upper = o.optJSONObject("upper")
+                    val cnt = o.optJSONObject("cnt_info")
+                    out.add(BiliVideoCard(
+                        bvid = bvid,
+                        aid = o.optLong("id", 0L),
+                        title = o.optString("title").cleanHtml(),
+                        coverUrl = o.optString("cover").fixHttps(),
+                        authorName = upper?.optString("name").orEmpty(),
+                        authorMid = upper?.optLong("mid", 0L) ?: 0L,
+                        durationSec = o.optLong("duration", 0L),
+                        viewCount = cnt?.optLong("play", 0L) ?: 0L,
+                        danmakuCount = cnt?.optLong("danmaku", 0L) ?: 0L,
+                        pubDate = o.optLong("pubtime", 0L)
+                    ))
+                }
+                out
+            }
+        }
+    }
+
+    suspend fun fetchVideoComments(aid: Long, page: Int = 1): Result<List<BiliCommentItem>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/x/v2/reply?type=1&oid=$aid&sort=2&pn=$page&ps=20"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("replies") ?: return@use emptyList()
+                val out = ArrayList<BiliCommentItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val mem = o.optJSONObject("member")
+                    val c = o.optJSONObject("content")
+                    val loc = o.optJSONObject("reply_control")?.optString("location").orEmpty().removePrefix("IP属地：")
+                    out.add(BiliCommentItem(
+                        rpid = o.optLong("rpid", 0L),
+                        uname = mem?.optString("uname").orEmpty(),
+                        avatarUrl = mem?.optString("avatar").orEmpty().fixHttps(),
+                        content = c?.optString("message").orEmpty(),
+                        likeCount = o.optLong("like", 0L),
+                        replyCount = o.optInt("rcount", 0),
+                        ctimeSec = o.optLong("ctime", 0L),
+                        location = loc,
+                        isUpLiked = o.optJSONObject("up_action")?.optBoolean("like", false) ?: false
+                    ))
+                }
+                BrioDiagnostics.log("Comment", "aid=$aid pn=$page count=${out.size}")
+                out
+            }
+        }
+    }
+
+    suspend fun fetchCommentReplies(aid: Long, rootRpid: Long, page: Int = 1): Result<List<BiliCommentItem>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/x/v2/reply/reply?type=1&oid=$aid&root=$rootRpid&pn=$page&ps=10"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("replies") ?: return@use emptyList()
+                val out = ArrayList<BiliCommentItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val mem = o.optJSONObject("member")
+                    val c = o.optJSONObject("content")
+                    out.add(BiliCommentItem(
+                        rpid = o.optLong("rpid", 0L),
+                        uname = mem?.optString("uname").orEmpty(),
+                        avatarUrl = mem?.optString("avatar").orEmpty().fixHttps(),
+                        content = c?.optString("message").orEmpty(),
+                        likeCount = o.optLong("like", 0L),
+                        replyCount = 0,
+                        ctimeSec = o.optLong("ctime", 0L),
+                        location = "",
+                        isUpLiked = false
+                    ))
+                }
                 out
             }
         }

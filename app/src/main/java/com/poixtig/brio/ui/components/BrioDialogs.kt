@@ -645,6 +645,26 @@ fun BrioSettingsDialog(
                     }
                 }
                 item {
+                    val aiLbl = if (settings.danmakuAiLevel == 0) "关闭" else "${settings.danmakuAiLevel} 级"
+                    SettingRow("弹幕智能云屏蔽", aiLbl) {
+                        val next = (settings.danmakuAiLevel + 1) % 11
+                        app.preferences.update { it.copy(danmakuAiLevel = next) }
+                    }
+                }
+                item {
+                    val aLbl = when {
+                        settings.danmakuAreaRatio <= 0.30f -> "1/4 屏 (25%)"
+                        settings.danmakuAreaRatio <= 0.55f -> "半屏 (50%)"
+                        settings.danmakuAreaRatio <= 0.80f -> "3/4 屏 (75%)"
+                        else -> "全屏 (100%)"
+                    }
+                    SettingRow("弹幕占屏比", aLbl) {
+                        val areas = listOf(0.25f, 0.50f, 0.75f, 1.0f)
+                        val idx = areas.indexOfFirst { kotlin.math.abs(it - settings.danmakuAreaRatio) < 0.08f }.coerceAtLeast(0)
+                        app.preferences.update { it.copy(danmakuAreaRatio = areas[(idx + 1) % areas.size]) }
+                    }
+                }
+                item {
                     SettingRow("屏蔽彩色弹幕", if (settings.danmakuBlockColor) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(danmakuBlockColor = !it.danmakuBlockColor) }
                     }
@@ -763,7 +783,7 @@ fun BrioExitConfirmDialog(
     LaunchedEffect(Unit) { delay(50); runCatching { noFocus.requestFocus() } }
 
     Box(
-        Modifier.fillMaxSize().background(Color(0xC4000000))
+        Modifier.fillMaxSize().background(Color(0x55000000))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) { onDismiss(); true } else false
             },

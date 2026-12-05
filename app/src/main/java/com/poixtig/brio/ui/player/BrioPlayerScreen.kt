@@ -105,6 +105,7 @@ fun BrioPlayerScreen(
     var pausedBarVisible by remember { mutableStateOf(false) }
     var menuDrawerOpen by remember { mutableStateOf(false) }
     var detailSheetOpen by remember { mutableStateOf(false) }
+    var commentDrawerOpen by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableLongStateOf(-1L) }
     var seekOriginMs by remember { mutableLongStateOf(0L) }
     var seekIsForward by remember { mutableStateOf(true) }
@@ -235,12 +236,12 @@ fun BrioPlayerScreen(
             val curSeg = ((startMs / 360_000L).toInt() + 1).coerceAtLeast(1)
             loadedDmSegs.add(curSeg)
             val segA = BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, curSeg, ck)
-            val fA = BiliDanmakuRepo.applyFilters(segA, settings.danmakuDedupMerge, settings.danmakuBlockColor)
+            val fA = BiliDanmakuRepo.applyFilters(segA, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
             danmakuViewRef?.setTimeline(fA, startMs)
             val nextSeg = curSeg + 1
             if (loadedDmSegs.add(nextSeg)) {
                 val segB = BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, nextSeg, ck)
-                val fB = BiliDanmakuRepo.applyFilters(segB, settings.danmakuDedupMerge, settings.danmakuBlockColor)
+                val fB = BiliDanmakuRepo.applyFilters(segB, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
                 danmakuViewRef?.appendTimeline(fB)
             }
         }
@@ -261,8 +262,8 @@ fun BrioPlayerScreen(
     }
 
     // Sync danmaku config & 15s cloud heartbeat
-    LaunchedEffect(settings.danmakuEnabled, playerState.isPlaying, settings.danmakuOpacity, playerState.playbackSpeed) {
-        danmakuViewRef?.updateConfig(settings.danmakuEnabled, playerState.isPlaying, settings.danmakuOpacity, playerState.playbackSpeed)
+    LaunchedEffect(settings.danmakuEnabled, playerState.isPlaying, settings.danmakuOpacity, playerState.playbackSpeed, settings.danmakuAreaRatio) {
+        danmakuViewRef?.updateConfig(settings.danmakuEnabled, playerState.isPlaying, settings.danmakuOpacity, playerState.playbackSpeed, settings.danmakuAreaRatio)
     }
 
     LaunchedEffect(Unit) {
@@ -281,7 +282,7 @@ fun BrioPlayerScreen(
                         scope.launch {
                             val ck = app.preferences.settings.value.buildCookieHeader()
                             val raw = BiliDanmakuRepo.fetchSegment(app.httpClient, cidNow, sIdx, ck)
-                            val flt = BiliDanmakuRepo.applyFilters(raw, settings.danmakuDedupMerge, settings.danmakuBlockColor)
+                            val flt = BiliDanmakuRepo.applyFilters(raw, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
                             danmakuViewRef?.appendTimeline(flt)
                         }
                     }
@@ -307,6 +308,7 @@ fun BrioPlayerScreen(
     // Layered BACK handling + Double-press BACK confirmation to exit playback
     BackHandler(enabled = true) {
         when {
+            commentDrawerOpen -> commentDrawerOpen = false
             detailSheetOpen -> detailSheetOpen = false
             menuDrawerOpen -> menuDrawerOpen = false
             pausedBarVisible -> { pausedBarVisible = false; if (!playerState.isPlaying) playerHost.togglePlayPause() }
@@ -328,7 +330,7 @@ fun BrioPlayerScreen(
             seekOriginMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
         }
         val base = if (seekPreviewMs >= 0L) seekPreviewMs else seekOriginMs
-        val next = (base + if (forward) 10_000L else -10_000L).coerceIn(0L, dur)
+        val next = (base + if (forward) 5_000L else -5_000L).coerceIn(0L, dur)
         seekIsForward = forward
         seekPreviewMs = next
         seekBarVisible = true
@@ -361,6 +363,7 @@ fun BrioPlayerScreen(
                 // Direct single-BACK handling on KeyDown: 1 press immediately closes detail/menu/info bar and resumes playback!
                 if (code == KeyEvent.KEYCODE_BACK && ev.type == KeyEventType.KeyDown) {
                     when {
+                        commentDrawerOpen -> { commentDrawerOpen = false; scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }; return@onPreviewKeyEvent true }
                         detailSheetOpen -> {
                             detailSheetOpen = false
                             if (!playerState.isPlaying) playerHost.exoPlayer.playWhenReady = true
@@ -381,7 +384,7 @@ fun BrioPlayerScreen(
                     }
                 }
                 if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen) {
+                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen) {
                         if (ev.type == KeyEventType.KeyUp) okDownOnRoot = false
                         return@onPreviewKeyEvent false
                     }
@@ -427,7 +430,7 @@ fun BrioPlayerScreen(
                 }
 
                 if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen) return@onPreviewKeyEvent false
+                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen) return@onPreviewKeyEvent false
                     if (ev.type == KeyEventType.KeyDown) {
                         if (ev.nativeKeyEvent.repeatCount == 0) {
                             udConsumedAsLongPress = false
@@ -463,7 +466,7 @@ fun BrioPlayerScreen(
                     if (menuDrawerOpen) { pausedBarVisible = false; detailSheetOpen = false }
                     return@onPreviewKeyEvent true
                 }
-                if (menuDrawerOpen || pausedBarVisible || detailSheetOpen) return@onPreviewKeyEvent false
+                if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen) return@onPreviewKeyEvent false
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_RIGHT -> { stepSeek(true); true }
                     KeyEvent.KEYCODE_DPAD_LEFT -> { stepSeek(false); true }
@@ -648,6 +651,7 @@ fun BrioPlayerScreen(
                         scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
                     }
                     BrioFocusPill("视频详情") { pausedBarVisible = false; detailSheetOpen = true }
+                    BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true }
                     BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } }
                     BrioFocusPill("下一条") { if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } }
                     BrioFocusPill("点赞") {
@@ -851,6 +855,9 @@ fun BrioPlayerScreen(
                         }
                     }
                     item {
+                        BrioFocusPill("查看视频评论", active = false, modifier = Modifier.fillMaxWidth()) { menuDrawerOpen = false; commentDrawerOpen = true }
+                    }
+                    item {
                         BrioFocusPill("查看视频详情 / 简介", active = false, modifier = Modifier.fillMaxWidth().focusRequester(drawerFirstFocus)) {
                             menuDrawerOpen = false
                             detailSheetOpen = true
@@ -919,6 +926,28 @@ fun BrioPlayerScreen(
                         }
                     }
                     item {
+                        val aiLabel = if (settings.danmakuAiLevel == 0) "关闭" else "${settings.danmakuAiLevel} 级"
+                        BrioFocusPill("智能云屏蔽：$aiLabel", modifier = Modifier.fillMaxWidth()) {
+                            val next = (settings.danmakuAiLevel + 1) % 11
+                            app.preferences.update { it.copy(danmakuAiLevel = next) }
+                            showToast(if (next == 0) "已关闭智能屏蔽" else "智能云屏蔽已调至 $next 级")
+                        }
+                    }
+                    item {
+                        val areaLabel = when {
+                            settings.danmakuAreaRatio <= 0.30f -> "1/4 屏 (25%)"
+                            settings.danmakuAreaRatio <= 0.55f -> "半屏 (50%)"
+                            settings.danmakuAreaRatio <= 0.80f -> "3/4 屏 (75%)"
+                            else -> "全屏 (100%)"
+                        }
+                        BrioFocusPill("弹幕占屏比：$areaLabel", modifier = Modifier.fillMaxWidth()) {
+                            val areas = listOf(0.25f, 0.50f, 0.75f, 1.0f)
+                            val idx = areas.indexOfFirst { kotlin.math.abs(it - settings.danmakuAreaRatio) < 0.08f }.coerceAtLeast(0)
+                            val next = areas[(idx + 1) % areas.size]
+                            app.preferences.update { it.copy(danmakuAreaRatio = next) }
+                        }
+                    }
+                    item {
                         BrioFocusPill("屏蔽彩色弹幕：${if (settings.danmakuBlockColor) "开" else "关"}", modifier = Modifier.fillMaxWidth()) {
                             app.preferences.update { it.copy(danmakuBlockColor = !it.danmakuBlockColor) }
                         }
@@ -941,6 +970,14 @@ fun BrioPlayerScreen(
                     }
                 }
             }
+        }
+
+        if (commentDrawerOpen) {
+            val aidNow = detail?.aid ?: curCard?.aid ?: 0L
+            BrioCommentDrawer(app = app, aid = aidNow, onDismiss = {
+                commentDrawerOpen = false
+                scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
+            })
         }
 
         // Toast

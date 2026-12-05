@@ -22,7 +22,8 @@ data class BiliDanmakuElem(
     val progressMs: Long,
     val mode: Int,
     val colorInt: Int,
-    val content: String
+    val content: String,
+    val weight: Int = 5
 )
 
 object BiliDanmakuRepo {
@@ -80,7 +81,7 @@ object BiliDanmakuRepo {
     }
 
     private fun decodeElem(data: ByteArray, start: Int, end: Int): BiliDanmakuElem? {
-        var id = 0L; var progress = 0L; var mode = 1; var color = 0xFFFFFF; var text = ""
+        var id = 0L; var progress = 0L; var mode = 1; var color = 0xFFFFFF; var text = ""; var weight = 5
         var pos = start
         while (pos < end) {
             val tRes = readVarint(data, pos); if (tRes.second < 0) break
@@ -97,11 +98,12 @@ object BiliDanmakuRepo {
                     if (sLen > 0 && pos + sLen <= end) text = String(data, pos, sLen, Charsets.UTF_8).trim()
                     pos += sLen
                 }
+                field == 9 && wire == 0 -> { val r = readVarint(data, pos); weight = r.first.toInt(); pos = r.second }
                 else -> { pos = skipField(data, pos, wire); if (pos < 0) break }
             }
         }
         if (text.isBlank() || text.length > 64) return null
-        return BiliDanmakuElem(id, progress, mode, color, text)
+        return BiliDanmakuElem(id, progress, mode, color, text, weight)
     }
 
     private fun readVarint(data: ByteArray, start: Int): Pair<Long, Int> {
@@ -123,8 +125,9 @@ object BiliDanmakuRepo {
         else -> -1
     }
 
-    fun applyFilters(raw: List<BiliDanmakuElem>, dedupMerge: Boolean, blockColor: Boolean): List<BiliDanmakuElem> {
-        val filtered = if (blockColor) raw.filter { (it.colorInt and 0xFFFFFF) == 0xFFFFFF } else raw
+    fun applyFilters(raw: List<BiliDanmakuElem>, dedupMerge: Boolean, blockColor: Boolean, aiLevel: Int = 3): List<BiliDanmakuElem> {
+        val aiFiltered = if (aiLevel > 0) raw.filter { it.weight >= aiLevel } else raw
+        val filtered = if (blockColor) aiFiltered.filter { (it.colorInt and 0xFFFFFF) == 0xFFFFFF } else aiFiltered
         if (!dedupMerge) return filtered
         val buckets = LinkedHashMap<String, Pair<BiliDanmakuElem, Int>>(filtered.size)
         for (e in filtered) {
@@ -157,6 +160,7 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
     private var playing = false
     private var enabledFlag = true
     private var opacity = 0.85f
+    private var areaRatio = 0.50f
     private var anchorPlayerMs = 0L
     private var anchorRealMs = 0L
     private var speed = 1.0f
@@ -184,9 +188,10 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
         cursorIdx = merged.indexOfFirst { it.progressMs >= nowMs }.let { if (it < 0) merged.size else it }
     }
 
-    fun updateConfig(enabled: Boolean, isPlaying: Boolean, alpha: Float, playbackSpeed: Float) {
+    fun updateConfig(enabled: Boolean, isPlaying: Boolean, alpha: Float, playbackSpeed: Float, area: Float = 0.50f) {
         enabledFlag = enabled
         opacity = alpha.coerceIn(0.2f, 1.0f)
+        areaRatio = area.coerceIn(0.25f, 1.0f)
         val pos = exoPlayer?.currentPosition ?: anchorPlayerMs
         syncClock(pos, isPlaying, playbackSpeed)
         if (enabled && isPlaying) startLoop() else stopLoop()
@@ -240,7 +245,8 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
                 if (nowMs - e.progressMs > 1500L) continue
                 val tw = textPaint.measureText(e.content)
                 val spd = (w + tw) / 7200f
-                val track = (0 until trackFreeAt.size).firstOrNull { trackFreeAt[it] <= nowMs } ?: continue
+                val maxTracks = ((trackFreeAt.size * areaRatio).toInt()).coerceIn(2, trackFreeAt.size)
+                val track = (0 until maxTracks).firstOrNull { trackFreeAt[it] <= nowMs } ?: continue
                 trackFreeAt[track] = nowMs + ((tw + 48f) / spd).toLong()
                 val col = (0xFF000000.toInt()) or (e.colorInt and 0x00FFFFFF)
                 active.add(ActiveItem(e.content, col, track, tw, spd, nowMs))

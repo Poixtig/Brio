@@ -3,11 +3,10 @@
     android:height="108dp"
     android:viewportWidth="120"
     android:viewportHeight="120">
-    <!-- Sakura-pink Apple tvOS style rounded canvas -->
+    <!-- Pure solid sakura-pink background -->
     <path android:fillColor="#FB7299" android:pathData="M0,0h120v120h-120z"/>
-    <path android:fillColor="#18FFFFFF" android:pathData="M0,0h120v52C90,64 30,64 0,52z"/>
-    <!-- Exact redrawn Bilibili Little TV (scaled nicely into safe zone) -->
-    <group android:translateX="14" android:translateY="15" android:scaleX="0.76" android:scaleY="0.76">
+    <!-- Clean redrawn white Little-TV centered -->
+    <group android:translateX="16" android:translateY="17" android:scaleX="0.73" android:scaleY="0.73">
         <path android:pathData="M 38 32 L 24 14" android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
         <path android:pathData="M 82 32 L 96 14" android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
         <path android:pathData="M 32,32 L 88,32 A 16,16 0 0 1 104,48 L 104,80 A 16,16 0 0 1 88,96 L 32,96 A 16,16 0 0 1 16,80 L 16,48 A 16,16 0 0 1 32,32 Z"

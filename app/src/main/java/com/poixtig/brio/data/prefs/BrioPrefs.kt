@@ -52,6 +52,8 @@ data class BrioSettings(
     val danmakuOpacity: Float = 0.85f,
     val danmakuDedupMerge: Boolean = true,
     val danmakuBlockColor: Boolean = false,
+    val danmakuAiLevel: Int = 3,
+    val danmakuAreaRatio: Float = 0.50f,
     val sessdata: String = "",
     val biliJct: String = "",
     val dedeUserId: String = "",
@@ -90,6 +92,8 @@ class BrioPreferences(context: Context) {
         danmakuOpacity = sp.getFloat("danmakuOpacity", 0.85f),
         danmakuDedupMerge = sp.getBoolean("danmakuDedupMerge", true),
         danmakuBlockColor = sp.getBoolean("danmakuBlockColor", false),
+        danmakuAiLevel = sp.getInt("danmakuAiLevel", 3).coerceIn(0, 10),
+        danmakuAreaRatio = sp.getFloat("danmakuAreaRatio", 0.50f).coerceIn(0.25f, 1.0f),
         sessdata = sp.getString("sessdata", "").orEmpty(),
         biliJct = sp.getString("biliJct", "").orEmpty(),
         dedeUserId = sp.getString("dedeUserId", "").orEmpty(),
@@ -115,6 +119,8 @@ class BrioPreferences(context: Context) {
             .putFloat("danmakuOpacity", next.danmakuOpacity)
             .putBoolean("danmakuDedupMerge", next.danmakuDedupMerge)
             .putBoolean("danmakuBlockColor", next.danmakuBlockColor)
+            .putInt("danmakuAiLevel", next.danmakuAiLevel)
+            .putFloat("danmakuAreaRatio", next.danmakuAreaRatio)
             .putString("sessdata", next.sessdata)
             .putString("biliJct", next.biliJct)
             .putString("dedeUserId", next.dedeUserId)
