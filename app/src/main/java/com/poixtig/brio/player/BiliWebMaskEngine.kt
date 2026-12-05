@@ -5,7 +5,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.util.Base64
 import androidx.core.graphics.PathParser
-import com.poixtig.brio.util.BrioDiagnostics
+import com.poixtig.brio.diag.BrioDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
