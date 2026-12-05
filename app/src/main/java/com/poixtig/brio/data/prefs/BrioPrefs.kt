@@ -14,16 +14,29 @@ enum class DnsMode(val label: String) {
 }
 
 enum class QualityPref(val label: String, val qn: Int) {
+    AUTO("自动 (按网速)", 127),
+    Q_8K("8K 超高清", 127),
     Q_4K("4K 超清", 120),
     Q_1080P60("1080P 60帧", 116),
+    Q_1080P_PLUS("1080P 高码率", 112),
     Q_1080P("1080P 高清", 80),
-    Q_720P("720P 高清", 64)
+    Q_720P("720P 高清", 64),
+    Q_480P("480P 清晰", 32),
+    Q_360P("360P 流畅", 16)
+}
+
+enum class CodecPref(val label: String, val codecid: Int) {
+    AUTO("自动 (硬件自适应)", 0),
+    HEVC("HEVC / H.265 优先", 12),
+    AV1("AV1 优先", 13),
+    AVC("H.264 / AVC 优先", 7)
 }
 
 data class BrioSettings(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val dnsMode: DnsMode = DnsMode.IPV4_FIRST,
-    val qualityPref: QualityPref = QualityPref.Q_1080P,
+    val qualityPref: QualityPref = QualityPref.AUTO,
+    val codecPref: CodecPref = CodecPref.AUTO,
     val forceH264: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val autoPlayNext: Boolean = true,
@@ -39,6 +52,8 @@ data class BrioSettings(
     val nickname: String = ""
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
+    val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
+
     fun buildCookieHeader(): String = buildList {
         if (buvid3.isNotBlank()) add("buvid3=$buvid3")
         if (buvid4.isNotBlank()) add("buvid4=$buvid4")
@@ -56,7 +71,8 @@ class BrioPreferences(context: Context) {
     private fun load(): BrioSettings = BrioSettings(
         themeMode = runCatching { ThemeMode.valueOf(sp.getString("themeMode", ThemeMode.LIGHT.name)!!) }.getOrDefault(ThemeMode.LIGHT),
         dnsMode = runCatching { DnsMode.valueOf(sp.getString("dnsMode", DnsMode.IPV4_FIRST.name)!!) }.getOrDefault(DnsMode.IPV4_FIRST),
-        qualityPref = runCatching { QualityPref.valueOf(sp.getString("qualityPref", QualityPref.Q_1080P.name)!!) }.getOrDefault(QualityPref.Q_1080P),
+        qualityPref = runCatching { QualityPref.valueOf(sp.getString("qualityPref", QualityPref.AUTO.name)!!) }.getOrDefault(QualityPref.AUTO),
+        codecPref = runCatching { CodecPref.valueOf(sp.getString("codecPref", CodecPref.AUTO.name)!!) }.getOrDefault(CodecPref.AUTO),
         forceH264 = sp.getBoolean("forceH264", false),
         playbackSpeed = sp.getFloat("playbackSpeed", 1.0f),
         autoPlayNext = sp.getBoolean("autoPlayNext", true),
@@ -79,6 +95,7 @@ class BrioPreferences(context: Context) {
             .putString("themeMode", next.themeMode.name)
             .putString("dnsMode", next.dnsMode.name)
             .putString("qualityPref", next.qualityPref.name)
+            .putString("codecPref", next.codecPref.name)
             .putBoolean("forceH264", next.forceH264)
             .putFloat("playbackSpeed", next.playbackSpeed)
             .putBoolean("autoPlayNext", next.autoPlayNext)

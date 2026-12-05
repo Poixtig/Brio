@@ -15,8 +15,10 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.poixtig.brio.data.api.BiliApiClient
 import com.poixtig.brio.data.api.BiliStreamOption
+import com.poixtig.brio.data.prefs.QualityPref
 import com.poixtig.brio.diag.BrioDiagnostics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,17 +40,21 @@ class BrioPlayerHost(
     private val onVideoEnded: () -> Unit,
     private val onErrorFallback: (String) -> Unit
 ) {
+    private val bandwidthMeter = DefaultBandwidthMeter.Builder(context).build()
+
     private val dataSourceFactory = OkHttpDataSource.Factory(httpClient)
         .setUserAgent(BiliApiClient.USER_AGENT)
         .setDefaultRequestProperties(mapOf("Referer" to BiliApiClient.REFERER))
+        .setTransferListener(bandwidthMeter)
 
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(12_000, 35_000, 1_500, 3_000)
-        .setTargetBufferBytes(16 * 1024 * 1024)
+        .setBufferDurationsMs(8_000, 24_000, 1_200, 2_500)
+        .setTargetBufferBytes(14 * 1024 * 1024)
         .build()
 
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
         .setLoadControl(loadControl)
+        .setBandwidthMeter(bandwidthMeter)
         .build()
 
     private val _state = MutableStateFlow(BrioPlayerState())
@@ -84,17 +90,38 @@ class BrioPlayerHost(
         })
     }
 
+    fun estimatedBandwidthBps(): Long = bandwidthMeter.bitrateEstimate
+
+    fun pickBestStreamIndex(streams: List<BiliStreamOption>, pref: QualityPref): Int {
+        if (streams.isEmpty()) return 0
+        if (pref != QualityPref.AUTO) {
+            val exact = streams.indexOfFirst { it.qn == pref.qn }
+            if (exact >= 0) return exact
+            val below = streams.indexOfFirst { it.qn <= pref.qn }
+            return if (below >= 0) below else streams.lastIndex
+        }
+        val estBps = estimatedBandwidthBps().coerceAtLeast(8_000_000L)
+        val safeBudget = (estBps * 0.72).toLong()
+        val fit = streams.indexOfFirst { it.bandwidth <= 0L || it.bandwidth <= safeBudget }
+        return if (fit >= 0) fit else streams.lastIndex
+    }
+
     fun attachSurface(sv: SurfaceView) {
         surfaceView = sv
         exoPlayer.setVideoSurfaceView(sv)
     }
 
-    fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float, backupIdx: Int = 0) {
+    fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float, backupIdx: Int = 0, useAltCodec: Boolean = false) {
         _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = speed)
-        val vUrl = if (backupIdx == 0) option.videoUrl else option.backupVideoUrls.getOrElse(backupIdx - 1) { option.videoUrl }
+        val vUrl = when {
+            useAltCodec && option.altVideoUrl.isNotBlank() -> option.altVideoUrl
+            backupIdx == 0 -> option.videoUrl
+            else -> option.backupVideoUrls.getOrElse(backupIdx - 1) { option.videoUrl }
+        }
         val aUrl = if (backupIdx == 0) option.audioUrl else option.backupAudioUrls.getOrElse(backupIdx - 1) { option.audioUrl }
         val vHost = runCatching { Uri.parse(vUrl).host.orEmpty() }.getOrDefault("")
-        BrioDiagnostics.log("Player", "Start qn=${option.qn} codec=${option.codecId} durl=${option.isDurlFallback} host=$vHost bIdx=$backupIdx")
+        val cid = if (useAltCodec && option.altCodecId > 0) option.altCodecId else option.codecId
+        BrioDiagnostics.log("Player", "Start qn=${option.qn} codec=$cid durl=${option.isDurlFallback} host=$vHost bIdx=$backupIdx alt=$useAltCodec")
         val vSrc = ProgressiveMediaSource.Factory(dataSourceFactory)
             .createMediaSource(MediaItem.fromUri(Uri.parse(vUrl)))
         val source = if (!option.isDurlFallback && aUrl.isNotBlank()) {

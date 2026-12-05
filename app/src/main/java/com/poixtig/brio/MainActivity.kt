@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import com.poixtig.brio.ui.components.BrioQrLoginDialog
 import com.poixtig.brio.ui.components.BrioSearchOverlay
 import com.poixtig.brio.ui.components.BrioSettingsDialog
 import com.poixtig.brio.ui.home.BrioHomeScreen
+import com.poixtig.brio.ui.home.BrioHomeState
 import com.poixtig.brio.ui.player.BrioPlayerScreen
 import com.poixtig.brio.ui.theme.BrioTheme
 import com.poixtig.brio.update.BrioUpdateInfo
@@ -44,21 +46,34 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by app.preferences.settings.collectAsState()
             val scope = rememberCoroutineScope()
+            val homeState = remember { BrioHomeState() }
             var playerQueue by remember { mutableStateOf<Pair<List<BiliVideoCard>, Int>?>(null) }
             var showSearch by remember { mutableStateOf(false) }
             var showLogin by remember { mutableStateOf(false) }
             var showSettings by remember { mutableStateOf(false) }
             var availableUpdate by remember { mutableStateOf<BrioUpdateInfo?>(null) }
             var toastMsg by remember { mutableStateOf<String?>(null) }
+            var lastExitBackMs by remember { mutableLongStateOf(0L) }
 
             fun showToast(m: String) {
                 toastMsg = m
-                scope.launch { delay(2_500L); if (toastMsg == m) toastMsg = null }
+                scope.launch { delay(2_400L); if (toastMsg == m) toastMsg = null }
             }
 
             LaunchedEffect(Unit) {
                 delay(4_000L)
                 BrioUpdater.checkLatest(app.httpClient).onSuccess { availableUpdate = it }
+            }
+
+            // Double-press BACK confirmation on Home to prevent accidental app exit
+            BackHandler(enabled = (playerQueue == null && !showSearch && !showLogin && !showSettings)) {
+                val now = System.currentTimeMillis()
+                if (now - lastExitBackMs <= 2_200L) {
+                    finish()
+                } else {
+                    lastExitBackMs = now
+                    showToast("再按一次返回键退出 Brio")
+                }
             }
 
             BrioTheme(mode = settings.themeMode) {
@@ -75,6 +90,7 @@ class MainActivity : ComponentActivity() {
                         BrioHomeScreen(
                             app = app,
                             settings = settings,
+                            homeState = homeState,
                             hasUpdate = availableUpdate != null,
                             onOpenPlayer = { list, idx -> playerQueue = list to idx },
                             onOpenSearch = { showSearch = true },

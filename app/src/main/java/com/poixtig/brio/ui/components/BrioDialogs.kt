@@ -43,6 +43,18 @@ import com.poixtig.brio.BuildConfig
 import com.poixtig.brio.data.api.BiliVideoCard
 import com.poixtig.brio.data.api.QrPollStatus
 import com.poixtig.brio.data.prefs.BrioSettings
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import com.poixtig.brio.data.prefs.CodecPref
 import com.poixtig.brio.data.prefs.DnsMode
 import com.poixtig.brio.data.prefs.QualityPref
 import com.poixtig.brio.data.prefs.ThemeMode
@@ -177,20 +189,36 @@ fun BrioSearchOverlay(
 ) {
     val p = LocalBrioPalette.current
     val ctx = LocalContext.current
+    val view = LocalView.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
-    val firstFocus = remember { FocusRequester() }
+    val inputFocus = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
+    var hotWords by remember { mutableStateOf<List<String>>(emptyList()) }
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var results by remember { mutableStateOf<List<BiliVideoCard>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    var inputFocused by remember { mutableStateOf(false) }
 
     val keys = remember {
         listOf("A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","1","2","3","4","5","6","7","8","9","0")
     }
 
-    fun doSearch() {
-        val kw = query.trim()
+    fun openSystemIme() {
+        runCatching { inputFocus.requestFocus() }
+        keyboard?.show()
+        runCatching {
+            val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    fun doSearch(keywordOverride: String? = null) {
+        val kw = (keywordOverride ?: query).trim()
         if (kw.isBlank()) return
+        if (keywordOverride != null) query = kw
+        keyboard?.hide()
         loading = true; err = null
         scope.launch {
             app.apiClient.searchVideos(kw)
@@ -200,7 +228,21 @@ fun BrioSearchOverlay(
         }
     }
 
-    LaunchedEffect(Unit) { delay(60); runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(Unit) {
+        delay(60)
+        runCatching { inputFocus.requestFocus() }
+        hotWords = app.apiClient.fetchHotSearch().getOrDefault(emptyList())
+    }
+
+    LaunchedEffect(query) {
+        val clean = query.trim()
+        if (clean.isBlank()) {
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(250L)
+        suggestions = app.apiClient.fetchSearchSuggest(clean).getOrDefault(emptyList())
+    }
 
     Box(
         Modifier.fillMaxSize().background(p.background)
@@ -211,63 +253,119 @@ fun BrioSearchOverlay(
     ) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(
-                Modifier.fillMaxHeight().fillMaxWidth(0.35f)
+                Modifier.fillMaxHeight().fillMaxWidth(0.36f)
                     .background(p.surface, RoundedCornerShape(16.dp)).border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("搜索 B 站视频", color = p.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Box(Modifier.fillMaxWidth().background(p.surfaceElevated, RoundedCornerShape(10.dp)).padding(10.dp)) {
-                    Text(if (query.isBlank()) "请输入关键词" else query, color = if (query.isBlank()) p.textSecondary else p.textPrimary, fontSize = 14.sp, maxLines = 1)
+                Box(
+                    Modifier.fillMaxWidth()
+                        .background(p.surfaceElevated, RoundedCornerShape(10.dp))
+                        .border(if (inputFocused) 2.dp else 1.dp, if (inputFocused) p.pink else p.border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    if (query.isEmpty()) {
+                        Text("按确认键呼出系统输入法或下方按键", color = p.textSecondary, fontSize = 12.sp, maxLines = 1)
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { if (it.length <= 32) query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = p.textPrimary, fontSize = 14.sp),
+                        cursorBrush = SolidColor(p.pink),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { doSearch() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(inputFocus)
+                            .onFocusChanged { inputFocused = it.isFocused }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                    openSystemIme(); false
+                                } else false
+                            }
+                    )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BrioFocusPill("搜索", active = true, modifier = Modifier.weight(1.2f).focusRequester(firstFocus)) { doSearch() }
-                    BrioFocusPill("退格", modifier = Modifier.weight(1f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
-                    BrioFocusPill("清空", modifier = Modifier.weight(1f)) { query = "" }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BrioFocusPill("搜索", active = true, modifier = Modifier.weight(1.1f)) { doSearch() }
+                    BrioFocusPill("系统键盘", modifier = Modifier.weight(1.2f)) { openSystemIme() }
+                    BrioFocusPill("退格", modifier = Modifier.weight(0.9f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
+                    BrioFocusPill("清空", modifier = Modifier.weight(0.9f)) { query = ""; results = emptyList(); err = null }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     keys.chunked(6).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             row.forEach { k ->
-                                BrioFocusPill(k, modifier = Modifier.weight(1f)) { if (query.length < 28) query += k.lowercase() }
+                                BrioFocusPill(k, modifier = Modifier.weight(1f)) { if (query.length < 32) query += k.lowercase() }
                             }
                         }
                     }
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (loading) "搜索中..." else "搜索结果 (${results.size})", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                if (!err.isNullOrBlank() && results.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textSecondary, fontSize = 14.sp) }
+                if (suggestions.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("搜索联想", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(suggestions.size) { i ->
+                                val sWord = suggestions[i]
+                                BrioFocusPill(sWord) { doSearch(sWord) }
+                            }
+                        }
+                    }
+                }
+                if (results.isEmpty() && !loading && hotWords.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("B 站热门搜索", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(hotWords.size) { i ->
+                                val hw = hotWords[i]
+                                BrioFocusPill("${i + 1}. $hw", active = (i < 3), modifier = Modifier.fillMaxWidth()) {
+                                    doSearch(hw)
+                                }
+                            }
+                        }
+                    }
                 } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(results, key = { i, v -> "${v.bvid}_$i" }) { idx, item ->
-                            var f by remember { mutableStateOf(false) }
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .onFocusChanged { f = it.isFocused }
-                                    .focusable()
-                                    .onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                            onPlayQueue(results, idx); true
-                                        } else false
-                                    }
-                                    .background(p.surface, RoundedCornerShape(10.dp))
-                                    .border(if (f) 2.5.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(10.dp))
-                                    .padding(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(ctx).data(item.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
-                                    contentDescription = null, contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp))
-                                )
-                                Text(item.title, color = p.textPrimary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
-                                Text(item.authorName, color = p.textSecondary, fontSize = 10.sp, maxLines = 1)
+                    Text(if (loading) "搜索中..." else "搜索结果 (${results.size})", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    if (!err.isNullOrBlank() && results.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textSecondary, fontSize = 14.sp) }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            itemsIndexed(results, key = { i, v -> "${v.bvid}_$i" }) { idx, item ->
+                                var f by remember { mutableStateOf(false) }
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .onFocusChanged { f = it.isFocused }
+                                        .focusable()
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                                onPlayQueue(results, idx); true
+                                            } else false
+                                        }
+                                        .background(p.surface, RoundedCornerShape(10.dp))
+                                        .border(if (f) 2.5.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(10.dp))
+                                        .padding(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(ctx).data(item.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                                        contentDescription = null, contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp))
+                                    )
+                                    Text(item.title, color = p.textPrimary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
+                                    Text(item.authorName, color = p.textSecondary, fontSize = 10.sp, maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -336,8 +434,10 @@ fun BrioSettingsDialog(
                     }
                 }
                 item {
-                    SettingRow("强制 H.264（防绿屏）", if (settings.forceH264) "已开启" else "自动 (HEVC优先)") {
-                        app.preferences.update { it.copy(forceH264 = !it.forceH264) }
+                    SettingRow("视频编码偏好", settings.effectiveCodecPref.label) {
+                        val all = CodecPref.values()
+                        val next = all[(all.indexOf(settings.effectiveCodecPref) + 1) % all.size]
+                        app.preferences.update { it.copy(codecPref = next, forceH264 = (next == CodecPref.AVC)) }
                     }
                 }
                 item {

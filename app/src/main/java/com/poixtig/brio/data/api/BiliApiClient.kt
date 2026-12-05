@@ -1,7 +1,9 @@
 package com.poixtig.brio.data.api
 
 import com.poixtig.brio.data.prefs.BrioPreferences
+import com.poixtig.brio.data.prefs.CodecPref
 import com.poixtig.brio.data.prefs.QualityPref
+import java.net.URLEncoder
 import com.poixtig.brio.diag.BrioDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,7 +41,14 @@ data class BiliVideoDetail(
     val authorName: String,
     val authorMid: Long,
     val likeCount: Long,
-    val pages: List<BiliPageEpisode>
+    val pages: List<BiliPageEpisode>,
+    val pubDate: Long = 0L,
+    val viewCount: Long = 0L,
+    val danmakuCount: Long = 0L,
+    val coinCount: Long = 0L,
+    val favCount: Long = 0L,
+    val shareCount: Long = 0L,
+    val tname: String = ""
 )
 
 data class BiliStreamOption(
@@ -50,8 +59,21 @@ data class BiliStreamOption(
     val audioUrl: String,
     val backupAudioUrls: List<String>,
     val codecId: Int,
-    val isDurlFallback: Boolean = false
-)
+    val isDurlFallback: Boolean = false,
+    val bandwidth: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val frameRate: String = "",
+    val altVideoUrl: String = "",
+    val altCodecId: Int = 0
+) {
+    val codecTag: String get() = when (codecId) {
+        13 -> "AV1"
+        12 -> "HEVC"
+        else -> "AVC"
+    }
+    val displayLabel: String get() = if (isDurlFallback) label else "$label · $codecTag"
+}
 
 data class BiliPlayBundle(
     val streams: List<BiliStreamOption>,
@@ -362,13 +384,69 @@ class BiliApiClient(
                     authorName = owner?.optString("name").orEmpty(),
                     authorMid = owner?.optLong("mid", 0L) ?: 0L,
                     likeCount = stat?.optLong("like", 0L) ?: 0L,
-                    pages = eps
+                    pages = eps,
+                    pubDate = data.optLong("pubdate", 0L),
+                    viewCount = stat?.optLong("view", 0L) ?: 0L,
+                    danmakuCount = stat?.optLong("danmaku", 0L) ?: 0L,
+                    coinCount = stat?.optLong("coin", 0L) ?: 0L,
+                    favCount = stat?.optLong("favorite", 0L) ?: 0L,
+                    shareCount = stat?.optLong("share", 0L) ?: 0L,
+                    tname = data.optString("tname")
                 )
             }
         }
     }
 
-    suspend fun fetchPlayBundle(bvid: String, cid: Long, pref: QualityPref, forceH264: Boolean): Result<BiliPlayBundle> = withContext(Dispatchers.IO) {
+    suspend fun fetchRelatedVideos(bvid: String): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/x/web-interface/archive/related?bvid=$bvid"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@use emptyList()
+                parseStandardVideoArray(arr).take(16)
+            }
+        }
+    }
+
+    suspend fun fetchHotSearch(): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://s.search.bilibili.com/main/hotword"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("list") ?: return@use emptyList()
+                val out = ArrayList<String>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val kw = o.optString("keyword").ifBlank { o.optString("show_name") }
+                    if (kw.isNotBlank()) out.add(kw)
+                }
+                out
+            }
+        }
+    }
+
+    suspend fun fetchSearchSuggest(term: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        val clean = term.trim()
+        if (clean.isBlank()) return@withContext Result.success(emptyList())
+        runCatching {
+            val enc = URLEncoder.encode(clean, "UTF-8")
+            val url = "https://s.search.bilibili.com/main/suggest?term=$enc&main_ver=v1"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val tags = JSONObject(resp.body?.string().orEmpty())
+                    .optJSONObject("result")?.optJSONArray("tag") ?: return@use emptyList()
+                val out = ArrayList<String>(tags.length())
+                for (i in 0 until tags.length()) {
+                    val v = tags.optJSONObject(i)?.optString("value").orEmpty()
+                    if (v.isNotBlank()) out.add(v)
+                }
+                out.take(8)
+            }
+        }
+    }
+
+    suspend fun fetchPlayBundle(bvid: String, cid: Long, pref: QualityPref, codecPref: CodecPref): Result<BiliPlayBundle> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
             val resumeMs = runCatching {
@@ -420,16 +498,25 @@ class BiliApiClient(
                         }
                     }
                     for ((qn, list) in grouped.entries.sortedByDescending { it.key }) {
-                        val chosen = if (forceH264) {
-                            list.firstOrNull { it.optInt("codecid") == 7 } ?: list.first()
-                        } else {
-                            list.firstOrNull { it.optInt("codecid") == 12 }
-                                ?: list.firstOrNull { it.optInt("codecid") == 7 }
-                                ?: list.first()
+                        val avc = list.firstOrNull { it.optInt("codecid") == 7 }
+                        val hevc = list.firstOrNull { it.optInt("codecid") == 12 }
+                        val av1 = list.firstOrNull { it.optInt("codecid") == 13 }
+                        val chosen = when (codecPref) {
+                            CodecPref.AVC -> avc ?: hevc ?: av1 ?: list.first()
+                            CodecPref.HEVC -> hevc ?: avc ?: av1 ?: list.first()
+                            CodecPref.AV1 -> av1 ?: hevc ?: avc ?: list.first()
+                            CodecPref.AUTO -> hevc ?: avc ?: av1 ?: list.first()
+                        }
+                        val alt = when (chosen.optInt("codecid")) {
+                            12 -> avc ?: av1
+                            13 -> hevc ?: avc
+                            else -> hevc ?: av1
                         }
                         val rawV = chosen.optString("baseUrl").ifBlank { chosen.optString("base_url") }
                         if (rawV.isBlank()) continue
                         val rankedV = rankCdnUrls(rawV, jsonStrList(chosen.optJSONArray("backupUrl") ?: chosen.optJSONArray("backup_url")))
+                        val altRaw = alt?.let { it.optString("baseUrl").ifBlank { it.optString("base_url") } }.orEmpty()
+                        val altBest = if (altRaw.isNotBlank()) rankCdnUrls(altRaw, jsonStrList(alt?.optJSONArray("backupUrl") ?: alt?.optJSONArray("backup_url"))).first() else ""
                         out.add(BiliStreamOption(
                             qn = qn,
                             label = qnLabel(qn),
@@ -437,7 +524,13 @@ class BiliApiClient(
                             backupVideoUrls = rankedV.drop(1),
                             audioUrl = bestAudioUrl,
                             backupAudioUrls = bestAudioBackups,
-                            codecId = chosen.optInt("codecid", 7)
+                            codecId = chosen.optInt("codecid", 7),
+                            bandwidth = chosen.optLong("bandwidth", 0L),
+                            width = chosen.optInt("width", 0),
+                            height = chosen.optInt("height", 0),
+                            frameRate = chosen.optString("frameRate").ifBlank { chosen.optString("frame_rate") },
+                            altVideoUrl = altBest,
+                            altCodecId = alt?.optInt("codecid", 0) ?: 0
                         ))
                     }
                 }
@@ -572,12 +665,16 @@ class BiliApiClient(
     }
 
     private fun qnLabel(qn: Int): String = when (qn) {
+        127 -> "8K 超高清"
+        126 -> "杜比视界"
+        125 -> "HDR 真彩"
         120 -> "4K 超清"
         116 -> "1080P 60帧"
-        112 -> "1080P+"
-        80 -> "1080P"
-        64 -> "720P"
-        32 -> "480P"
+        112 -> "1080P 高码率"
+        80 -> "1080P 高清"
+        64 -> "720P 高清"
+        32 -> "480P 清晰"
+        16 -> "360P 流畅"
         else -> "${qn}P"
     }
 
