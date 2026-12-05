@@ -4,6 +4,17 @@ import android.graphics.Bitmap
 import android.view.KeyEvent
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import com.poixtig.brio.ui.components.BrioSeekCenterBadge
+import com.poixtig.brio.ui.components.BrioTvLoadingIndicator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -88,7 +99,13 @@ fun BrioPlayerScreen(
     var menuDrawerOpen by remember { mutableStateOf(false) }
     var detailSheetOpen by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableLongStateOf(-1L) }
+    var seekOriginMs by remember { mutableLongStateOf(0L) }
+    var seekIsForward by remember { mutableStateOf(true) }
+    var seekBarVisible by remember { mutableStateOf(false) }
+    var seekHideJob by remember { mutableStateOf<Job?>(null) }
     var currentPosMs by remember { mutableLongStateOf(0L) }
+    var bufferedPosMs by remember { mutableLongStateOf(0L) }
+    var showTitleBanner by remember { mutableStateOf(false) }
     var seekCommitJob by remember { mutableStateOf<Job?>(null) }
     var danmakuViewRef by remember { mutableStateOf<BrioDanmakuView?>(null) }
     var rcmdFreshIdx by remember { mutableIntStateOf(2) }
@@ -185,6 +202,8 @@ fun BrioPlayerScreen(
         } else 0L
         loadingHint = null
         playerHost.playStream(bundle.streams[pickedIdx], startMs, settings.playbackSpeed)
+        showTitleBanner = true
+        scope.launch { delay(2_800L); showTitleBanner = false }
 
         // Prefetch segment 1 & 2 danmaku + related videos in background
         scope.launch {
@@ -219,6 +238,7 @@ fun BrioPlayerScreen(
         while (isActive) {
             delay(500L)
             currentPosMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
+            bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L)
             tick++
             if (tick % 30 == 0 && playerState.isPlaying) {
                 val d = detail
@@ -257,15 +277,26 @@ fun BrioPlayerScreen(
 
     fun stepSeek(forward: Boolean) {
         val dur = playerState.durationMs.coerceAtLeast(10_000L)
-        val base = if (seekPreviewMs >= 0L) seekPreviewMs else playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
+        if (seekPreviewMs < 0L) {
+            seekOriginMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
+        }
+        val base = if (seekPreviewMs >= 0L) seekPreviewMs else seekOriginMs
         val next = (base + if (forward) 10_000L else -10_000L).coerceIn(0L, dur)
+        seekIsForward = forward
         seekPreviewMs = next
+        seekBarVisible = true
         seekCommitJob?.cancel()
+        seekHideJob?.cancel()
         seekCommitJob = scope.launch {
-            delay(250L)
+            delay(280L)
             playerHost.seekTo(next)
+            currentPosMs = next
             danmakuViewRef?.syncClock(next, playerState.isPlaying, playerState.playbackSpeed)
-            seekPreviewMs = -1L
+            seekHideJob = scope.launch {
+                delay(1_100L)
+                seekPreviewMs = -1L
+                seekBarVisible = false
+            }
         }
     }
 
@@ -319,34 +350,98 @@ fun BrioPlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Loading / buffering hint
-        if (loadingHint != null || playerState.isBuffering) {
-            Box(
-                Modifier.align(Alignment.Center)
-                    .background(Color(0xB8000000), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 18.dp, vertical = 10.dp)
-            ) {
-                Text(loadingHint ?: "缓冲中...", color = Color.White, fontSize = 14.sp)
-            }
-        }
-
-        // Debounced seek preview pill
-        if (seekPreviewMs >= 0L) {
-            Box(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 42.dp)
-                    .background(Color(0xCC121418), RoundedCornerShape(14.dp))
-                    .border(1.dp, p.pink, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
-            ) {
-                Text("${formatTime(seekPreviewMs)} / ${formatTime(playerState.durationMs)}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        // Bottom compact pause control bar
-        if (pausedBarVisible && !menuDrawerOpen && !detailSheetOpen) {
+        // Brief Bilibili-style top-left video title banner when switching videos
+        AnimatedVisibility(
+            visible = showTitleBanner && !pausedBarVisible && !menuDrawerOpen && !detailSheetOpen,
+            enter = fadeIn() + slideInVertically { -it / 2 },
+            exit = fadeOut() + slideOutVertically { -it / 2 },
+            modifier = Modifier.align(Alignment.TopStart).padding(24.dp)
+        ) {
             Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(Color(0xE2121418))
+                Modifier.background(Color(0xB8121418), RoundedCornerShape(12.dp))
+                    .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(curCard?.title.orEmpty(), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("UP · ${curCard?.authorName.orEmpty()}  ·  ${curStream?.displayLabel ?: settings.qualityPref.label}", color = p.pink, fontSize = 11.sp)
+            }
+        }
+
+        // Native Bilibili-style animated loading / buffering indicator
+        AnimatedVisibility(
+            visible = (loadingHint != null || playerState.isBuffering) && seekPreviewMs < 0L,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            BrioTvLoadingIndicator(label = loadingHint ?: "努力缓冲中...")
+        }
+
+        // Center animated fast-forward / rewind chevrons HUD
+        AnimatedVisibility(
+            visible = seekPreviewMs >= 0L,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            val deltaSec = ((seekPreviewMs - seekOriginMs) / 1000L).toInt()
+            BrioSeekCenterBadge(
+                isForward = seekIsForward,
+                deltaSec = deltaSec,
+                targetTimeText = formatTime(seekPreviewMs),
+                totalTimeText = formatTime(playerState.durationMs)
+            )
+        }
+
+        // Full-width Bilibili-style bottom seek progress bar while seeking
+        AnimatedVisibility(
+            visible = seekBarVisible && !pausedBarVisible && !menuDrawerOpen && !detailSheetOpen,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        ) {
+            val dur = playerState.durationMs.coerceAtLeast(1L)
+            val dispMs = if (seekPreviewMs >= 0L) seekPreviewMs else currentPosMs
+            val playRatio = (dispMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            val bufRatio = (bufferedPosMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE00A0B0E))))
+                    .padding(horizontal = 32.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(curCard?.title.orEmpty(), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(12.dp))
+                    Text("${formatTime(dispMs)} / ${formatTime(dur)}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(Modifier.fillMaxWidth().height(12.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(bufRatio).background(Color(0x66FFFFFF)))
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(playRatio).background(p.pink))
+                    }
+                    // Glowing sakura-pink thumb
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (playRatio > 0.005f) Spacer(Modifier.weight(playRatio))
+                        Box(Modifier.size(12.dp).background(Color.White, CircleShape).border(2.5.dp, p.pink, CircleShape))
+                        val rem = (1f - playRatio).coerceAtLeast(0.001f)
+                        Spacer(Modifier.weight(rem))
+                    }
+                }
+            }
+        }
+
+        // Bottom compact pause control bar (animated slide-up)
+        AnimatedVisibility(
+            visible = pausedBarVisible && !menuDrawerOpen && !detailSheetOpen,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Color(0xE6121418))
                     .padding(horizontal = 28.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -492,10 +587,15 @@ fun BrioPlayerScreen(
             }
         }
 
-        // Right-side translucent settings drawer (MENU)
-        if (menuDrawerOpen) {
+        // Right-side translucent settings drawer (MENU) with smooth slide-in
+        AnimatedVisibility(
+            visible = menuDrawerOpen,
+            enter = fadeIn() + slideInHorizontally { it / 2 },
+            exit = fadeOut() + slideOutHorizontally { it / 2 },
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.38f)
+        ) {
             Column(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.38f)
+                Modifier.fillMaxSize()
                     .background(Color(0xEB121418)).border(1.dp, Color(0x28FFFFFF))
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)

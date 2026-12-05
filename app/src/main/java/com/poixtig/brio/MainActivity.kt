@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
                             settings = settings,
                             homeState = homeState,
                             hasUpdate = availableUpdate != null,
+                            onToast = { showToast(it) },
                             onOpenPlayer = { list, idx -> playerQueue = list to idx },
                             onOpenSearch = { showSearch = true },
                             onOpenLogin = { showLogin = true },
