@@ -1,0 +1,440 @@
+package com.poixtig.brio.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import android.view.KeyEvent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import com.poixtig.brio.BrioApp
+import com.poixtig.brio.BuildConfig
+import com.poixtig.brio.data.api.BiliVideoCard
+import com.poixtig.brio.data.api.QrPollStatus
+import com.poixtig.brio.data.prefs.BrioSettings
+import com.poixtig.brio.data.prefs.DnsMode
+import com.poixtig.brio.data.prefs.QualityPref
+import com.poixtig.brio.data.prefs.ThemeMode
+import com.poixtig.brio.diag.BrioDiagnostics
+import com.poixtig.brio.ui.theme.LocalBrioPalette
+import com.poixtig.brio.update.BrioUpdateInfo
+import com.poixtig.brio.update.BrioUpdater
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+fun generateQrBitmap(content: String, sizePx: Int = 360): ImageBitmap? = runCatching {
+    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
+    for (x in 0 until sizePx) {
+        for (y in 0 until sizePx) {
+            bmp.setPixel(x, y, if (matrix[x, y]) AndroidColor.BLACK else AndroidColor.WHITE)
+        }
+    }
+    bmp.asImageBitmap()
+}.getOrNull()
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun BrioFocusPill(
+    label: String,
+    active: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val p = LocalBrioPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> p.pink
+        active -> p.pink.copy(alpha = 0.16f)
+        else -> p.surfaceElevated
+    }
+    val fg = when {
+        focused -> Color.White
+        active -> p.pink
+        else -> p.textPrimary
+    }
+    Box(
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .background(bg, RoundedCornerShape(10.dp))
+            .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else p.border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun BrioQrLoginDialog(
+    app: BrioApp,
+    onSuccess: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalBrioPalette.current
+    val closeFocus = remember { FocusRequester() }
+    var qrImg by remember { mutableStateOf<ImageBitmap?>(null) }
+    var status by remember { mutableStateOf("正在获取哔哩哔哩登录二维码...") }
+    var refreshKey by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) { delay(60); runCatching { closeFocus.requestFocus() } }
+
+    LaunchedEffect(refreshKey) {
+        status = "正在获取哔哩哔哩登录二维码..."
+        qrImg = null
+        val sess = app.apiClient.generateQrLogin().getOrNull()
+        if (sess == null) {
+            status = "获取二维码失败，请检查网络后重试"
+            return@LaunchedEffect
+        }
+        qrImg = generateQrBitmap(sess.qrUrl)
+        status = "请打开手机「哔哩哔哩」扫码登录"
+        while (isActive) {
+            delay(2_200L)
+            val res = app.apiClient.pollQrLogin(sess.qrcodeKey)
+            status = res.message
+            if (res.status == QrPollStatus.SUCCESS) {
+                onSuccess()
+                break
+            } else if (res.status == QrPollStatus.EXPIRED) {
+                break
+            }
+        }
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(Color(0xBB000000))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) { onDismiss(); true } else false
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.width(380.dp).background(p.surface, RoundedCornerShape(18.dp))
+                .border(1.dp, p.border, RoundedCornerShape(18.dp)).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("哔哩哔哩扫码登录", color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Box(Modifier.size(210.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                qrImg?.let { Image(it, contentDescription = null, modifier = Modifier.size(196.dp)) }
+                    ?: Text("加载中...", color = Color.DarkGray, fontSize = 13.sp)
+            }
+            Text(status, color = p.textSecondary, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BrioFocusPill("刷新二维码", onClick = { refreshKey++ })
+                BrioFocusPill("关闭", modifier = Modifier.focusRequester(closeFocus), onClick = onDismiss)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun BrioSearchOverlay(
+    app: BrioApp,
+    onPlayQueue: (List<BiliVideoCard>, Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalBrioPalette.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val firstFocus = remember { FocusRequester() }
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<BiliVideoCard>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    val keys = remember {
+        listOf("A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","1","2","3","4","5","6","7","8","9","0")
+    }
+
+    fun doSearch() {
+        val kw = query.trim()
+        if (kw.isBlank()) return
+        loading = true; err = null
+        scope.launch {
+            app.apiClient.searchVideos(kw)
+                .onSuccess { results = it; if (it.isEmpty()) err = "未找到相关视频" }
+                .onFailure { err = it.message ?: "搜索失败" }
+            loading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { delay(60); runCatching { firstFocus.requestFocus() } }
+
+    Box(
+        Modifier.fillMaxSize().background(p.background)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) { onDismiss(); true } else false
+            }
+            .padding(24.dp)
+    ) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(
+                Modifier.fillMaxHeight().fillMaxWidth(0.35f)
+                    .background(p.surface, RoundedCornerShape(16.dp)).border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("搜索 B 站视频", color = p.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Box(Modifier.fillMaxWidth().background(p.surfaceElevated, RoundedCornerShape(10.dp)).padding(10.dp)) {
+                    Text(if (query.isBlank()) "请输入关键词" else query, color = if (query.isBlank()) p.textSecondary else p.textPrimary, fontSize = 14.sp, maxLines = 1)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BrioFocusPill("搜索", active = true, modifier = Modifier.weight(1.2f).focusRequester(firstFocus)) { doSearch() }
+                    BrioFocusPill("退格", modifier = Modifier.weight(1f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
+                    BrioFocusPill("清空", modifier = Modifier.weight(1f)) { query = "" }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    keys.chunked(6).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            row.forEach { k ->
+                                BrioFocusPill(k, modifier = Modifier.weight(1f)) { if (query.length < 28) query += k.lowercase() }
+                            }
+                        }
+                    }
+                }
+            }
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (loading) "搜索中..." else "搜索结果 (${results.size})", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                if (!err.isNullOrBlank() && results.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textSecondary, fontSize = 14.sp) }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(results, key = { i, v -> "${v.bvid}_$i" }) { idx, item ->
+                            var f by remember { mutableStateOf(false) }
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .onFocusChanged { f = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            onPlayQueue(results, idx); true
+                                        } else false
+                                    }
+                                    .background(p.surface, RoundedCornerShape(10.dp))
+                                    .border(if (f) 2.5.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(10.dp))
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(ctx).data(item.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                                    contentDescription = null, contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp))
+                                )
+                                Text(item.title, color = p.textPrimary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
+                                Text(item.authorName, color = p.textSecondary, fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun BrioSettingsDialog(
+    app: BrioApp,
+    settings: BrioSettings,
+    availableUpdate: BrioUpdateInfo?,
+    onUpdateFound: (BrioUpdateInfo?) -> Unit,
+    onToast: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalBrioPalette.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val firstFocus = remember { FocusRequester() }
+    var lanLogUrl by remember { mutableStateOf<String?>(null) }
+    var lanQr by remember { mutableStateOf<ImageBitmap?>(null) }
+    var downloadPct by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(Unit) { delay(60); runCatching { firstFocus.requestFocus() } }
+    DisposableEffect(Unit) { onDispose { app.lanLogServer.stop() } }
+
+    Box(
+        Modifier.fillMaxSize().background(Color(0xBB000000))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) { onDismiss(); true } else false
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.84f)
+                .background(p.surface, RoundedCornerShape(18.dp))
+                .border(1.dp, p.border, RoundedCornerShape(18.dp))
+                .padding(22.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item { Text("Brio 设置 · v${BuildConfig.VERSION_NAME}", color = p.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                item {
+                    SettingRow("外观主题", settings.themeMode.label, Modifier.focusRequester(firstFocus)) {
+                        val all = ThemeMode.values()
+                        val next = all[(all.indexOf(settings.themeMode) + 1) % all.size]
+                        app.preferences.update { it.copy(themeMode = next) }
+                    }
+                }
+                item {
+                    SettingRow("网络 DNS 策略", settings.dnsMode.label) {
+                        val all = DnsMode.values()
+                        val next = all[(all.indexOf(settings.dnsMode) + 1) % all.size]
+                        app.preferences.update { it.copy(dnsMode = next) }
+                    }
+                }
+                item {
+                    SettingRow("默认清晰度", settings.qualityPref.label) {
+                        val all = QualityPref.values()
+                        val next = all[(all.indexOf(settings.qualityPref) + 1) % all.size]
+                        app.preferences.update { it.copy(qualityPref = next) }
+                    }
+                }
+                item {
+                    SettingRow("强制 H.264（防绿屏）", if (settings.forceH264) "已开启" else "自动 (HEVC优先)") {
+                        app.preferences.update { it.copy(forceH264 = !it.forceH264) }
+                    }
+                }
+                item {
+                    SettingRow("5 秒重复弹幕合并 (×N)", if (settings.danmakuDedupMerge) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(danmakuDedupMerge = !it.danmakuDedupMerge) }
+                    }
+                }
+                item {
+                    SettingRow("屏蔽彩色弹幕", if (settings.danmakuBlockColor) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(danmakuBlockColor = !it.danmakuBlockColor) }
+                    }
+                }
+                item {
+                    SettingRow("检查应用更新", if (availableUpdate != null) "发现新版本 v${availableUpdate.versionName}" else "点击检查") {
+                        if (availableUpdate != null && downloadPct < 0) {
+                            downloadPct = 0
+                            scope.launch {
+                                BrioUpdater.downloadApk(ctx, app.httpClient, availableUpdate) { downloadPct = it }
+                                    .onSuccess { f -> downloadPct = -1; BrioUpdater.launchInstaller(ctx, f) }
+                                    .onFailure { downloadPct = -1; onToast("下载失败：${it.message}") }
+                            }
+                        } else {
+                            scope.launch {
+                                BrioUpdater.checkLatest(app.httpClient)
+                                    .onSuccess { info ->
+                                        onUpdateFound(info)
+                                        onToast(if (info != null) "发现新版本 v${info.versionName}，再按确认下载" else "当前已是最新版本")
+                                    }
+                                    .onFailure { onToast("检查更新失败：${it.message}") }
+                            }
+                        }
+                    }
+                }
+                if (downloadPct >= 0) {
+                    item { Text("正在下载安装包... $downloadPct%", color = p.pink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                }
+                item {
+                    SettingRow("局域网扫码查看日志", if (lanLogUrl != null) "服务运行中" else "一键开启") {
+                        val u = app.lanLogServer.start(scope)
+                        if (u != null) { lanLogUrl = u; lanQr = generateQrBitmap(u, 280) }
+                        else onToast("未获取到局域网 IP")
+                    }
+                }
+                item {
+                    SettingRow("导出诊断日志到本地", "点击导出 .log") {
+                        BrioDiagnostics.exportToLocalFile(ctx)
+                            .onSuccess { onToast("已导出：${it.name}") }
+                            .onFailure { onToast("导出失败：${it.message}") }
+                    }
+                }
+                if (settings.isLoggedIn) {
+                    item {
+                        SettingRow("退出登录 (${settings.nickname.ifBlank { settings.dedeUserId }})", "清除会话") {
+                            app.preferences.update { it.copy(sessdata = "", biliJct = "", dedeUserId = "", nickname = "") }
+                            onToast("已退出登录")
+                        }
+                    }
+                }
+            }
+
+            if (lanQr != null && lanLogUrl != null) {
+                Column(
+                    Modifier.width(220.dp).fillMaxHeight().background(p.surfaceElevated, RoundedCornerShape(14.dp)).padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("手机扫码看日志", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    Image(lanQr!!, contentDescription = null, modifier = Modifier.size(170.dp).clip(RoundedCornerShape(8.dp)))
+                    Spacer(Modifier.height(8.dp))
+                    Text(lanLogUrl!!, color = p.textSecondary, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SettingRow(title: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalBrioPalette.current
+    var f by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .onFocusChanged { f = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = if (f) Color.White else p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = if (f) Color.White else p.textSecondary, fontSize = 13.sp)
+    }
+}

@@ -1,0 +1,97 @@
+package com.poixtig.brio.data.prefs
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class ThemeMode(val label: String) {
+    LIGHT("浅色模式"), DARK("深色模式"), SYSTEM("跟随系统")
+}
+
+enum class DnsMode(val label: String) {
+    IPV4_FIRST("IPv4 优先"), SYSTEM("系统自动"), IPV4_ONLY("仅 IPv4"), IPV6_FIRST("IPv6 优先")
+}
+
+enum class QualityPref(val label: String, val qn: Int) {
+    Q_4K("4K 超清", 120),
+    Q_1080P60("1080P 60帧", 116),
+    Q_1080P("1080P 高清", 80),
+    Q_720P("720P 高清", 64)
+}
+
+data class BrioSettings(
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val dnsMode: DnsMode = DnsMode.IPV4_FIRST,
+    val qualityPref: QualityPref = QualityPref.Q_1080P,
+    val forceH264: Boolean = false,
+    val playbackSpeed: Float = 1.0f,
+    val autoPlayNext: Boolean = true,
+    val danmakuEnabled: Boolean = true,
+    val danmakuOpacity: Float = 0.85f,
+    val danmakuDedupMerge: Boolean = true,
+    val danmakuBlockColor: Boolean = false,
+    val sessdata: String = "",
+    val biliJct: String = "",
+    val dedeUserId: String = "",
+    val buvid3: String = "",
+    val buvid4: String = "",
+    val nickname: String = ""
+) {
+    val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
+    fun buildCookieHeader(): String = buildList {
+        if (buvid3.isNotBlank()) add("buvid3=$buvid3")
+        if (buvid4.isNotBlank()) add("buvid4=$buvid4")
+        if (sessdata.isNotBlank()) add("SESSDATA=$sessdata")
+        if (biliJct.isNotBlank()) add("bili_jct=$biliJct")
+        if (dedeUserId.isNotBlank()) add("DedeUserID=$dedeUserId")
+    }.joinToString("; ")
+}
+
+class BrioPreferences(context: Context) {
+    private val sp = context.getSharedPreferences("brio_prefs_v1", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<BrioSettings> = _settings.asStateFlow()
+
+    private fun load(): BrioSettings = BrioSettings(
+        themeMode = runCatching { ThemeMode.valueOf(sp.getString("themeMode", ThemeMode.LIGHT.name)!!) }.getOrDefault(ThemeMode.LIGHT),
+        dnsMode = runCatching { DnsMode.valueOf(sp.getString("dnsMode", DnsMode.IPV4_FIRST.name)!!) }.getOrDefault(DnsMode.IPV4_FIRST),
+        qualityPref = runCatching { QualityPref.valueOf(sp.getString("qualityPref", QualityPref.Q_1080P.name)!!) }.getOrDefault(QualityPref.Q_1080P),
+        forceH264 = sp.getBoolean("forceH264", false),
+        playbackSpeed = sp.getFloat("playbackSpeed", 1.0f),
+        autoPlayNext = sp.getBoolean("autoPlayNext", true),
+        danmakuEnabled = sp.getBoolean("danmakuEnabled", true),
+        danmakuOpacity = sp.getFloat("danmakuOpacity", 0.85f),
+        danmakuDedupMerge = sp.getBoolean("danmakuDedupMerge", true),
+        danmakuBlockColor = sp.getBoolean("danmakuBlockColor", false),
+        sessdata = sp.getString("sessdata", "").orEmpty(),
+        biliJct = sp.getString("biliJct", "").orEmpty(),
+        dedeUserId = sp.getString("dedeUserId", "").orEmpty(),
+        buvid3 = sp.getString("buvid3", "").orEmpty(),
+        buvid4 = sp.getString("buvid4", "").orEmpty(),
+        nickname = sp.getString("nickname", "").orEmpty()
+    )
+
+    fun update(transform: (BrioSettings) -> BrioSettings) {
+        val next = transform(_settings.value)
+        _settings.value = next
+        sp.edit()
+            .putString("themeMode", next.themeMode.name)
+            .putString("dnsMode", next.dnsMode.name)
+            .putString("qualityPref", next.qualityPref.name)
+            .putBoolean("forceH264", next.forceH264)
+            .putFloat("playbackSpeed", next.playbackSpeed)
+            .putBoolean("autoPlayNext", next.autoPlayNext)
+            .putBoolean("danmakuEnabled", next.danmakuEnabled)
+            .putFloat("danmakuOpacity", next.danmakuOpacity)
+            .putBoolean("danmakuDedupMerge", next.danmakuDedupMerge)
+            .putBoolean("danmakuBlockColor", next.danmakuBlockColor)
+            .putString("sessdata", next.sessdata)
+            .putString("biliJct", next.biliJct)
+            .putString("dedeUserId", next.dedeUserId)
+            .putString("buvid3", next.buvid3)
+            .putString("buvid4", next.buvid4)
+            .putString("nickname", next.nickname)
+            .apply()
+    }
+}

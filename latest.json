@@ -1,0 +1,7 @@
+{
+  "versionCode": 1,
+  "versionName": "0.1.0",
+  "releaseDate": "2026-12-05",
+  "notes": "### Brio v0.1.0 (MVP 首版)\n- 顶部频道栏（推荐 / 热门 / 动态 / 分区 / 我的）与浅色/深色/跟随系统实时主题切换\n- 抖音式全屏上下切视频播放器（Media3 DASH 合流、防抖快进、强制 H.264 选项、跨端进度续播与 15s 心跳）\n- 60fps 分段 Protobuf 弹幕引擎（5 秒重复弹幕合并与屏蔽彩色弹幕）\n- 全链路 WBI 签名 + buvid3/buvid4 自动初始化防 412 + IPv4 优先自定义 DNS\n- 官方 Web 扫码登录、多镜像竞速应用内自动更新、局域网扫码日志导出与本地日志导出",
+  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v0.1.0/Brio-TV-v0.1.0-armeabi-v7a-release.apk"
+}

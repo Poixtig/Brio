@@ -1,0 +1,47 @@
+package com.poixtig.brio
+
+import android.app.Application
+import android.graphics.Bitmap
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.memory.MemoryCache
+import com.poixtig.brio.data.api.BiliApiClient
+import com.poixtig.brio.data.api.BrioDns
+import com.poixtig.brio.data.prefs.BrioPreferences
+import com.poixtig.brio.diag.BrioDiagnostics
+import com.poixtig.brio.diag.BrioLanLogServer
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+class BrioApp : Application(), ImageLoaderFactory {
+    lateinit var preferences: BrioPreferences private set
+    lateinit var httpClient: OkHttpClient private set
+    lateinit var apiClient: BiliApiClient private set
+    val lanLogServer = BrioLanLogServer()
+
+    override fun onCreate() {
+        super.onCreate()
+        BrioDiagnostics.installCrashHandler()
+        preferences = BrioPreferences(this)
+        val dns = BrioDns { preferences.settings.value.dnsMode }
+        httpClient = OkHttpClient.Builder()
+            .dns(dns)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+        apiClient = BiliApiClient(httpClient, preferences)
+        BrioDiagnostics.log("App", "Brio v${BuildConfig.VERSION_NAME} started")
+    }
+
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .okHttpClient(httpClient)
+        .bitmapConfig(Bitmap.Config.RGB_565)
+        .crossfade(false)
+        .memoryCache {
+            MemoryCache.Builder(this)
+                .maxSizePercent(0.14)
+                .build()
+        }
+        .build()
+}
