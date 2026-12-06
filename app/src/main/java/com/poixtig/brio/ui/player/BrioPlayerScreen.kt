@@ -109,6 +109,7 @@ fun BrioPlayerScreen(
     var pausedBarVisible by remember { mutableStateOf(false) }
     var menuDrawerOpen by remember { mutableStateOf(false) }
     var detailSheetOpen by remember { mutableStateOf(false) }
+    var collectionSheetOpen by remember { mutableStateOf(false) }
     var commentDrawerOpen by remember { mutableStateOf(false) }
     var coinDialogOpen by remember { mutableStateOf(false) }
     var favDialogOpen by remember { mutableStateOf(false) }
@@ -205,7 +206,7 @@ fun BrioPlayerScreen(
         val card = queue.getOrNull(currentIdx) ?: return@LaunchedEffect
         loadingHint = "正在加载：${card.title.take(18)}"
         pausedBarVisible = false
-        detailSheetOpen = false
+        detailSheetOpen = false; collectionSheetOpen = false
         seekPreviewMs = -1L
         relatedVideos = emptyList()
         liked = false; coinCount = 0; favoured = false
@@ -773,7 +774,13 @@ fun BrioPlayerScreen(
                     }
                     // Right: Comments, Detail, Prev/Next, Danmaku & Settings
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true }
+                        if (detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
+                                    BrioFocusPill("合集 (${detail!!.ugcSeasonEpisodes.size})") {
+                                        pausedBarVisible = false
+                                        collectionSheetOpen = true
+                                    }
+                                }
+                                BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true }
                         BrioFocusPill("详情") { pausedBarVisible = false; detailSheetOpen = true }
                         BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } }
                         BrioFocusPill("下一条") { if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } }
@@ -1154,6 +1161,60 @@ fun BrioPlayerScreen(
             )
         }
 
+        if (collectionSheetOpen && detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
+            val eps = detail!!.ugcSeasonEpisodes
+            val colTitle = detail!!.ugcSeasonTitle.ifBlank { "视频合集" }
+            val colFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { delay(60); runCatching { colFocus.requestFocus() } }
+            BackHandler(enabled = true) { collectionSheetOpen = false; runCatching { rootFocus.requestFocus() } }
+            Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.fillMaxWidth(0.74f).fillMaxHeight(0.76f)
+                        .background(Color(0xF5141720), RoundedCornerShape(18.dp))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("合集 · $colTitle (${eps.size})", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        BrioFocusPill("关闭") { collectionSheetOpen = false; runCatching { rootFocus.requestFocus() } }
+                    }
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(eps.size) { eIdx ->
+                            val epCard = eps[eIdx]
+                            val isCur = epCard.bvid == queue.getOrNull(currentIdx)?.bvid
+                            var f by remember { mutableStateOf(false) }
+                            Row(
+                                (if (eIdx == 0) Modifier.focusRequester(colFocus) else Modifier)
+                                    .fillMaxWidth()
+                                    .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                    .border(1.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                    .onFocusChanged { f = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            queue = eps
+                                            currentIdx = eIdx
+                                            activeEpIdx = 0
+                                            collectionSheetOpen = false
+                                            true
+                                        } else false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${eIdx + 1}. ${epCard.title}", color = Color.White, fontSize = 13.5.sp, fontWeight = if (isCur || f) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (isCur) Text("播放中", color = if (f) Color.White else p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (commentDrawerOpen) {
             val aidNow = detail?.aid ?: curCard?.aid ?: 0L
             BrioCommentDrawer(app = app, aid = aidNow, onDismiss = {

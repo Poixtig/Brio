@@ -2,6 +2,7 @@ package com.poixtig.brio.ui.home
 
 import android.graphics.Bitmap
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -121,7 +122,7 @@ class BrioHomeState {
     var pgcFilters by mutableStateOf<Map<String, String>>(emptyMap())
     var pgcFilterGroups by mutableStateOf<List<BiliPgcFilterGroup>>(emptyList())
     var pgcOrder by mutableStateOf("2")
-    var activeFilterGroupIdx by mutableIntStateOf(0)
+    var expandedFilterField by mutableStateOf<String?>(null)
 
     var favFolders by mutableStateOf<List<BiliFavFolder>>(emptyList())
     var activeFavId by mutableLongStateOf(0L)
@@ -178,6 +179,7 @@ fun BrioHomeScreen(
         (homeState.activeTab == HomeTab.MINE && (homeState.activeMineSub == MineSubTab.FOLLOW_BANGUMI || homeState.activeMineSub == MineSubTab.FOLLOW_CINEMA))
 
     val activePgcSeasonType: Int? = if (homeState.activeTab == HomeTab.PGC) homeState.activePgcSub.seasonType else null
+    BackHandler(enabled = homeState.expandedFilterField != null) { homeState.expandedFilterField = null }
 
     fun jumpToTopNav(showHint: Boolean) {
         scope.launch {
@@ -204,7 +206,7 @@ fun BrioHomeScreen(
     }
 
     LaunchedEffect(activePgcSeasonType) {
-        homeState.activeFilterGroupIdx = 0
+        homeState.expandedFilterField = null
         if (activePgcSeasonType != null) {
             val cached = app.apiClient.getCachedPgcConditions(activePgcSeasonType)
             homeState.pgcFilterGroups = if (!cached.isNullOrEmpty()) cached
@@ -357,6 +359,10 @@ fun BrioHomeScreen(
             .fillMaxSize()
             .background(p.background)
             .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
+                    jumpToTopNav(showHint = true)
+                    return@onPreviewKeyEvent true
+                }
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                     val now = System.currentTimeMillis()
                     val recent = (upPressTimes + now).filter { now - it < 700L }
@@ -497,32 +503,52 @@ fun BrioHomeScreen(
                                     homeState.activePgcSub = sub
                                     homeState.pgcFilters = emptyMap()
                                     homeState.pgcOrder = "2"
-                                    homeState.activeFilterGroupIdx = 0
+                                    homeState.expandedFilterField = null
                                 }
                             }
                         }
                     }
-                    // Horizontal Left/Right Scrollable PGC Filter Bar (NO vertical scrolling!)
-                    if (activePgcSeasonType != null && homeState.pgcFilterGroups.isNotEmpty()) {
-                        val safeGrpIdx = homeState.activeFilterGroupIdx.coerceIn(0, homeState.pgcFilterGroups.lastIndex)
-                        val activeGrp = homeState.pgcFilterGroups[safeGrpIdx]
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            // Dimension switcher pills (e.g., 风格 / 地区 / 年份 / 状态)
-                            homeState.pgcFilterGroups.forEachIndexed { gIdx, grp ->
-                                val pickedKw = homeState.pgcFilters[grp.field]
-                                val pickedName = grp.options.firstOrNull { it.keyword == pickedKw }?.name
-                                val lbl = if (pickedName != null && pickedKw != "-1") "${grp.name}:$pickedName" else grp.name
-                                BrioFocusPill(label = lbl, active = (gIdx == safeGrpIdx)) {
-                                    homeState.activeFilterGroupIdx = gIdx
+                    // Row 1: Sort options (追番人数 / 最近更新 / 最高评分 / 最多播放) + Filter Dimension toggles
+                    if (activePgcSeasonType != null) {
+                        val sortOpts = listOf("2" to "追番人数", "0" to "最近更新", "4" to "最高评分", "3" to "最多播放")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            items(sortOpts.size) { si ->
+                                val (code, label) = sortOpts[si]
+                                BrioFocusPill(label = label, active = (homeState.pgcOrder == code)) {
+                                    if (homeState.pgcOrder != code) homeState.pgcOrder = code
                                 }
                             }
-                            Box(Modifier.width(1.dp).height(18.dp).background(p.border))
-                            // Horizontal Left/Right scrollable options for the active filter dimension
-                            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            if (homeState.pgcFilterGroups.isNotEmpty()) {
+                                item { Box(Modifier.width(1.dp).height(18.dp).background(p.border).padding(horizontal = 2.dp)) }
+                                items(homeState.pgcFilterGroups.size) { gIdx ->
+                                    val grp = homeState.pgcFilterGroups[gIdx]
+                                    val pickedKw = homeState.pgcFilters[grp.field]
+                                    val pickedName = grp.options.firstOrNull { it.keyword == pickedKw }?.name
+                                    val isExp = (homeState.expandedFilterField == grp.field)
+                                    val lbl = when {
+                                        pickedName != null && pickedKw != "-1" -> "${grp.name}:$pickedName ${if (isExp) "▲" else "▾"}"
+                                        else -> "${grp.name} ${if (isExp) "▲" else "▾"}"
+                                    }
+                                    BrioFocusPill(label = lbl, active = isExp || (pickedKw != null && pickedKw != "-1")) {
+                                        homeState.expandedFilterField = if (isExp) null else grp.field
+                                    }
+                                }
+                            }
+                        }
+                        // Row 2: Dedicated horizontal options row for ONLY the expanded filter dimension!
+                        val activeGrp = homeState.pgcFilterGroups.firstOrNull { it.field == homeState.expandedFilterField }
+                        if (activeGrp != null) {
+                            LazyRow(
+                                Modifier.fillMaxWidth()
+                                    .background(p.surface, RoundedCornerShape(10.dp))
+                                    .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                item {
+                                    Text("${activeGrp.name}：", color = p.pink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
                                 items(activeGrp.options.size) { oIdx ->
                                     val opt = activeGrp.options[oIdx]
                                     val isSel = (homeState.pgcFilters[activeGrp.field] ?: "-1") == opt.keyword
@@ -629,6 +655,14 @@ fun BrioHomeScreen(
                         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        if (homeState.activeTab == HomeTab.PGC && homeState.pgcItems.size >= 3 && homeState.expandedFilterField == null) {
+                            item(span = { GridItemSpan(6) }, key = "pgc_featured_carousel") {
+                                PgcFeaturedCarouselBanner(
+                                    items = homeState.pgcItems.take(5),
+                                    onOpenPgc = onOpenPgc
+                                )
+                            }
+                        }
                         itemsIndexed(homeState.pgcItems, key = { i, item -> "${item.seasonId}_$i" }, contentType = { _, _ -> "poster" }) { idx, item ->
                             val req = cardRequesters.getOrPut(idx) { FocusRequester() }
                             HomePgcPosterCard(item, Modifier.focusRequester(req)) {
@@ -789,5 +823,97 @@ private fun HomePgcPosterCard(item: BiliPgcSearchItem, modifier: Modifier = Modi
         }
         Text(item.title, color = p.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (item.desc.isNotBlank()) Text(item.desc, color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun PgcFeaturedCarouselBanner(
+    items: List<BiliPgcSearchItem>,
+    onOpenPgc: (Long) -> Unit
+) {
+    if (items.isEmpty()) return
+    val p = LocalBrioPalette.current
+    val ctx = LocalContext.current
+    var idx by remember(items) { mutableIntStateOf(0) }
+    var focused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(items, focused) {
+        if (items.size <= 1 || focused) return@LaunchedEffect
+        while (true) {
+            delay(5_000L)
+            idx = (idx + 1) % items.size
+        }
+    }
+
+    val cur = items[idx.coerceIn(0, items.lastIndex)]
+    val imgReq = remember(cur.coverUrl) {
+        ImageRequest.Builder(ctx).data(cur.coverUrl).size(640, 360).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+    }
+    val scale by animateFloatAsState(if (focused) 1.015f else 1f, spring(0.78f, Spring.StiffnessMediumLow), label = "car_sc")
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(148.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(14.dp))
+            .background(p.surface)
+            .border(if (focused) 2.2.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(14.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown) {
+                    when (ev.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> { idx = (idx + 1) % items.size; true }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> { idx = (idx - 1 + items.size) % items.size; true }
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { onOpenPgc(cur.seasonId); true }
+                        else -> false
+                    }
+                } else false
+            }
+    ) {
+        AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(listOf(Color(0xEB10121A), Color(0xBA10121A), Color(0x3310121A)))
+            )
+        )
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.background(p.pink, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("精选推荐", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (cur.badge.isNotBlank()) {
+                        Box(Modifier.background(Color(0x44FFFFFF), RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                            Text(cur.badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    if (cur.score.isNotBlank()) {
+                        Text(cur.score, color = Color(0xFFFFC857), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text(cur.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    cur.desc.ifBlank { "按确认键进入剧集详情 · 左右键切换精选" },
+                    color = Color(0xCCFFFFFF), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                items.indices.forEach { di ->
+                    Box(
+                        Modifier
+                            .width(if (di == idx) 18.dp else 6.dp)
+                            .height(6.dp)
+                            .background(if (di == idx) p.pink else Color(0x66FFFFFF), RoundedCornerShape(999.dp))
+                    )
+                }
+            }
+        }
     }
 }

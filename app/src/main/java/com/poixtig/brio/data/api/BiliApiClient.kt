@@ -58,7 +58,9 @@ data class BiliVideoDetail(
     val tname: String = "",
     val dimWidth: Int = 0,
     val dimHeight: Int = 0,
-    val dimRotate: Int = 0
+    val dimRotate: Int = 0,
+    val ugcSeasonTitle: String = "",
+    val ugcSeasonEpisodes: List<BiliVideoCard> = emptyList()
 )
 
 data class BiliStreamOption(
@@ -203,6 +205,7 @@ data class BiliUserSearchItem(
 
 enum class BiliLiveArea(val label: String, val parentAreaId: Int) {
     RECOMMEND("推荐直播", 0),
+    FOLLOW("关注直播", -1),
     ONLINE_GAME("网游", 2),
     MOBILE_GAME("手游", 3),
     SINGLE_GAME("单机游戏", 6),
@@ -464,93 +467,60 @@ class BiliApiClient(
     suspend fun searchVideos(keyword: String, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val q = BiliWbiSigner.signQuery(mapOf("search_type" to "video", "keyword" to keyword, "page" to page.toString(), "page_size" to "30"))
+            val searchRef = "https://search.bilibili.com/all?keyword=${URLEncoder.encode(keyword, "UTF-8")}"
+            val q = BiliWbiSigner.signQuery(mapOf("search_type" to "video", "keyword" to keyword, "page" to page.toString(), "page_size" to "24"))
             val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$q"
-            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList()
-                val out = ArrayList<BiliVideoCard>(arr.length())
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val bvid = o.optString("bvid")
-                    if (bvid.isBlank()) continue
-                    out.add(BiliVideoCard(
-                        bvid = bvid,
-                        aid = o.optLong("aid", 0L),
-                        title = o.optString("title").cleanHtml(),
-                        coverUrl = o.optString("pic").fixHttps(),
-                        authorName = o.optString("author").orEmpty(),
-                        authorMid = o.optLong("mid", 0L),
-                        durationSec = parseDurationText(o.optString("duration")),
-                        viewCount = o.optLong("play", 0L),
-                        danmakuCount = o.optLong("danmaku", 0L),
-                        pubDate = o.optLong("pubdate", 0L)
-                    ))
+            val primary = runCatching {
+                httpClient.newCall(baseReq(url).header("Referer", searchRef).get().build()).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    if (root.optInt("code", -1) != 0) error("code=${root.optInt("code")}")
+                    val arr = root.optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList<BiliVideoCard>()
+                    parseSearchVideoArray(arr)
                 }
-                BrioDiagnostics.log("Search", "q=$keyword p=$page count=${out.size}")
-                out
+            }.getOrNull()
+            if (!primary.isNullOrEmpty()) {
+                BrioDiagnostics.log("Search", "Video kw=${keyword.take(10)} p=$page count=${primary.size} via=wbi_type")
+                return@runCatching primary
             }
-        }
-    }
-
-    suspend fun fetchVideoDetail(bvid: String): Result<BiliVideoDetail> = withContext(Dispatchers.IO) {
-        ensureBootstrap()
-        runCatching {
-            val q = BiliWbiSigner.signQuery(mapOf("bvid" to bvid))
-            val url = "https://api.bilibili.com/x/web-interface/wbi/view?$q"
-            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+            // Fallback: /x/web-interface/search/all/v2 (works even when wbi/search/type returns 412)
+            val fbUrl = "https://api.bilibili.com/x/web-interface/search/all/v2?keyword=${URLEncoder.encode(keyword, "UTF-8")}&page=$page"
+            httpClient.newCall(baseReq(fbUrl).header("Referer", searchRef).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: error("视频详情为空")
-                val owner = data.optJSONObject("owner")
-                val stat = data.optJSONObject("stat")
-                val pagesArr = data.optJSONArray("pages")
-                val eps = ArrayList<BiliPageEpisode>()
-                if (pagesArr != null) {
-                    for (i in 0 until pagesArr.length()) {
-                        val p = pagesArr.optJSONObject(i) ?: continue
-                        eps.add(BiliPageEpisode(
-                            cid = p.optLong("cid", 0L),
-                            page = p.optInt("page", i + 1),
-                            partTitle = p.optString("part").ifBlank { "P${i + 1}" },
-                            durationSec = p.optLong("duration", 0L)
-                        ))
+                val resArr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList()
+                for (i in 0 until resArr.length()) {
+                    val block = resArr.optJSONObject(i) ?: continue
+                    if (block.optString("result_type") == "video") {
+                        val list = parseSearchVideoArray(block.optJSONArray("data") ?: org.json.JSONArray())
+                        BrioDiagnostics.log("Search", "Video kw=${keyword.take(10)} p=$page count=${list.size} via=all_v2")
+                        return@use list
                     }
                 }
-                BiliVideoDetail(
-                    bvid = data.optString("bvid", bvid),
-                    aid = data.optLong("aid", 0L),
-                    cid = data.optLong("cid", eps.firstOrNull()?.cid ?: 0L),
-                    title = data.optString("title").cleanHtml(),
-                    desc = data.optString("desc"),
-                    authorName = owner?.optString("name").orEmpty(),
-                    authorMid = owner?.optLong("mid", 0L) ?: 0L,
-                    likeCount = stat?.optLong("like", 0L) ?: 0L,
-                    pages = eps,
-                    pubDate = data.optLong("pubdate", 0L),
-                    viewCount = stat?.optLong("view", 0L) ?: 0L,
-                    danmakuCount = stat?.optLong("danmaku", 0L) ?: 0L,
-                    coinCount = stat?.optLong("coin", 0L) ?: 0L,
-                    favCount = stat?.optLong("favorite", 0L) ?: 0L,
-                    shareCount = stat?.optLong("share", 0L) ?: 0L,
-                    tname = data.optString("tname"),
-                    dimWidth = data.optJSONObject("dimension")?.optInt("width", 0) ?: 0,
-                    dimHeight = data.optJSONObject("dimension")?.optInt("height", 0) ?: 0,
-                    dimRotate = data.optJSONObject("dimension")?.optInt("rotate", 0) ?: 0
-                )
+                emptyList()
             }
         }
     }
 
-    suspend fun fetchRelatedVideos(bvid: String): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
-        ensureBootstrap()
-        runCatching {
-            val url = "https://api.bilibili.com/x/web-interface/archive/related?bvid=$bvid"
-            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@use emptyList()
-                parseStandardVideoArray(arr).take(16)
-            }
+    private fun parseSearchVideoArray(arr: org.json.JSONArray): List<BiliVideoCard> {
+        val out = ArrayList<BiliVideoCard>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val bvid = o.optString("bvid")
+            if (bvid.isBlank()) continue
+            out.add(BiliVideoCard(
+                bvid = bvid,
+                aid = o.optLong("aid", o.optLong("id", 0L)),
+                title = o.optString("title").cleanHtml(),
+                coverUrl = o.optString("pic").fixHttps(),
+                authorName = o.optString("author").cleanHtml(),
+                authorMid = o.optLong("mid", 0L),
+                durationSec = parseDurationStr(o.optString("duration")),
+                viewCount = o.optLong("play", 0L),
+                danmakuCount = o.optLong("video_review", 0L),
+                pubDate = o.optLong("pubdate", 0L)
+            ))
         }
+        return out
     }
 
     suspend fun fetchHotSearch(): Result<List<String>> = withContext(Dispatchers.IO) {
@@ -880,38 +850,94 @@ class BiliApiClient(
         }
     }
 
-    /** 直播列表：parentAreaId==0 为推荐热门直播，否则按直播分区拉取 */
+    /** 直播列表：0=推荐直播(getMoreRecList), -1=关注直播(GetWebList), >0=分区直播(/room/v1/Area/getRoomList，均无需 WBI!) */
     suspend fun fetchLiveList(parentAreaId: Int = 0, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val url = if (parentAreaId <= 0) {
-                "https://api.live.bilibili.com/xlive/web-interface/v1/second/getListByArea?platform=web&sort=online&parent_area_id=0&area_id=0&page_size=24&page=$page"
-            } else {
-                "https://api.live.bilibili.com/xlive/web-interface/v1/second/getListByArea?platform=web&sort=online&parent_area_id=$parentAreaId&area_id=0&page_size=24&page=$page"
+            val liveHeaders = { u: String ->
+                baseReq(u).header("Referer", "https://live.bilibili.com/").header("Origin", "https://live.bilibili.com").get().build()
             }
-            val req = baseReq(url).header("Referer", "https://live.bilibili.com/").get().build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()
-                val out = ArrayList<BiliVideoCard>(arr.length())
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val rid = o.optLong("roomid", 0L)
-                    if (rid <= 0L) continue
-                    out.add(BiliVideoCard(
-                        bvid = "live_$rid",
-                        title = o.optString("title"),
-                        coverUrl = o.optString("cover").ifBlank { o.optString("user_cover") }.ifBlank { o.optString("system_cover") }.fixHttps(),
-                        authorName = o.optString("uname"),
-                        authorMid = o.optLong("uid", 0L),
-                        viewCount = o.optLong("online", 0L),
-                        isLive = true,
-                        liveRoomId = rid,
-                        liveAreaName = o.optString("area_name").ifBlank { o.optString("parent_name") }
-                    ))
+            when {
+                parentAreaId == -1 -> {
+                    if (!prefs.settings.value.isLoggedIn) error("请先扫码登录查看关注直播")
+                    val url = "https://api.live.bilibili.com/xlive/web-ucenter/v1/xfetter/GetWebList?hit_ab=false&page=$page&page_size=20"
+                    httpClient.newCall(liveHeaders(url)).execute().use { resp ->
+                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                        val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()
+                        val out = ArrayList<BiliVideoCard>(arr.length())
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val rid = o.optLong("roomid", o.optLong("room_id", 0L))
+                            if (rid <= 0L) continue
+                            out.add(BiliVideoCard(
+                                bvid = "live_$rid",
+                                title = o.optString("title"),
+                                coverUrl = o.optString("cover_from_user").ifBlank { o.optString("keyframe") }.ifBlank { o.optString("face") }.fixHttps(),
+                                authorName = o.optString("uname"),
+                                authorMid = o.optLong("uid", 0L),
+                                viewCount = o.optLong("online", 0L),
+                                isLive = true,
+                                liveRoomId = rid,
+                                liveAreaName = o.optString("area_name_v2").ifBlank { o.optString("area_name") }
+                            ))
+                        }
+                        BrioDiagnostics.log("Live", "Follow p=$page count=${out.size}")
+                        out
+                    }
                 }
-                BrioDiagnostics.log("Live", "Area=$parentAreaId p=$page count=${out.size}")
-                out
+                parentAreaId == 0 -> {
+                    val url = "https://api.live.bilibili.com/xlive/web-interface/v1/webMain/getMoreRecList?platform=web"
+                    httpClient.newCall(liveHeaders(url)).execute().use { resp ->
+                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                        val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")
+                        val arr = data?.optJSONArray("recommend_room_list") ?: return@use emptyList()
+                        val out = ArrayList<BiliVideoCard>(arr.length())
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val rid = o.optLong("roomid", 0L)
+                            if (rid <= 0L) continue
+                            out.add(BiliVideoCard(
+                                bvid = "live_$rid",
+                                title = o.optString("title"),
+                                coverUrl = o.optString("cover").ifBlank { o.optString("keyframe") }.fixHttps(),
+                                authorName = o.optString("uname"),
+                                authorMid = o.optLong("uid", 0L),
+                                viewCount = o.optLong("online", 0L),
+                                isLive = true,
+                                liveRoomId = rid,
+                                liveAreaName = o.optString("area_v2_name").ifBlank { o.optString("area_v2_parent_name") }
+                            ))
+                        }
+                        BrioDiagnostics.log("Live", "Recommend count=${out.size}")
+                        out
+                    }
+                }
+                else -> {
+                    val url = "https://api.live.bilibili.com/room/v1/Area/getRoomList?parent_area_id=$parentAreaId&area_id=0&page=$page&page_size=24&sort_type=online"
+                    httpClient.newCall(liveHeaders(url)).execute().use { resp ->
+                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                        val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@use emptyList()
+                        val out = ArrayList<BiliVideoCard>(arr.length())
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val rid = o.optLong("roomid", 0L)
+                            if (rid <= 0L) continue
+                            out.add(BiliVideoCard(
+                                bvid = "live_$rid",
+                                title = o.optString("title"),
+                                coverUrl = o.optString("user_cover").ifBlank { o.optString("system_cover") }.ifBlank { o.optString("cover") }.fixHttps(),
+                                authorName = o.optString("uname"),
+                                authorMid = o.optLong("uid", 0L),
+                                viewCount = o.optLong("online", 0L),
+                                isLive = true,
+                                liveRoomId = rid,
+                                liveAreaName = o.optString("area_name").ifBlank { o.optString("parent_name") }
+                            ))
+                        }
+                        BrioDiagnostics.log("Live", "Area=$parentAreaId p=$page count=${out.size}")
+                        out
+                    }
+                }
             }
         }
     }
@@ -995,7 +1021,7 @@ class BiliApiClient(
         runCatching {
             val signed = BiliWbiSigner.signQuery(mapOf("search_type" to "bili_user", "keyword" to keyword, "page" to page.toString(), "page_size" to "20"))
             val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$signed"
-            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+            httpClient.newCall(baseReq(url).header("Referer", "https://search.bilibili.com/").get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList()
                 val out = ArrayList<BiliUserSearchItem>(arr.length())
@@ -1023,7 +1049,7 @@ class BiliApiClient(
         runCatching {
             val signed = BiliWbiSigner.signQuery(mapOf("search_type" to "live_room", "keyword" to keyword, "page" to page.toString(), "page_size" to "20"))
             val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$signed"
-            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+            httpClient.newCall(baseReq(url).header("Referer", "https://search.bilibili.com/").get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList()
                 val out = ArrayList<BiliVideoCard>(arr.length())

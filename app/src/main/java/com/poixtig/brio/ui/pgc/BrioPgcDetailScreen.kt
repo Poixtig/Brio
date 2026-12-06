@@ -10,6 +10,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -135,195 +136,176 @@ fun BrioPgcDetailScreen(
                         else emptyList()
                     }
                 }
-                val safeSecIdx = activeSectionIdx.coerceIn(0, (allSections.size - 1).coerceAtLeast(0))
-                val curEpisodes = allSections.getOrNull(safeSecIdx)?.episodes ?: d.episodes
-                val curSecTitle = allSections.getOrNull(safeSecIdx)?.title ?: "正片"
+                val mainSection = allSections.firstOrNull()
+                val mainEpisodes = mainSection?.episodes ?: d.episodes
+                val extraSections = remember(allSections) { if (allSections.size > 1) allSections.drop(1) else emptyList() }
 
-                val playCards = remember(d, safeSecIdx, curEpisodes) {
-                    curEpisodes.map { ep ->
-                        BiliVideoCard(
-                            bvid = ep.bvid.ifBlank { "ep${ep.epId}" },
-                            aid = ep.aid,
-                            cid = ep.cid,
-                            title = "${d.title} ${ep.title} ${ep.longTitle}".trim(),
-                            coverUrl = ep.coverUrl.ifBlank { d.coverUrl },
-                            authorName = d.title,
-                            epId = ep.epId,
-                            seasonId = activeSeasonId,
-                            isPgc = true
-                        )
-                    }
+                fun toPlayCards(eps: List<BiliPgcEpisode>): List<BiliVideoCard> = eps.map { ep ->
+                    BiliVideoCard(
+                        bvid = ep.bvid.ifBlank { "ep${ep.epId}" },
+                        aid = ep.aid,
+                        cid = ep.cid,
+                        title = "${d.title} ${ep.title} ${ep.longTitle}".trim(),
+                        coverUrl = ep.coverUrl.ifBlank { d.coverUrl },
+                        authorName = d.title,
+                        epId = ep.epId,
+                        seasonId = activeSeasonId,
+                        isPgc = true
+                    )
                 }
-                val chunkCount = ((curEpisodes.size + 19) / 20).coerceAtLeast(1)
+
+                val mainPlayCards = remember(d, mainEpisodes) { toPlayCards(mainEpisodes) }
+                val chunkCount = ((mainEpisodes.size + 19) / 20).coerceAtLeast(1)
                 val safeChunk = activeChunk.coerceIn(0, chunkCount - 1)
                 val startIdx = safeChunk * 20
-                val endIdx = (startIdx + 20).coerceAtMost(curEpisodes.size)
-                val pageEpisodes = remember(curEpisodes, safeChunk) { curEpisodes.subList(startIdx, endIdx) }
+                val endIdx = (startIdx + 20).coerceAtMost(mainEpisodes.size)
+                val pageEpisodes = remember(mainEpisodes, safeChunk) { mainEpisodes.subList(startIdx, endIdx) }
 
-                val resumeEpIdx = if (safeSecIdx == 0) (lastWatch?.epIdx ?: 0).coerceIn(0, (curEpisodes.size - 1).coerceAtLeast(0)) else 0
-                val resumeLabel = if (safeSecIdx == 0 && lastWatch != null && curEpisodes.isNotEmpty()) {
-                    "继续观看 · 第 ${curEpisodes[resumeEpIdx].title} 集"
+                val resumeEpIdx = (lastWatch?.epIdx ?: 0).coerceIn(0, (mainEpisodes.size - 1).coerceAtLeast(0))
+                val resumeLabel = if (lastWatch != null && mainEpisodes.isNotEmpty()) {
+                    "继续观看 · 第 ${mainEpisodes[resumeEpIdx].title} 集"
                 } else {
                     "立即播放"
                 }
 
-                Column(
-                    Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                // Unified vertically scrollable 4-col grid:
+                // Opens cleanly to Hero + 正片选集 (full spacious area); scroll down naturally for 特别/花絮/预告/专题!
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(4),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    // YunShiTing-style Hero Header Card
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .background(Color(0xB8181B24), RoundedCornerShape(18.dp))
-                            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(18.dp))
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val posterReq = remember(d.coverUrl) {
-                            ImageRequest.Builder(ctx).data(d.coverUrl).size(240, 320).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
-                        }
-                        AsyncImage(
-                            model = posterReq,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(98.dp).height(132.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22FFFFFF))
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(d.title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                if (d.score.isNotBlank()) {
-                                    Box(Modifier.background(Color(0x33FFB84D), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                                        Text(d.score, color = Color(0xFFFFC857), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
+                    // 1. Compact Hero Header (full width)
+                    item(span = { GridItemSpan(4) }, key = "hero_header") {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(Color(0xB8181B24), RoundedCornerShape(16.dp))
+                                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(16.dp))
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val posterReq = remember(d.coverUrl) {
+                                ImageRequest.Builder(ctx).data(d.coverUrl).size(240, 320).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (d.statusText.isNotBlank()) Text(d.statusText, color = p.pink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                Text("$curSecTitle · 共 ${curEpisodes.size} 集", color = Color(0xCCFFFFFF), fontSize = 12.5.sp)
-                            }
-                            Text(
-                                d.evaluate.ifBlank { "暂无简介" },
-                                color = Color(0xAAFFFFFF), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                            AsyncImage(
+                                model = posterReq,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.width(96.dp).height(128.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22FFFFFF))
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                BrioFocusPill(
-                                    label = "▶ $resumeLabel",
-                                    active = true,
-                                    modifier = Modifier.focusRequester(playCtaFocus)
-                                ) {
-                                    if (playCards.isNotEmpty()) {
-                                        if (safeSecIdx == 0) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(d.title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                    if (d.score.isNotBlank()) {
+                                        Box(Modifier.background(Color(0x33FFB84D), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                                            Text(d.score, color = Color(0xFFFFC857), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (d.statusText.isNotBlank()) Text(d.statusText, color = p.pink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("正片共 ${mainEpisodes.size} 集${if (extraSections.isNotEmpty()) " · 下滑看花絮/预告" else ""}", color = Color(0xCCFFFFFF), fontSize = 12.sp)
+                                }
+                                Text(d.evaluate.ifBlank { "暂无简介" }, color = Color(0xAAFFFFFF), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    BrioFocusPill("▶ $resumeLabel", active = true, modifier = Modifier.focusRequester(playCtaFocus)) {
+                                        if (mainPlayCards.isNotEmpty()) {
                                             val nr = lastWatch?.progressRatio ?: 0.05f
-                                            app.preferences.savePgcProgress(activeSeasonId, curEpisodes[resumeEpIdx].epId, resumeEpIdx, nr)
-                                            lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(curEpisodes[resumeEpIdx].epId, resumeEpIdx, nr)
+                                            app.preferences.savePgcProgress(activeSeasonId, mainEpisodes[resumeEpIdx].epId, resumeEpIdx, nr)
+                                            lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(mainEpisodes[resumeEpIdx].epId, resumeEpIdx, nr)
+                                            onPlayQueue(mainPlayCards, resumeEpIdx)
                                         }
-                                        onPlayQueue(playCards, resumeEpIdx)
                                     }
+                                    BrioFocusPill("返回", modifier = Modifier.focusRequester(backFocus)) { onBack() }
                                 }
-                                BrioFocusPill("返回", modifier = Modifier.focusRequester(backFocus)) { onBack() }
                             }
                         }
                     }
 
-                    // Related Series / Versions Row (e.g., 2020版, 风起天南, 魔道争锋, 星海飞驰...)
+                    // 2. Optional Series / Version Switcher (e.g. 2020版, 风起天南...)
                     if (d.seasons.size > 1) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("系列", color = Color(0x99FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(d.seasons.size) { idx ->
-                                    val sItem = d.seasons[idx]
-                                    BrioFocusPill(
-                                        label = sItem.title,
-                                        active = (sItem.seasonId == activeSeasonId)
-                                    ) {
-                                        if (sItem.seasonId != activeSeasonId) activeSeasonId = sItem.seasonId
+                        item(span = { GridItemSpan(4) }, key = "series_row") {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("系列版本", color = Color(0x99FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(d.seasons.size) { idx ->
+                                        val sItem = d.seasons[idx]
+                                        BrioFocusPill(sItem.title, active = (sItem.seasonId == activeSeasonId)) {
+                                            if (sItem.seasonId != activeSeasonId) activeSeasonId = sItem.seasonId
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Content Section Tabs (正片 / 预告 / 特别花絮 / 虚天战记 / 修仙之旅...) + 20-ep Range Bar
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (allSections.size > 1) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(allSections.size) { sIdx ->
-                                    val sec = allSections[sIdx]
-                                    BrioFocusPill(
-                                        label = "${sec.title} (${sec.episodes.size})",
-                                        active = (sIdx == safeSecIdx)
-                                    ) {
-                                        if (activeSectionIdx != sIdx) {
-                                            activeSectionIdx = sIdx
-                                            activeChunk = 0
-                                            scope.launch { runCatching { gridState.scrollToItem(0) } }
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
+                    // 3. 正片 Section Header + 20-ep Range Bar (1-20, 21-40...)
+                    item(span = { GridItemSpan(4) }, key = "main_ep_header") {
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(Modifier.width(4.dp).height(16.dp).background(p.pink, RoundedCornerShape(2.dp)))
-                                Text("选集列表", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text("${mainSection?.title ?: "正片"} (${mainEpisodes.size})", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             }
-                        }
-                        if (chunkCount > 1) {
-                            LazyRow(
-                                Modifier.weight(1f)
-                                    .onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                            runCatching { firstEpFocus.requestFocus() }; true
-                                        } else false
-                                    },
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(chunkCount) { cIdx ->
-                                    val s = cIdx * 20 + 1
-                                    val e = ((cIdx + 1) * 20).coerceAtMost(curEpisodes.size)
-                                    val mod = if (cIdx == safeChunk) Modifier.focusRequester(rangeBarFocus) else Modifier
-                                    BrioFocusPill("$s-$e", active = (cIdx == safeChunk), modifier = mod) {
-                                        activeChunk = cIdx
-                                        scope.launch { runCatching { gridState.scrollToItem(0) } }
+                            if (chunkCount > 1) {
+                                LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(chunkCount) { cIdx ->
+                                        val s = cIdx * 20 + 1
+                                        val e = ((cIdx + 1) * 20).coerceAtMost(mainEpisodes.size)
+                                        val mod = if (cIdx == safeChunk) Modifier.focusRequester(rangeBarFocus) else Modifier
+                                        BrioFocusPill("$s-$e", active = (cIdx == safeChunk), modifier = mod) {
+                                            activeChunk = cIdx
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // 4-column YunShiTing-style Episode Cards with thumbnails, badges & watch status
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(4),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        itemsIndexed(pageEpisodes, key = { i, ep -> "${ep.epId}_${startIdx + i}" }, contentType = { _, _ -> "pgc_ep" }) { localIdx, ep ->
-                            val globalIdx = startIdx + localIdx
-                            val lwCur = lastWatch
-                            val isCurrent = (lwCur != null && (lwCur.epId == ep.epId || lwCur.epIdx == globalIdx))
-                            val watchedRatio = when {
-                                isCurrent && lwCur != null -> lwCur.progressRatio.coerceIn(0.05f, 1f)
-                                lwCur != null && globalIdx < lwCur.epIdx -> 1f
-                                else -> 0f
+                    // 4. 正片 Episode Cards (spacious 4-col grid!)
+                    itemsIndexed(pageEpisodes, key = { i, ep -> "main_${ep.epId}_${startIdx + i}" }, contentType = { _, _ -> "pgc_ep" }) { localIdx, ep ->
+                        val globalIdx = startIdx + localIdx
+                        val lwCur = lastWatch
+                        val isCurrent = (lwCur != null && (lwCur.epId == ep.epId || lwCur.epIdx == globalIdx))
+                        val watchedRatio = when {
+                            isCurrent && lwCur != null -> lwCur.progressRatio.coerceIn(0.05f, 1f)
+                            lwCur != null && globalIdx < lwCur.epIdx -> 1f
+                            else -> 0f
+                        }
+                        PgcEpisodeCard(
+                            ep = ep,
+                            fallbackCover = d.coverUrl,
+                            isCurrent = isCurrent,
+                            watchedRatio = watchedRatio,
+                            modifier = if (localIdx == 0) Modifier.focusRequester(firstEpFocus) else Modifier
+                        ) {
+                            val nr = if (isCurrent) watchedRatio else 0.05f
+                            app.preferences.savePgcProgress(activeSeasonId, ep.epId, globalIdx, nr)
+                            lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(ep.epId, globalIdx, nr)
+                            onPlayQueue(mainPlayCards, globalIdx)
+                        }
+                    }
+
+                    // 5. Extra Sections below (预告 / 特别花絮 / 虚天战记 / 修仙之旅...) — revealed naturally on scroll down!
+                    extraSections.forEach { sec ->
+                        item(span = { GridItemSpan(4) }, key = "sec_hdr_${sec.id}_${sec.title}") {
+                            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.width(4.dp).height(16.dp).background(Color(0xFF00AEEC), RoundedCornerShape(2.dp)))
+                                Text("${sec.title} (${sec.episodes.size})", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             }
+                        }
+                        val secPlayCards = toPlayCards(sec.episodes)
+                        itemsIndexed(sec.episodes, key = { i, ep -> "sec_${sec.id}_${ep.epId}_$i" }, contentType = { _, _ -> "pgc_ep" }) { eIdx, ep ->
                             PgcEpisodeCard(
                                 ep = ep,
                                 fallbackCover = d.coverUrl,
-                                isCurrent = isCurrent,
-                                watchedRatio = watchedRatio,
-                                modifier = if (localIdx == 0) Modifier.focusRequester(firstEpFocus) else Modifier
+                                isCurrent = false,
+                                watchedRatio = 0f
                             ) {
-                                val nr = if (isCurrent) watchedRatio else 0.05f
-                                if (safeSecIdx == 0) app.preferences.savePgcProgress(activeSeasonId, ep.epId, globalIdx, nr)
-                                lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(ep.epId, globalIdx, nr)
-                                onPlayQueue(playCards, globalIdx)
+                                onPlayQueue(secPlayCards, eIdx)
                             }
                         }
                     }

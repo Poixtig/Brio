@@ -309,20 +309,7 @@ fun BrioSearchOverlay(
                             if (firstPage.isEmpty()) {
                                 err = "未找到相关视频"
                                 searchHasMore = false
-                            } else {
-                                launch {
-                                    app.apiClient.searchVideos(kw, 2).onSuccess { p2 ->
-                                        if (activeSearchKw == kw && filterTab == SearchFilterTab.VIDEO && p2.isNotEmpty()) {
-                                            val seen = videoResults.map { it.bvid }.toHashSet()
-                                            val fresh = p2.filter { it.bvid !in seen }
-                                            if (fresh.isNotEmpty()) {
-                                                videoResults = videoResults + fresh
-                                                searchPage = 2
-                                            } else searchHasMore = false
-                                        }
-                                    }
-                                }
-                            }
+                            } else { searchHasMore = firstPage.size >= 18 }
                         }
                         .onFailure { err = it.message ?: "搜索失败"; searchHasMore = false }
                 }
