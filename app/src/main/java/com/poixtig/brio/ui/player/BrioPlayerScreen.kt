@@ -290,10 +290,12 @@ fun BrioPlayerScreen(
         danmakuViewRef?.updateConfig(settings.danmakuEnabled, playerState.isPlaying, settings.danmakuOpacity, playerState.playbackSpeed, settings.danmakuAreaRatio, settings.danmakuAntiBlock)
     }
 
-    LaunchedEffect(webMaskSession, settings.danmakuAntiBlock, settings.danmakuEnabled, playerState.currentPositionMs / 2_000L) {
+    LaunchedEffect(webMaskSession, settings.danmakuAntiBlock, settings.danmakuEnabled) {
         val sess = webMaskSession ?: return@LaunchedEffect
-        if (settings.danmakuEnabled && settings.danmakuAntiBlock) {
-            sess.ensureSegmentFor(playerState.currentPositionMs)
+        if (!settings.danmakuEnabled || !settings.danmakuAntiBlock) return@LaunchedEffect
+        while (true) {
+            sess.ensureSegmentFor(playerHost.exoPlayer.currentPosition.coerceAtLeast(0L))
+            delay(1_500L)
         }
     }
 
