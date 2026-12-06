@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -54,53 +55,56 @@ fun formatPubDate(sec: Long): String {
     }
 }
 
-/** Exact 1:1 120x120 geometry from user's redrawn Little-TV SVG (antennas, body, feet, pill eyes, 'w' mouth) */
-private fun DrawScope.drawRedrawnLittleTv(color: Color, eyeScaleY: Float = 1f) {
+/** Reference official-style 120x120 Little-TV (chunky rounded frame, V-antennae, stubby feet, tilted bar eyes, w cat mouth) */
+private fun DrawScope.drawRedrawnLittleTv(color: Color, eyeScaleY: Float = 1f, topOffset: Float = 0f) {
     val sx = size.width / 120f
-    val sy = size.height / 120f
-    val st6 = 6f * sx
-    val st4 = 4f * sx
+    val sy = (size.height - topOffset) / 120f
+    val oy = topOffset
 
-    // Antennas: M 38 32 L 24 14 & M 82 32 L 96 14
-    drawLine(color, Offset(38f * sx, 32f * sy), Offset(24f * sx, 14f * sy), strokeWidth = st6, cap = StrokeCap.Round)
-    drawLine(color, Offset(82f * sx, 32f * sy), Offset(96f * sx, 14f * sy), strokeWidth = st6, cap = StrokeCap.Round)
+    // V-shaped chunky round antennae
+    drawLine(color, Offset(40f * sx, oy + 20f * sy), Offset(54f * sx, oy + 34f * sy), strokeWidth = 9f * sx, cap = StrokeCap.Round)
+    drawLine(color, Offset(80f * sx, oy + 20f * sy), Offset(66f * sx, oy + 34f * sy), strokeWidth = 9f * sx, cap = StrokeCap.Round)
 
-    // Body frame: rect(16, 32, 88, 64, rx=16)
+    // Thick rounded TV frame: rect(14, 34, 92, 64, rx=18)
     drawRoundRect(
         color = color,
-        topLeft = Offset(16f * sx, 32f * sy),
-        size = Size(88f * sx, 64f * sy),
-        cornerRadius = CornerRadius(16f * sx, 16f * sy),
-        style = Stroke(width = st6)
+        topLeft = Offset(14f * sx, oy + 34f * sy),
+        size = Size(92f * sx, 64f * sy),
+        cornerRadius = CornerRadius(18f * sx, 18f * sy),
+        style = Stroke(width = 10f * sx)
     )
 
-    // Cute little feet: M 34 96 L 30 105 & M 86 96 L 90 105
-    drawLine(color, Offset(34f * sx, 96f * sy), Offset(30f * sx, 105f * sy), strokeWidth = st6, cap = StrokeCap.Round)
-    drawLine(color, Offset(86f * sx, 96f * sy), Offset(90f * sx, 105f * sy), strokeWidth = st6, cap = StrokeCap.Round)
+    // Stubby round bottom feet
+    drawCircle(color, radius = 6f * sx, center = Offset(34f * sx, oy + 102f * sy))
+    drawCircle(color, radius = 6f * sx, center = Offset(86f * sx, oy + 102f * sy))
 
-    // Blinking vertical pill eyes centered at cy = 61f
-    val eh = (14f * eyeScaleY).coerceAtLeast(1.6f)
-    val ey = 61f - eh / 2f
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(39f * sx, ey * sy),
-        size = Size(8f * sx, eh * sy),
-        cornerRadius = CornerRadius(4f * sx, (eh / 2f) * sy)
-    )
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(73f * sx, ey * sy),
-        size = Size(8f * sx, eh * sy),
-        cornerRadius = CornerRadius(4f * sx, (eh / 2f) * sy)
-    )
-
-    // Classic 'w' mouth: M 52 72 Q 56 78 60 72 Q 64 78 68 72
-    val mouth = Path().apply {
-        moveTo(52f * sx, 72f * sy)
-        quadraticTo(56f * sx, 78f * sy, 60f * sx, 72f * sy)
-        quadraticTo(64f * sx, 78f * sy, 68f * sx, 72f * sy)
+    // Iconic tilted rectangular sleepy bar eyes (-12deg left / +12deg right) with blink scaling
+    val eh = (7.5f * eyeScaleY).coerceAtLeast(1.4f)
+    val ey = 60.75f - eh / 2f
+    rotate(degrees = -12f, pivot = Offset(41f * sx, oy + 60.75f * sy)) {
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(31f * sx, oy + ey * sy),
+            size = Size(20f * sx, eh * sy),
+            cornerRadius = CornerRadius(1.5f * sx, 1.5f * sy)
+        )
     }
-    drawPath(mouth, color = color, style = Stroke(width = st4, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    rotate(degrees = 12f, pivot = Offset(79f * sx, oy + 60.75f * sy)) {
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(69f * sx, oy + ey * sy),
+            size = Size(20f * sx, eh * sy),
+            cornerRadius = CornerRadius(1.5f * sx, 1.5f * sy)
+        )
+    }
+
+    // Cute 'w' cat mouth
+    val mouth = Path().apply {
+        moveTo(49f * sx, oy + 77f * sy)
+        quadraticTo(54.5f * sx, oy + 84f * sy, 60f * sx, oy + 77f * sy)
+        quadraticTo(65.5f * sx, oy + 84f * sy, 71f * sx, oy + 77f * sy)
+    }
+    drawPath(mouth, color = color, style = Stroke(width = 5.2f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 /** Unified top-bar brand icon matching the redrawn Little-TV */
@@ -154,7 +158,7 @@ fun BrioSplashScreen() {
     }
     val tagTy = if (t < 0.32f) 10f * (1f - ((t - 0.16f).coerceAtLeast(0f) / 0.16f)) else 0f
 
-    Box(Modifier.fillMaxSize().background(p.background), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF12141A)), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Canvas(
                 Modifier.size(96.dp).graphicsLayer {
@@ -167,8 +171,19 @@ fun BrioSplashScreen() {
                 drawRedrawnLittleTv(pink, eyeScaleY = eyeScaleY)
             }
             Text(
+                "Brio",
+                color = pink,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.5.sp,
+                modifier = Modifier.graphicsLayer {
+                    alpha = tagAlpha
+                    translationY = tagTy.dp.toPx()
+                }
+            )
+            Text(
                 "哔哩哔哩 (゜-゜)つロ 干杯~",
-                color = p.textSecondary,
+                color = Color(0xAAFFFFFF),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 1.sp,
@@ -181,82 +196,40 @@ fun BrioSplashScreen() {
     }
 }
 
-/** Exact 1:1 port of user's mode-bounce (经典 Q 弹抖动) Little-TV loader + fading dots + live speed */
+/** Plan C Sakura-Pink Loader: antenna radio-wave signal pulses + gentle bob + blinking tilted eyes */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun BrioTvLoadingIndicator(label: String, speedText: String = "", modifier: Modifier = Modifier) {
-    val inf = rememberInfiniteTransition(label = "tv_bounce")
-    val ty by inf.animateFloat(
+    val inf = rememberInfiniteTransition(label = "tv_signal")
+    val bobY by inf.animateFloat(
         initialValue = 0f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 750
-                0f at 0
-                3f at 150
-                -12f at 375
-                1f at 600
-                0f at 750
-            }
-        ),
-        label = "ty"
+        targetValue = -4.5f,
+        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "bobY"
     )
-    val sx by inf.animateFloat(
-        initialValue = 1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 750
-                1f at 0
-                1.07f at 150
-                0.95f at 375
-                1.03f at 600
-                1f at 750
-            }
-        ),
-        label = "sx"
-    )
-    val sy by inf.animateFloat(
-        initialValue = 1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 750
-                1f at 0
-                0.91f at 150
-                1.06f at 375
-                0.96f at 600
-                1f at 750
-            }
-        ),
-        label = "sy"
-    )
-    val rot by inf.animateFloat(
+    val wave1 by inf.animateFloat(
         initialValue = 0f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 750
-                0f at 0
-                -2f at 150
-                2f at 375
-                -1f at 600
-                0f at 750
-            }
-        ),
-        label = "rot"
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        label = "w1"
+    )
+    val wave2 by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1400, delayMillis = 350, easing = LinearEasing), RepeatMode.Restart),
+        label = "w2"
     )
     val eyeScaleY by inf.animateFloat(
         initialValue = 1f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = keyframes {
-                durationMillis = 2600
+                durationMillis = 3200
                 1f at 0
-                1f at 2288
-                0.1f at 2366
-                1f at 2444
-                1f at 2600
+                1f at 1344
+                0.15f at 1440
+                1f at 1536
+                1f at 3200
             }
         ),
         label = "blink"
@@ -265,25 +238,42 @@ fun BrioTvLoadingIndicator(label: String, speedText: String = "", modifier: Modi
     val dot2 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(700, delayMillis = 180), RepeatMode.Reverse), label = "d2")
     val dot3 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(700, delayMillis = 360), RepeatMode.Reverse), label = "d3")
     val pink = Color(0xFFFB7299)
+    val lightPink = Color(0xFFFF9EB8)
 
     Column(
         modifier = modifier
-            .background(Color(0xA60E1014), RoundedCornerShape(18.dp))
+            .background(Color(0xB80E1014), RoundedCornerShape(18.dp))
             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(18.dp))
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Canvas(
-            Modifier.size(64.dp).graphicsLayer {
-                transformOrigin = TransformOrigin(0.5f, 1f)
-                translationY = ty.dp.toPx() * 0.65f
-                scaleX = sx
-                scaleY = sy
-                rotationZ = rot
+            Modifier.size(width = 72.dp, height = 78.dp).graphicsLayer {
+                translationY = bobY.dp.toPx()
             }
         ) {
-            drawRedrawnLittleTv(pink, eyeScaleY = eyeScaleY)
+            val sx = size.width / 120f
+            val topSpace = 14f * sx
+            // Ascending radio signal wave 1
+            val a1 = if (wave1 < 0.4f) wave1 / 0.4f else (1f - (wave1 - 0.4f) / 0.6f).coerceIn(0f, 1f)
+            val dy1 = (3f - 10f * wave1) * sx
+            val p1 = Path().apply {
+                moveTo(44f * sx, 18f * sx + dy1)
+                quadraticTo(60f * sx, 6f * sx + dy1, 76f * sx, 18f * sx + dy1)
+            }
+            drawPath(p1, color = pink.copy(alpha = a1 * 0.95f), style = Stroke(width = 4.5f * sx, cap = StrokeCap.Round))
+
+            // Ascending radio signal wave 2
+            val a2 = if (wave2 < 0.4f) wave2 / 0.4f else (1f - (wave2 - 0.4f) / 0.6f).coerceIn(0f, 1f)
+            val dy2 = (3f - 10f * wave2) * sx
+            val p2 = Path().apply {
+                moveTo(35f * sx, 11f * sx + dy2)
+                quadraticTo(60f * sx, -4f * sx + dy2, 85f * sx, 11f * sx + dy2)
+            }
+            drawPath(p2, color = lightPink.copy(alpha = a2 * 0.85f), style = Stroke(width = 4f * sx, cap = StrokeCap.Round))
+
+            drawRedrawnLittleTv(pink, eyeScaleY = eyeScaleY, topOffset = topSpace)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val baseText = label.trimEnd('.', '…')
