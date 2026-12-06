@@ -261,7 +261,8 @@ fun BrioUpSpaceScreen(
                     itemsIndexed(upState.videos, key = { i, v -> "${v.bvid}_$i" }) { idx, card ->
                         val req = remember(idx) { cardRequesters.getOrPut(idx) { FocusRequester() } }
                         var f by remember { mutableStateOf(false) }
-                        val sc by animateFloatAsState(if (f) 1.055f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "up_sc")
+                        val sc by animateFloatAsState(if (f) 1.045f else 1f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow), label = "up_sc")
+                        val coverReq = remember(card.coverUrl) { ImageRequest.Builder(ctx).data(card.coverUrl).size(360, 202).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() }
                         val pt = remember(card.pubDate) { formatPubDate(card.pubDate) }
                         Column(
                             Modifier.fillMaxWidth()
@@ -284,7 +285,7 @@ fun BrioUpSpaceScreen(
                                     .border(2.dp, if (f) (if (p.isDark) Color.White else p.pink) else Color.Transparent, RoundedCornerShape(10.dp))
                             ) {
                                 AsyncImage(
-                                    model = ImageRequest.Builder(ctx).data(card.coverUrl).size(360, 225).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                                    model = coverReq,
                                     contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                                 )
                             }

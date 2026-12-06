@@ -119,9 +119,12 @@ class BrioHomeState {
     var pgcFilters by mutableStateOf<Map<String, String>>(emptyMap())
     var pgcFilterGroups by mutableStateOf<List<BiliPgcFilterGroup>>(emptyList())
     var pgcOrder by mutableStateOf("2")
+    var expandedFilterField by mutableStateOf<String?>(null)
     var favFolders by mutableStateOf<List<BiliFavFolder>>(emptyList())
     var activeFavId by mutableLongStateOf(0L)
-    val tabCache = mutableMapOf<String, CachedFeed>()
+    val tabCache = object : LinkedHashMap<String, CachedFeed>(28, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedFeed>?): Boolean = size > 24
+    }
     val gridState = LazyGridState()
 }
 
@@ -188,7 +191,35 @@ fun BrioHomeScreen(
         else -> null
     }
 
+    // Proactively preload all Cinema (电影/电视剧/纪录片/综艺) & Anime first-page data into tabCache so clicking sub-tabs is instant!
+    LaunchedEffect(homeState.activeTab, settings.isLoggedIn) {
+        if (homeState.activeTab == HomeTab.CINEMA) {
+            CinemaSubTab.values().forEach { sub ->
+                val subKey = "CINEMA|${homeState.activeAnimeSub.name}|${sub.name}||o=2|fav=${homeState.activeFavId}|${homeState.activePartition.rid}|${homeState.activeMineSub.name}|${settings.isLoggedIn}"
+                if (!homeState.tabCache.containsKey(subKey)) {
+                    launch {
+                        app.apiClient.fetchPgcIndex(sub.seasonType, 1, emptyMap(), "2").onSuccess { list ->
+                            if (list.isNotEmpty()) homeState.tabCache[subKey] = CachedFeed(pgcItems = list, pageNum = 1, hasMore = true)
+                        }
+                    }
+                }
+            }
+        } else if (homeState.activeTab == HomeTab.ANIME) {
+            listOf(AnimeSubTab.BANGUMI_INDEX to 1, AnimeSubTab.GUOCHUANG_INDEX to 4).forEach { (sub, st) ->
+                val subKey = "ANIME|${sub.name}|${homeState.activeCinemaSub.name}||o=2|fav=${homeState.activeFavId}|${homeState.activePartition.rid}|${homeState.activeMineSub.name}|${settings.isLoggedIn}"
+                if (!homeState.tabCache.containsKey(subKey)) {
+                    launch {
+                        app.apiClient.fetchPgcIndex(st, 1, emptyMap(), "2").onSuccess { list ->
+                            if (list.isNotEmpty()) homeState.tabCache[subKey] = CachedFeed(pgcItems = list, pageNum = 1, hasMore = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(activePgcSeasonType) {
+        homeState.expandedFilterField = null
         if (activePgcSeasonType != null) {
             val cached = app.apiClient.getCachedPgcConditions(activePgcSeasonType)
             if (!cached.isNullOrEmpty()) {
@@ -623,54 +654,128 @@ fun BrioHomeScreen(
                     }
                 }
                 isPgcTab -> {
-                    // 6-column 3:4 Poster Grid for 追番 & 影视 (matches official Bilibili HD 6-col × 2-row full viewport!)
-                    LazyVerticalGrid(
-                        state = homeState.gridState,
-                        columns = GridCells.Fixed(6),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // Click-to-expand PGC Filter Bar (default COLLAPSED for clean 6x2 poster wall!)
                         if (homeState.pgcFilterGroups.isNotEmpty()) {
-                            item(span = { GridItemSpan(6) }, key = "pgc_inline_filters") {
-                                val pgcOrders = listOf("2" to "最多播放", "0" to "最近更新", "4" to "最高评分", "3" to "最多追番")
-                                Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        item { Text("综合排序", color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 4.dp)) }
-                                        items(pgcOrders.size) { oi ->
-                                            val (ok, ol) = pgcOrders[oi]
-                                            BrioCompactFilterChip(ol, active = (homeState.pgcOrder == ok), modifier = if (oi == 0) Modifier.focusRequester(pgcFilterFirstFocus) else Modifier) { homeState.pgcOrder = ok }
+                            val pgcOrders = remember { listOf("2" to "最多播放", "0" to "最近更新", "4" to "最高评分", "3" to "最多追番") }
+                            val curOrderLabel = pgcOrders.firstOrNull { it.first == homeState.pgcOrder }?.second ?: "最多播放"
+                            val expandedField = homeState.expandedFilterField
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                LazyRow(
+                                    Modifier.fillMaxWidth().onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && expandedField == null) {
+                                            val t = cardRequesters[0]
+                                            if (t != null) { runCatching { t.requestFocus() }; true } else false
+                                        } else false
+                                    },
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    item(key = "f_order") {
+                                        val open = (expandedField == "_order")
+                                        BrioCompactFilterChip(
+                                            label = "排序：$curOrderLabel${if (open) " ▲" else " ▾"}",
+                                            active = (homeState.pgcOrder != "2" || open),
+                                            modifier = Modifier.focusRequester(pgcFilterFirstFocus)
+                                        ) {
+                                            homeState.expandedFilterField = if (open) null else "_order"
                                         }
                                     }
-                                    homeState.pgcFilterGroups.forEachIndexed { gIdx, grp ->
-                                        val isLastRow = (gIdx == homeState.pgcFilterGroups.lastIndex)
-                                        LazyRow(
-                                            Modifier.onPreviewKeyEvent { ev ->
-                                                if (isLastRow && ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                    items(homeState.pgcFilterGroups.size, key = { i -> "f_${homeState.pgcFilterGroups[i].field}" }) { i ->
+                                        val grp = homeState.pgcFilterGroups[i]
+                                        val selKw = homeState.pgcFilters[grp.field] ?: "-1"
+                                        val selName = grp.options.firstOrNull { it.keyword == selKw }?.name ?: "全部"
+                                        val open = (expandedField == grp.field)
+                                        BrioCompactFilterChip(
+                                            label = "${grp.name}：$selName${if (open) " ▲" else " ▾"}",
+                                            active = (selKw != "-1" || open)
+                                        ) {
+                                            homeState.expandedFilterField = if (open) null else grp.field
+                                        }
+                                    }
+                                    if (homeState.pgcFilters.isNotEmpty() || homeState.pgcOrder != "2") {
+                                        item(key = "f_reset") {
+                                            BrioCompactFilterChip("重置", active = false) {
+                                                homeState.pgcFilters = emptyMap()
+                                                homeState.pgcOrder = "2"
+                                                homeState.expandedFilterField = null
+                                            }
+                                        }
+                                    }
+                                    if (homeState.loading) {
+                                        item(key = "f_loading") {
+                                            Text("正在加载...", color = p.pink, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
+                                        }
+                                    }
+                                }
+
+                                // Expanded options row ONLY for the clicked category
+                                if (expandedField == "_order") {
+                                    LazyRow(
+                                        Modifier.fillMaxWidth()
+                                            .background(p.surfaceElevated, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                                                     val t = cardRequesters[0]
                                                     if (t != null) { runCatching { t.requestFocus() }; true } else false
                                                 } else false
                                             },
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        items(pgcOrders.size) { oi ->
+                                            val (ok, ol) = pgcOrders[oi]
+                                            BrioCompactFilterChip(ol, active = (homeState.pgcOrder == ok)) {
+                                                homeState.pgcOrder = ok
+                                                homeState.expandedFilterField = null
+                                            }
+                                        }
+                                    }
+                                } else if (expandedField != null) {
+                                    val openGrp = homeState.pgcFilterGroups.firstOrNull { it.field == expandedField }
+                                    if (openGrp != null) {
+                                        LazyRow(
+                                            Modifier.fillMaxWidth()
+                                                .background(p.surfaceElevated, RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                .onPreviewKeyEvent { ev ->
+                                                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                                        val t = cardRequesters[0]
+                                                        if (t != null) { runCatching { t.requestFocus() }; true } else false
+                                                    } else false
+                                                },
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            item { Text("全部${grp.name}", color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 4.dp)) }
-                                            items(grp.options.size) { j ->
-                                                val opt = grp.options[j]
-                                                val isCur = (homeState.pgcFilters[grp.field] ?: "-1") == opt.keyword
+                                            items(openGrp.options.size) { j ->
+                                                val opt = openGrp.options[j]
+                                                val isCur = (homeState.pgcFilters[openGrp.field] ?: "-1") == opt.keyword
                                                 BrioCompactFilterChip(opt.name, active = isCur) {
                                                     val next = homeState.pgcFilters.toMutableMap()
-                                                    if (opt.keyword == "-1") next.remove(grp.field) else next[grp.field] = opt.keyword
+                                                    if (opt.keyword == "-1") next.remove(openGrp.field) else next[openGrp.field] = opt.keyword
                                                     homeState.pgcFilters = next
+                                                    homeState.expandedFilterField = null
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
+                        } else if (homeState.loading) {
+                            Text("正在加载分类内容...", color = p.pink, fontSize = 11.sp)
                         }
-                        itemsIndexed(homeState.pgcItems, key = { i, v -> "${v.seasonId}_$i" }) { idx, item ->
+
+                        // 6-column 3:4 Poster Grid for 追番 & 影视 (full 2 rows = 12 posters visible!)
+                        LazyVerticalGrid(
+                            state = homeState.gridState,
+                            columns = GridCells.Fixed(6),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        ) {
+                            itemsIndexed(homeState.pgcItems, key = { i, v -> "${v.seasonId}_$i" }, contentType = { _, _ -> "pgc" }) { idx, item ->
                             val req = remember(idx) { cardRequesters.getOrPut(idx) { FocusRequester() } }
                             BrioPgcPosterCard(item = item, modifier = Modifier.focusRequester(req)) {
                                 homeState.lastClickedIndex = idx
@@ -685,6 +790,7 @@ fun BrioHomeScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
                 else -> {
@@ -739,7 +845,8 @@ private fun BrioPgcPosterCard(item: BiliPgcSearchItem, modifier: Modifier = Modi
     val p = LocalBrioPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (focused) 1.045f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "pgc_card")
+    val sc by animateFloatAsState(if (focused) 1.04f else 1f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow), label = "pgc_card")
+    val imgReq = remember(item.coverUrl) { ImageRequest.Builder(ctx).data(item.coverUrl).size(270, 360).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() }
 
     Column(
         modifier.fillMaxWidth()
@@ -757,7 +864,7 @@ private fun BrioPgcPosterCard(item: BiliPgcSearchItem, modifier: Modifier = Modi
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).graphicsLayer { scaleX = sc; scaleY = sc }.clip(RoundedCornerShape(10.dp)).background(p.surfaceElevated)) {
             AsyncImage(
-                model = ImageRequest.Builder(ctx).data(item.coverUrl).size(270, 360).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                model = imgReq,
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
             if (item.badge.isNotBlank()) {
@@ -803,10 +910,11 @@ private fun BrioVideoCardItem(card: BiliVideoCard, modifier: Modifier = Modifier
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val cardScale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (focused) 1.045f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
         label = "card_scale"
     )
+    val coverReq = remember(card.coverUrl) { ImageRequest.Builder(ctx).data(card.coverUrl).size(384, 216).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() }
     val titleColor by animateColorAsState(targetValue = if (focused) p.pink else p.textPrimary, label = "card_title")
     val pubTxt = remember(card.pubDate) { formatPubDate(card.pubDate) }
 
@@ -836,7 +944,7 @@ private fun BrioVideoCardItem(card: BiliVideoCard, modifier: Modifier = Modifier
                 )
         ) {
             AsyncImage(
-                model = ImageRequest.Builder(ctx).data(card.coverUrl).size(384, 240).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                model = coverReq,
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
             Box(
