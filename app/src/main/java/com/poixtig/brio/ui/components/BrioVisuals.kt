@@ -289,40 +289,148 @@ fun BrioTvLoadingIndicator(label: String, speedText: String = "", modifier: Modi
     }
 }
 
-/** Authentic Bilibili Long-Press Triple-Like HUD */
+/** Official-style Bilibili Triple-Like (一键三连) Charge Ring + Overshoot Spring + Particle Burst! */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun BrioTripleChargeOverlay(progress: Float, modifier: Modifier = Modifier) {
+fun BrioTripleChargeOverlay(progress: Float, burst: Boolean = false, modifier: Modifier = Modifier) {
     val pink = Color(0xFFFB7299)
+    val gold = Color(0xFFFFC857)
     val clamped = progress.coerceIn(0f, 1f)
-    val inf = rememberInfiniteTransition(label = "triple_shake")
-    val shake by inf.animateFloat(-1.5f, 1.5f, infiniteRepeatable(tween(70, easing = LinearEasing), RepeatMode.Reverse), label = "sh")
-    val items = listOf("👍" to "点赞", "🪙" to "投币", "⭐" to "收藏")
+    val burstAnim = remember { Animatable(0f) }
+    LaunchedEffect(burst) {
+        if (burst) {
+            burstAnim.snapTo(0f)
+            burstAnim.animateTo(1f, animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing))
+        } else {
+            burstAnim.snapTo(0f)
+        }
+    }
+    val bt = burstAnim.value
+    val scaleBoost = when {
+        burst -> {
+            if (bt < 0.35f) 1f + 0.28f * (bt / 0.35f)
+            else 1.28f - 0.28f * ((bt - 0.35f) / 0.65f)
+        }
+        else -> 1f + 0.08f * clamped
+    }
+    val shake = if (!burst && clamped > 0.05f && clamped < 0.99f) {
+        (kotlin.math.sin(clamped * 54.0) * 2.2).toFloat()
+    } else 0f
 
     Column(
         modifier = modifier
-            .background(Color(0xCC111318), RoundedCornerShape(20.dp))
-            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
-            .padding(horizontal = 26.dp, vertical = 18.dp),
+            .background(Color(0xDC11131A), RoundedCornerShape(22.dp))
+            .border(1.5.dp, if (burst) pink else Color(0x2EFFFFFF), RoundedCornerShape(22.dp))
+            .padding(horizontal = 30.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
-            items.forEach { (icon, title) ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Box(Modifier.size(52.dp).offset(x = if (clamped < 0.99f) shake.dp else 0.dp), contentAlignment = Alignment.Center) {
+        Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf("点赞", "投币", "收藏").forEachIndexed { idx, title ->
+                val activeColor = if (burst || clamped >= 0.95f) pink else Color(0xEEFFFFFF)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        Modifier.size(64.dp).graphicsLayer {
+                            translationX = shake.dp.toPx()
+                            scaleX = scaleBoost
+                            scaleY = scaleBoost
+                        },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Canvas(Modifier.fillMaxSize()) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val r = size.minDimension * 0.42f
                             val st = 3.5.dp.toPx()
-                            drawCircle(color = Color(0x38FFFFFF), style = Stroke(width = st))
-                            drawArc(color = pink, startAngle = -90f, sweepAngle = 360f * clamped, useCenter = false, style = Stroke(width = st, cap = StrokeCap.Round))
+
+                            // Base subtle circle + 360deg sakura-pink charge ring
+                            drawCircle(color = Color(0x28FFFFFF), radius = r, style = Stroke(width = st))
+                            val sweep = if (burst) 360f else 360f * clamped
+                            drawArc(
+                                color = pink,
+                                startAngle = -90f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = Offset(cx - r, cy - r),
+                                size = Size(r * 2f, r * 2f),
+                                style = Stroke(width = st, cap = StrokeCap.Round)
+                            )
+
+                            // Burst halo & 10 radial sparkle particles
+                            if (burst && bt > 0f) {
+                                val haloAlpha = (1f - bt).coerceIn(0f, 1f)
+                                drawCircle(
+                                    color = pink.copy(alpha = haloAlpha * 0.55f),
+                                    radius = r * (1f + 0.55f * bt),
+                                    style = Stroke(width = (3.dp.toPx() * haloAlpha).coerceAtLeast(0.5f))
+                                )
+                                for (pIdx in 0 until 10) {
+                                    val ang = (pIdx * 36.0 + idx * 12.0) * kotlin.math.PI / 180.0
+                                    val dist = r * (0.95f + 0.72f * bt)
+                                    val px = cx + (kotlin.math.cos(ang) * dist).toFloat()
+                                    val py = cy + (kotlin.math.sin(ang) * dist).toFloat()
+                                    val pColor = if (pIdx % 2 == 0) pink else gold
+                                    drawCircle(pColor.copy(alpha = haloAlpha), radius = (3.2f * (1f - bt * 0.4f)).dp.toPx(), center = Offset(px, py))
+                                }
+                            }
+
+                            // Crisp vector icon inside circle (0=Thumb, 1=Bili Coin, 2=Star)
+                            val ic = activeColor
+                            val s = size.minDimension / 64f
+                            when (idx) {
+                                0 -> {
+                                    // Vector Thumbs-Up
+                                    val pThumb = Path().apply {
+                                        moveTo(22f * s, 31f * s)
+                                        lineTo(29f * s, 31f * s)
+                                        lineTo(32f * s, 21f * s)
+                                        quadraticTo(33f * s, 19f * s, 35.5f * s, 20f * s)
+                                        quadraticTo(37.5f * s, 21f * s, 36.5f * s, 28f * s)
+                                        lineTo(43f * s, 28f * s)
+                                        quadraticTo(46f * s, 28f * s, 45.2f * s, 32f * s)
+                                        lineTo(43.2f * s, 41f * s)
+                                        quadraticTo(42.4f * s, 44f * s, 39f * s, 44f * s)
+                                        lineTo(22f * s, 44f * s)
+                                        close()
+                                    }
+                                    drawPath(pThumb, color = ic)
+                                    drawRoundRect(ic, Offset(18f * s, 31f * s), Size(4.5f * s, 13f * s), CornerRadius(2f * s, 2f * s))
+                                }
+                                1 -> {
+                                    // Vector Bilibili Coin
+                                    drawCircle(ic, radius = 13f * s, center = Offset(cx, cy), style = Stroke(width = 2.8f * s))
+                                    drawLine(ic, Offset(cx - 5f * s, cy - 5f * s), Offset(cx + 5f * s, cy - 5f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                                    drawLine(ic, Offset(cx, cy - 5f * s), Offset(cx, cy + 7f * s), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+                                    drawLine(ic, Offset(cx - 5f * s, cy + 1f * s), Offset(cx + 5f * s, cy + 1f * s), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                                }
+                                else -> {
+                                    // Vector 5-point Star
+                                    val star = Path()
+                                    val outerR = 13.5f * s
+                                    val innerR = 6.0f * s
+                                    for (k in 0 until 10) {
+                                        val rad = if (k % 2 == 0) outerR else innerR
+                                        val a = (-90.0 + k * 36.0) * kotlin.math.PI / 180.0
+                                        val sx = cx + (kotlin.math.cos(a) * rad).toFloat()
+                                        val sy = cy + (kotlin.math.sin(a) * rad).toFloat()
+                                        if (k == 0) star.moveTo(sx, sy) else star.lineTo(sx, sy)
+                                    }
+                                    star.close()
+                                    drawPath(star, color = ic)
+                                }
+                            }
                         }
-                        Text(icon, fontSize = 20.sp)
                     }
-                    Text(title, color = if (clamped >= 0.95f) pink else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text(title, color = if (burst || clamped >= 0.95f) pink else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-        Text(if (clamped >= 0.98f) "一键三连！" else "持续按住确认键三连，松手取消", color = Color(0xCCFFFFFF), fontSize = 11.sp)
+        Text(
+            if (burst) "一键三连成功！" else "持续按住确认键蓄力三连，松手取消",
+            color = if (burst) pink else Color(0xCCFFFFFF),
+            fontSize = 12.sp,
+            fontWeight = if (burst) FontWeight.Bold else FontWeight.Normal
+        )
     }
 }
 

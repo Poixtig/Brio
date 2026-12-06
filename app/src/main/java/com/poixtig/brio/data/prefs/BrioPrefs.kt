@@ -75,6 +75,8 @@ data class BrioSettings(
     }.joinToString("; ")
 }
 
+data class PgcWatchProgress(val epId: Long, val epIdx: Int, val progressRatio: Float)
+
 class BrioPreferences(context: Context) {
     private val sp = context.getSharedPreferences("brio_prefs_v1", Context.MODE_PRIVATE)
     private val _settings = MutableStateFlow(load())
@@ -132,5 +134,22 @@ class BrioPreferences(context: Context) {
             .putString("nickname", next.nickname)
             .putString("searchHistory", next.searchHistory.distinct().take(8).joinToString("|"))
             .apply()
+    }
+
+    fun savePgcProgress(seasonId: Long, epId: Long, epIdx: Int, ratio: Float) {
+        if (seasonId <= 0L) return
+        val r = ratio.coerceIn(0f, 1f)
+        sp.edit().putString("pgc_prog_$seasonId", "$epId|$epIdx|$r").apply()
+    }
+
+    fun getPgcProgress(seasonId: Long): PgcWatchProgress? {
+        if (seasonId <= 0L) return null
+        val raw = sp.getString("pgc_prog_$seasonId", null) ?: return null
+        val parts = raw.split("|")
+        if (parts.size < 3) return null
+        val eid = parts[0].toLongOrNull() ?: return null
+        val idx = parts[1].toIntOrNull() ?: return null
+        val ratio = parts[2].toFloatOrNull() ?: 0f
+        return PgcWatchProgress(eid, idx, ratio)
     }
 }

@@ -108,6 +108,12 @@ fun BrioPlayerScreen(
     var menuDrawerOpen by remember { mutableStateOf(false) }
     var detailSheetOpen by remember { mutableStateOf(false) }
     var commentDrawerOpen by remember { mutableStateOf(false) }
+    var coinDialogOpen by remember { mutableStateOf(false) }
+    var favDialogOpen by remember { mutableStateOf(false) }
+    var tripleBurst by remember { mutableStateOf(false) }
+    var liked by remember { mutableStateOf(false) }
+    var coinCount by remember { mutableIntStateOf(0) }
+    var favoured by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableLongStateOf(-1L) }
     var seekOriginMs by remember { mutableLongStateOf(0L) }
     var seekIsForward by remember { mutableStateOf(true) }
@@ -199,6 +205,7 @@ fun BrioPlayerScreen(
         detailSheetOpen = false
         seekPreviewMs = -1L
         relatedVideos = emptyList()
+        liked = false; coinCount = 0; favoured = false
 
         val d = if (card.isPgc) null else app.apiClient.fetchVideoDetail(card.bvid).getOrNull()
         detail = d
@@ -272,6 +279,14 @@ fun BrioPlayerScreen(
         scope.launch {
             relatedVideos = app.apiClient.fetchRelatedVideos(card.bvid).getOrDefault(emptyList())
         }
+        if (!card.isPgc && card.bvid.isNotBlank()) {
+            scope.launch {
+                val rel = app.apiClient.fetchVideoRelation(card.bvid, d?.aid ?: card.aid)
+                liked = rel.liked
+                coinCount = rel.coinCount
+                favoured = rel.favoured
+            }
+        }
 
         // Auto-append recommend feed when near queue end
         if (queue.size - currentIdx <= 3) {
@@ -341,6 +356,8 @@ fun BrioPlayerScreen(
     // Layered BACK handling + Double-press BACK confirmation to exit playback
     BackHandler(enabled = true) {
         when {
+            coinDialogOpen -> coinDialogOpen = false
+            favDialogOpen -> favDialogOpen = false
             commentDrawerOpen -> commentDrawerOpen = false
             detailSheetOpen -> detailSheetOpen = false
             menuDrawerOpen -> menuDrawerOpen = false
@@ -396,6 +413,8 @@ fun BrioPlayerScreen(
                 // Direct single-BACK handling on KeyDown: 1 press immediately closes detail/menu/info bar and resumes playback!
                 if (code == KeyEvent.KEYCODE_BACK && ev.type == KeyEventType.KeyDown) {
                     when {
+                        coinDialogOpen -> { coinDialogOpen = false; return@onPreviewKeyEvent true }
+                        favDialogOpen -> { favDialogOpen = false; return@onPreviewKeyEvent true }
                         commentDrawerOpen -> { commentDrawerOpen = false; scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }; return@onPreviewKeyEvent true }
                         detailSheetOpen -> {
                             detailSheetOpen = false
@@ -417,7 +436,7 @@ fun BrioPlayerScreen(
                     }
                 }
                 if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen) {
+                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen) {
                         if (ev.type == KeyEventType.KeyUp) okDownOnRoot = false
                         return@onPreviewKeyEvent false
                     }
@@ -434,14 +453,22 @@ fun BrioPlayerScreen(
                                     tripleChargeProgress = i.toFloat() / steps.toFloat()
                                     delay(45L)
                                 }
-                                tripleChargeProgress = -1f
                                 val bvid = queue.getOrNull(currentIdx)?.bvid
                                 if (bvid.isNullOrBlank() || queue.getOrNull(currentIdx)?.isPgc == true) {
+                                    tripleChargeProgress = -1f
                                     showToast("当前内容暂不支持一键三连")
                                 } else {
+                                    tripleBurst = true
+                                    tripleChargeProgress = 1f
                                     app.apiClient.tripleVideo(bvid)
-                                        .onSuccess { showToast(it) }
+                                        .onSuccess {
+                                            liked = true; coinCount = 2; favoured = true
+                                            showToast(it)
+                                        }
                                         .onFailure { showToast(it.message ?: "一键三连失败") }
+                                    delay(950L)
+                                    tripleBurst = false
+                                    tripleChargeProgress = -1f
                                 }
                             }
                         }
@@ -463,7 +490,7 @@ fun BrioPlayerScreen(
                 }
 
                 if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen) return@onPreviewKeyEvent false
+                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen) return@onPreviewKeyEvent false
                     if (ev.type == KeyEventType.KeyDown) {
                         if (ev.nativeKeyEvent.repeatCount == 0) {
                             udConsumedAsLongPress = false
@@ -499,7 +526,7 @@ fun BrioPlayerScreen(
                     if (menuDrawerOpen) { pausedBarVisible = false; detailSheetOpen = false }
                     return@onPreviewKeyEvent true
                 }
-                if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen) return@onPreviewKeyEvent false
+                if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen) return@onPreviewKeyEvent false
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_RIGHT -> { stepSeek(true); true }
                     KeyEvent.KEYCODE_DPAD_LEFT -> { stepSeek(false); true }
@@ -589,12 +616,12 @@ fun BrioPlayerScreen(
 
         // Long-press OK Triple-Like (一键三连) Charge HUD
         AnimatedVisibility(
-            visible = tripleChargeProgress >= 0f,
+            visible = tripleChargeProgress >= 0f || tripleBurst,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center)
         ) {
-            BrioTripleChargeOverlay(progress = tripleChargeProgress)
+            BrioTripleChargeOverlay(progress = tripleChargeProgress, burst = tripleBurst)
         }
 
         // Full-width Bilibili-style bottom seek progress bar while seeking
@@ -677,28 +704,48 @@ fun BrioPlayerScreen(
                     }
                     Text(formatTime(dur), color = Color(0xCCFFFFFF), fontSize = 12.sp)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BrioFocusPill(if (playerState.isPlaying) "收起信息栏" else "继续播放", active = true, modifier = Modifier.focusRequester(pauseFirstFocus)) {
-                        pausedBarVisible = false
-                        playerHost.exoPlayer.playWhenReady = true
-                        scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
-                    }
-                    BrioFocusPill("视频详情") { pausedBarVisible = false; detailSheetOpen = true }
-                    BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true }
-                    BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } }
-                    BrioFocusPill("下一条") { if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } }
-                    BrioFocusPill("点赞") {
-                        val bvid = curCard?.bvid ?: return@BrioFocusPill
-                        scope.launch {
-                            app.apiClient.likeVideo(bvid, true)
-                                .onSuccess { showToast("已点赞") }
-                                .onFailure { showToast(it.message ?: "点赞失败") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    // Left: Playback + Core Interaction Cluster (👍 点赞 · 🪙 投币 · ⭐ 收藏)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BrioFocusPill(if (playerState.isPlaying) "收起" else "继续播放", active = true, modifier = Modifier.focusRequester(pauseFirstFocus)) {
+                            pausedBarVisible = false
+                            playerHost.exoPlayer.playWhenReady = true
+                            scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
+                        }
+                        if (curCard?.isPgc != true) {
+                            Box(Modifier.width(1.dp).height(18.dp).background(Color(0x30FFFFFF)))
+                            BrioFocusPill(if (liked) "👍 已赞" else "👍 点赞", active = liked) {
+                                val bvid = curCard?.bvid ?: return@BrioFocusPill
+                                val nextLike = !liked
+                                scope.launch {
+                                    app.apiClient.likeVideo(bvid, nextLike)
+                                        .onSuccess {
+                                            liked = nextLike
+                                            showToast(if (nextLike) "已点赞" else "已取消点赞")
+                                        }
+                                        .onFailure { showToast(it.message ?: "操作失败") }
+                                }
+                            }
+                            BrioFocusPill(if (coinCount > 0) "🪙 已投${coinCount}币" else "🪙 投币", active = coinCount > 0) {
+                                if (coinCount >= 2) showToast("该视频已投满 2 枚硬币")
+                                else coinDialogOpen = true
+                            }
+                            BrioFocusPill(if (favoured) "⭐ 已收藏" else "⭐ 收藏", active = favoured) {
+                                favDialogOpen = true
+                            }
                         }
                     }
-                    BrioFocusPill(if (settings.danmakuEnabled) "弹幕：开" else "弹幕：关") {
-                        app.preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
+                    // Right: Comments, Detail, Prev/Next, Danmaku & Settings
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true }
+                        BrioFocusPill("详情") { pausedBarVisible = false; detailSheetOpen = true }
+                        BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } }
+                        BrioFocusPill("下一条") { if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } }
+                        BrioFocusPill(if (settings.danmakuEnabled) "弹幕：开" else "弹幕：关") {
+                            app.preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
+                        }
+                        BrioFocusPill("设置") { pausedBarVisible = false; menuDrawerOpen = true }
                     }
-                    BrioFocusPill("画质 / 设置") { pausedBarVisible = false; menuDrawerOpen = true }
                 }
             }
         }
@@ -1015,6 +1062,41 @@ fun BrioPlayerScreen(
                     }
                 }
             }
+        }
+
+        if (coinDialogOpen) {
+            val aidNow = detail?.aid ?: curCard?.aid ?: 0L
+            BrioCoinDialog(
+                currentCoins = coinCount,
+                onConfirm = { mult, selLike ->
+                    coinDialogOpen = false
+                    if (aidNow <= 0L) { showToast("无法获取视频信息"); return@BrioCoinDialog }
+                    scope.launch {
+                        app.apiClient.coinVideo(aidNow, mult, selLike)
+                            .onSuccess { msg ->
+                                coinCount = (coinCount + mult).coerceAtMost(2)
+                                if (selLike) liked = true
+                                showToast(msg)
+                            }
+                            .onFailure { showToast(it.message ?: "投币失败") }
+                    }
+                },
+                onDismiss = { coinDialogOpen = false }
+            )
+        }
+
+        if (favDialogOpen) {
+            val aidNow = detail?.aid ?: curCard?.aid ?: 0L
+            BrioFavPickerDialog(
+                app = app,
+                aid = aidNow,
+                onSaved = { isFavNow, msg ->
+                    favDialogOpen = false
+                    favoured = isFavNow
+                    showToast(msg)
+                },
+                onDismiss = { favDialogOpen = false }
+            )
         }
 
         if (commentDrawerOpen) {

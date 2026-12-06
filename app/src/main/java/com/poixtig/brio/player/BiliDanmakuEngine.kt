@@ -1,6 +1,7 @@
 package com.poixtig.brio.player
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -143,23 +144,39 @@ object BiliDanmakuRepo {
 }
 
 class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCallback {
-    private class ActiveItem(val text: String, val color: Int, val track: Int, val widthPx: Float, val speedPxPerMs: Float, val spawnClockMs: Long)
+    private class ActiveItem {
+        var text: String = ""
+        var color: Int = Color.WHITE
+        var track: Int = 0
+        var widthPx: Float = 0f
+        var speedPxPerMs: Float = 0.25f
+        var x: Float = 0f
+        var bitmap: Bitmap? = null
+    }
 
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 22f * resources.displayMetrics.scaledDensity
+        textSize = 21f * resources.displayMetrics.scaledDensity
         isFakeBoldText = true
     }
     private val strokePaint = Paint(textPaint).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.2f
-        color = Color.argb(190, 0, 0, 0)
+        strokeWidth = 3.0f
+        strokeJoin = Paint.Join.ROUND
+        color = Color.argb(200, 0, 0, 0)
     }
+    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val textMetrics = textPaint.fontMetrics
+    private val rowBitmapHeight = (textMetrics.descent - textMetrics.ascent + 8f).toInt().coerceAtLeast(24)
+    private val textBaseline = -textMetrics.ascent + 3f
+
+    // Reusable object pool (zero per-frame GC allocation!)
+    private val itemPool = ArrayDeque<ActiveItem>(48)
+    private val active = ArrayList<ActiveItem>(48)
+    private val trackFreeAt = LongArray(11)
 
     private var timeline: List<BiliDanmakuElem> = emptyList()
     private var cursorIdx = 0
-    private val active = ArrayList<ActiveItem>(32)
-    private val trackFreeAt = LongArray(11)
     private var playing = false
     private var enabledFlag = true
     private var opacity = 0.85f
@@ -173,21 +190,52 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     }
 
-    fun setMaskSession(session: BiliWebMaskSession?) {
-        maskSession = session
-        invalidate()
-    }
-    private var anchorPlayerMs = 0L
-    private var anchorRealMs = 0L
+    private var virtualPosMs = 0.0
+    private var lastFrameNanos = 0L
     private var speed = 1.0f
     private var exoPlayer: ExoPlayer? = null
     private var running = false
 
+    init {
+        // Dedicated hardware layer for silky 60fps bitmap compositing without conflicting with SurfaceView video decoding
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+    }
+
     fun bindPlayer(player: ExoPlayer) { exoPlayer = player }
+
+    fun setMaskSession(session: BiliWebMaskSession?) {
+        maskSession = session
+        invalidate()
+    }
+
+    private fun renderDanmakuBitmap(text: String, color: Int, textWidth: Float): Bitmap? {
+        val bw = (textWidth + 10f).toInt().coerceIn(8, 1280)
+        val bh = rowBitmapHeight
+        return runCatching {
+            val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            textPaint.color = color
+            c.drawText(text, 4f, textBaseline, strokePaint)
+            c.drawText(text, 4f, textBaseline, textPaint)
+            bmp
+        }.getOrNull()
+    }
+
+    private fun recycleItem(a: ActiveItem) {
+        a.bitmap?.recycle()
+        a.bitmap = null
+        if (itemPool.size < 48) itemPool.addLast(a)
+    }
+
+    private fun clearAllActive() {
+        for (i in active.lastIndex downTo 0) {
+            recycleItem(active.removeAt(i))
+        }
+    }
 
     fun setTimeline(items: List<BiliDanmakuElem>, currentPosMs: Long) {
         timeline = items
-        active.clear()
+        clearAllActive()
         trackFreeAt.fill(0L)
         cursorIdx = items.indexOfFirst { it.progressMs >= currentPosMs }.let { if (it < 0) items.size else it }
         syncClock(currentPosMs, playing, speed)
@@ -199,7 +247,7 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
         val fresh = more.filter { it.id == 0L || it.id !in seen }
         if (fresh.isEmpty()) return
         val merged = (timeline + fresh).sortedBy { it.progressMs }
-        val nowMs = currentVirtualMs()
+        val nowMs = virtualPosMs.toLong()
         timeline = merged
         cursorIdx = merged.indexOfFirst { it.progressMs >= nowMs }.let { if (it < 0) merged.size else it }
     }
@@ -209,28 +257,23 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
         opacity = alpha.coerceIn(0.2f, 1.0f)
         areaRatio = area.coerceIn(0.25f, 1.0f)
         antiBlockEnabled = antiBlock
-        val pos = exoPlayer?.currentPosition ?: anchorPlayerMs
+        val pos = exoPlayer?.currentPosition ?: virtualPosMs.toLong()
         syncClock(pos, isPlaying, playbackSpeed)
         if (enabled && isPlaying) startLoop() else stopLoop()
-        if (!enabled) { active.clear(); invalidate() }
+        if (!enabled) { clearAllActive(); invalidate() }
     }
 
     fun syncClock(posMs: Long, isPlaying: Boolean, playbackSpeed: Float) {
-        anchorPlayerMs = posMs
-        anchorRealMs = SystemClock.elapsedRealtime()
+        virtualPosMs = posMs.toDouble()
+        lastFrameNanos = 0L
         playing = isPlaying
         speed = playbackSpeed
-    }
-
-    private fun currentVirtualMs(): Long {
-        if (!playing) return anchorPlayerMs
-        val dt = (SystemClock.elapsedRealtime() - anchorRealMs).coerceAtLeast(0L)
-        return anchorPlayerMs + (dt * speed).toLong()
     }
 
     private fun startLoop() {
         if (!running && isAttachedToWindow) {
             running = true
+            lastFrameNanos = 0L
             Choreographer.getInstance().postFrameCallback(this)
         }
     }
@@ -238,6 +281,7 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
     private fun stopLoop() {
         if (running) {
             running = false
+            lastFrameNanos = 0L
             Choreographer.getInstance().removeFrameCallback(this)
         }
     }
@@ -249,56 +293,77 @@ class BrioDanmakuView(context: Context) : View(context), Choreographer.FrameCall
 
     override fun onDetachedFromWindow() {
         stopLoop()
+        clearAllActive()
+        itemPool.clear()
         super.onDetachedFromWindow()
     }
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
-        val nowMs = currentVirtualMs()
+        // Exact VSync delta-time integration (clamped to [0, 50]ms to eliminate frame jitter spikes!)
+        val dtMs = if (lastFrameNanos == 0L) 16.67f else ((frameTimeNanos - lastFrameNanos) / 1_000_000f).coerceIn(0f, 50f)
+        lastFrameNanos = frameTimeNanos
+        val scaledDt = dtMs * speed
+        virtualPosMs += scaledDt.toDouble()
+        val nowMs = virtualPosMs.toLong()
+
         val w = width.toFloat().coerceAtLeast(1f)
         if (active.size < 45 && timeline.isNotEmpty()) {
+            val maxTracks = ((trackFreeAt.size * areaRatio).toInt()).coerceIn(2, trackFreeAt.size)
             while (cursorIdx < timeline.size && timeline[cursorIdx].progressMs <= nowMs) {
                 val e = timeline[cursorIdx++]
                 if (nowMs - e.progressMs > 1500L) continue
                 val tw = textPaint.measureText(e.content)
-                val spd = (w + tw) / 7200f
-                val maxTracks = ((trackFreeAt.size * areaRatio).toInt()).coerceIn(2, trackFreeAt.size)
-                val track = (0 until maxTracks).firstOrNull { trackFreeAt[it] <= nowMs } ?: continue
-                trackFreeAt[track] = nowMs + ((tw + 48f) / spd).toLong()
+                val spd = (w + tw) / 7600f
+                var pickedTrack = -1
+                for (t in 0 until maxTracks) {
+                    if (trackFreeAt[t] <= nowMs) { pickedTrack = t; break }
+                }
+                if (pickedTrack < 0) continue
+                trackFreeAt[pickedTrack] = nowMs + ((tw + 56f) / spd).toLong()
                 val col = (0xFF000000.toInt()) or (e.colorInt and 0x00FFFFFF)
-                active.add(ActiveItem(e.content, col, track, tw, spd, nowMs))
+                val bmp = renderDanmakuBitmap(e.content, col, tw) ?: continue
+                val item = if (itemPool.isNotEmpty()) itemPool.removeFirst() else ActiveItem()
+                item.text = e.content
+                item.color = col
+                item.track = pickedTrack
+                item.widthPx = tw
+                item.speedPxPerMs = spd
+                item.x = w
+                item.bitmap = bmp
+                active.add(item)
             }
         }
-        val it = active.iterator()
-        while (it.hasNext()) {
-            val a = it.next()
-            val x = w - (nowMs - a.spawnClockMs) * a.speedPxPerMs
-            if (x + a.widthPx < -16f) it.remove()
+
+        // Reverse-index update & recycle (zero Iterator allocation!)
+        for (i in active.lastIndex downTo 0) {
+            val a = active[i]
+            a.x -= a.speedPxPerMs * scaledDt
+            if (a.x + a.widthPx < -24f) {
+                recycleItem(active.removeAt(i))
+            }
         }
+
         invalidate()
         Choreographer.getInstance().postFrameCallback(this)
     }
 
     override fun onDraw(canvas: Canvas) {
         if (!enabledFlag || active.isEmpty()) return
-        val nowMs = currentVirtualMs()
         val w = width.toFloat()
         val h = height.toFloat()
+        val nowMs = virtualPosMs.toLong()
         val maskPath = if (antiBlockEnabled) maskSession?.getMaskForTime(nowMs, w, h, maskVideoRect) else null
         val savedLayer = if (maskPath != null) canvas.saveLayer(0f, 0f, w, h, null) else -1
 
-        val alphaInt = (opacity * 255).toInt().coerceIn(40, 255)
-        val lineH = textPaint.textSize * 1.32f
-        val topPad = 24f * resources.displayMetrics.density
+        bmpPaint.alpha = (opacity * 255).toInt().coerceIn(40, 255)
+        val lineH = rowBitmapHeight * 1.15f
+        val topPad = 18f * resources.displayMetrics.density
         for (i in 0 until active.size) {
             val a = active[i]
-            val x = w - (nowMs - a.spawnClockMs) * a.speedPxPerMs
-            val y = topPad + (a.track + 1) * lineH
-            strokePaint.alpha = (alphaInt * 0.75f).toInt()
-            textPaint.color = a.color
-            textPaint.alpha = alphaInt
-            canvas.drawText(a.text, x, y, strokePaint)
-            canvas.drawText(a.text, x, y, textPaint)
+            val bmp = a.bitmap ?: continue
+            val y = topPad + a.track * lineH
+            canvas.drawBitmap(bmp, a.x, y, bmpPaint)
         }
 
         if (maskPath != null && savedLayer >= 0) {
