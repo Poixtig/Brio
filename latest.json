@@ -1,9 +1,9 @@
 {
-  "tag": "v1.3.2",
-  "version": "1.3.2",
-  "versionName": "1.3.2",
-  "versionCode": 23,
-  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.3.2/Brio-TV-v1.3.2-armeabi-v7a-release.apk",
-  "notes": "Brio TV v1.3.2 官方人像防挡弹幕修复与自查优化：\n1. 修复官方人像防挡弹幕失效：切换至 WBI 签名版 /x/player/wbi/v2 接口并补充 bvid 参数，番剧与普通视频均能正确拉取官方 dm_mask；\n2. 修复 SVG 蒙版黑白极性解析：按 fill 颜色区分人物遮挡区与弹幕可见区，通过 Path.Op.DIFFERENCE 精确抠出人物区域，让弹幕真正从人物身后穿过；\n3. 补全「自动跳过片头片尾 (OP/ED)」设置弹窗开关与本地持久化；\n4. 修复番剧与合集播到最后 3 集时被错误追加普通推荐视频的问题。",
-  "releaseNotes": "Brio TV v1.3.2 官方人像防挡弹幕修复与自查优化：\n1. 修复官方人像防挡弹幕失效：切换至 WBI 签名版 /x/player/wbi/v2 接口并补充 bvid 参数，番剧与普通视频均能正确拉取官方 dm_mask；\n2. 修复 SVG 蒙版黑白极性解析：按 fill 颜色区分人物遮挡区与弹幕可见区，通过 Path.Op.DIFFERENCE 精确抠出人物区域，让弹幕真正从人物身后穿过；\n3. 补全「自动跳过片头片尾 (OP/ED)」设置弹窗开关与本地持久化；\n4. 修复番剧与合集播到最后 3 集时被错误追加普通推荐视频的问题。"
+  "tag": "v1.4.0",
+  "version": "1.4.0",
+  "versionName": "1.4.0",
+  "versionCode": 24,
+  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.4.0/Brio-TV-v1.4.0-armeabi-v7a-release.apk",
+  "notes": "Brio TV v1.4.0 架构全面升级与旗舰体验更新：\n1. UI 与播放架构全面升级：Jetpack Compose BOM 升至 2026.04.01（Compose 1.11，默认启用可暂停组合与延迟预提取优化）、Compose for TV 升至稳定版 tv-material 1.1.0 / tv-foundation 1.0.0；\n2. 落地 Media3 1.11.1 三大原生特性：长按快进丝滑 Scrubbing 模式、缓冲 12s/播控 8s 假死自动切线、以及动态播放循环调度降 CPU 占用；\n3. 杜比视界 / HDR 硬件真实能力探测 + 杜比音轨失败自动回退标准 AAC 保画质；修复直播降档清晰度误调点播方法的隐藏 Bug；\n4. 新增 5 项高口碑功能（点播/番剧专属，直播态保持纯净）：官方章节看点进度条刻度与一键空降、官方 CC/AI 中文字幕、手动按需官方 AI 视频总结、空降助手自动跳过恰饭片段、以及同时在看人数；\n5. 全面交互与生命周期加固：切后台自动暂停回前台自动续播；播放态动态保持屏幕常亮；投屏启动自动暂停原播放器防双音轨；暂停栏升级为平滑滚焦 LazyRow + 深色暗角渐变 + 快进琥珀金大字时间戳；首页缓存 LRU 上限 6 频道并启动自动清理旧更新包。",
+  "releaseNotes": "Brio TV v1.4.0 架构全面升级与旗舰体验更新：\n1. UI 与播放架构全面升级：Jetpack Compose BOM 升至 2026.04.01（Compose 1.11，默认启用可暂停组合与延迟预提取优化）、Compose for TV 升至稳定版 tv-material 1.1.0 / tv-foundation 1.0.0；\n2. 落地 Media3 1.11.1 三大原生特性：长按快进丝滑 Scrubbing 模式、缓冲 12s/播控 8s 假死自动切线、以及动态播放循环调度降 CPU 占用；\n3. 杜比视界 / HDR 硬件真实能力探测 + 杜比音轨失败自动回退标准 AAC 保画质；修复直播降档清晰度误调点播方法的隐藏 Bug；\n4. 新增 5 项高口碑功能（点播/番剧专属，直播态保持纯净）：官方章节看点进度条刻度与一键空降、官方 CC/AI 中文字幕、手动按需官方 AI 视频总结、空降助手自动跳过恰饭片段、以及同时在看人数；\n5. 全面交互与生命周期加固：切后台自动暂停回前台自动续播；播放态动态保持屏幕常亮；投屏启动自动暂停原播放器防双音轨；暂停栏升级为平滑滚焦 LazyRow + 深色暗角渐变 + 快进琥珀金大字时间戳；首页缓存 LRU 上限 6 频道并启动自动清理旧更新包。"
 }

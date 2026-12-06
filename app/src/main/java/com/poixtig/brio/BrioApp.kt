@@ -21,6 +21,7 @@ class BrioApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        Thread { runCatching { java.io.File(cacheDir, "updates/brio-update.apk").takeIf { it.exists() }?.delete() } }.start()
         BrioDiagnostics.installCrashHandler(this)
         preferences = BrioPreferences(this)
         val dns = BrioDns { preferences.settings.value.dnsMode }

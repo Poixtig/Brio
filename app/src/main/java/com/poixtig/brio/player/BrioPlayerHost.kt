@@ -54,6 +54,7 @@ class BrioPlayerHost(
     private val onVideoEnded: () -> Unit,
     private val onErrorFallback: (String) -> Unit
 ) {
+    private val appContext = context.applicationContext
     private val bandwidthMeter = DefaultBandwidthMeter.Builder(context).build()
     private val transferredBytes = AtomicLong(0L)
     private var lastSampleBytes = 0L
@@ -100,6 +101,9 @@ class BrioPlayerHost(
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
         .setLoadControl(loadControl)
         .setBandwidthMeter(bandwidthMeter)
+        .experimentalSetDynamicSchedulingEnabled(true)
+        .setStuckBufferingDetectionTimeoutMs(12_000)
+        .setStuckPlayingDetectionTimeoutMs(8_000)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -185,9 +189,18 @@ class BrioPlayerHost(
             val below = streams.indexOfFirst { it.qn <= pref.qn }
             return if (below >= 0) below else streams.lastIndex
         }
+        val dvOk = supportsDolbyVisionHardware()
+        val hdrOk = supportsHdrHardware(appContext)
         val estBps = estimatedBandwidthBps().coerceAtLeast(8_000_000L)
         val safeBudget = (estBps * 0.72).toLong()
-        val fit = streams.indexOfFirst { it.bandwidth <= 0L || it.bandwidth <= safeBudget }
+        val fit = streams.indexOfFirst { opt ->
+            val hwOk = when (opt.qn) {
+                126 -> dvOk
+                125 -> hdrOk
+                else -> true
+            }
+            hwOk && (opt.bandwidth <= 0L || opt.bandwidth <= safeBudget)
+        }
         return if (fit >= 0) fit else streams.lastIndex
     }
 
@@ -204,7 +217,7 @@ class BrioPlayerHost(
         exoPlayer.setVideoSurfaceView(sv)
     }
 
-    fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float, backupIdx: Int = 0, useAltCodec: Boolean = false) {
+    fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float, backupIdx: Int = 0, useAltCodec: Boolean = false, forceStandardAudio: Boolean = false) {
         _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = speed, realtimeBytesPerSec = 0L)
         lastSampleBytes = transferredBytes.get()
         lastSampleTimeMs = SystemClock.elapsedRealtime()
@@ -213,7 +226,11 @@ class BrioPlayerHost(
             backupIdx == 0 -> option.videoUrl
             else -> option.backupVideoUrls.getOrElse(backupIdx - 1) { option.videoUrl }
         }
-        val aUrl = if (backupIdx == 0) option.audioUrl else option.backupAudioUrls.getOrElse(backupIdx - 1) { option.audioUrl }
+        val aUrl = when {
+            forceStandardAudio && option.backupAudioUrls.isNotEmpty() -> option.backupAudioUrls.last()
+            backupIdx == 0 -> option.audioUrl
+            else -> option.backupAudioUrls.getOrElse(backupIdx - 1) { option.audioUrl }
+        }
         val vHost = runCatching { Uri.parse(vUrl).host.orEmpty() }.getOrDefault("")
         val cid = if (useAltCodec && option.altCodecId > 0) option.altCodecId else option.codecId
         BrioDiagnostics.log("Player", "Start qn=${option.qn} codec=$cid durl=${option.isDurlFallback} host=$vHost bIdx=$backupIdx alt=$useAltCodec")
@@ -268,6 +285,10 @@ class BrioPlayerHost(
         exoPlayer.playWhenReady = true
     }
 
+    fun setScrubbingMode(enabled: Boolean) {
+        runCatching { exoPlayer.isScrubbingModeEnabled = enabled }
+    }
+
     fun setPlaying(play: Boolean) {
         exoPlayer.playWhenReady = play
         if (!play) exoPlayer.pause()
@@ -302,6 +323,19 @@ class BrioPlayerHost(
             MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any {
                 !it.isEncoder && it.supportedTypes.any { t -> t.equals("video/hevc", ignoreCase = true) }
             }
+        }.getOrDefault(false)
+
+        fun supportsDolbyVisionHardware(): Boolean = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any {
+                !it.isEncoder && it.supportedTypes.any { t -> t.equals("video/dolby-vision", ignoreCase = true) }
+            }
+        }.getOrDefault(false)
+
+        fun supportsHdrHardware(context: Context): Boolean = runCatching {
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+            val hdrTypes = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.hdrCapabilities?.supportedHdrTypes
+            val displayHdr = hdrTypes != null && hdrTypes.isNotEmpty()
+            displayHdr && supportsHevcHardware()
         }.getOrDefault(false)
     }
 }

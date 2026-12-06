@@ -51,7 +51,12 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.poixtig.brio.BrioApp
 import com.poixtig.brio.data.api.BiliPageEpisode
+import com.poixtig.brio.data.api.BiliAiSummary
+import com.poixtig.brio.data.api.BiliChapter
+import com.poixtig.brio.data.api.BiliPlayerExtras
 import com.poixtig.brio.data.api.BiliStreamOption
+import com.poixtig.brio.data.api.BiliSubtitleCue
+import com.poixtig.brio.data.api.SponsorSegment
 import com.poixtig.brio.data.api.BiliVideoCard
 import com.poixtig.brio.data.api.BiliVideoDetail
 import com.poixtig.brio.data.prefs.AspectMode
@@ -145,6 +150,19 @@ fun BrioPlayerScreen(
     var edStartMs by remember { mutableLongStateOf(0L) }
     var skippedOpThisEp by remember { mutableStateOf(false) }
     var skippedEdThisEp by remember { mutableStateOf(false) }
+    var triedAacAudioFallback by remember { mutableStateOf(false) }
+    var chapters by remember { mutableStateOf<List<BiliChapter>>(emptyList()) }
+    var chapterSheetOpen by remember { mutableStateOf(false) }
+    var subtitleCues by remember { mutableStateOf<List<BiliSubtitleCue>>(emptyList()) }
+    var subtitleTrackLabel by remember { mutableStateOf("") }
+    var activeSubtitleText by remember { mutableStateOf<String?>(null) }
+    var onlineTotal by remember { mutableStateOf("") }
+    var sponsorSegments by remember { mutableStateOf<List<SponsorSegment>>(emptyList()) }
+    val skippedSponsorStarts = remember { mutableSetOf<Long>() }
+    var aiSummary by remember { mutableStateOf<BiliAiSummary?>(null) }
+    var aiSummaryCid by remember { mutableLongStateOf(0L) }
+    var aiSummaryLoading by remember { mutableStateOf(false) }
+    var aiSummaryOpen by remember { mutableStateOf(false) }
     val loadedDmSegs = remember { mutableSetOf<Int>() }
 
     fun showToast(m: String) {
@@ -170,17 +188,23 @@ fun BrioPlayerScreen(
                     activeBackupIdx = 0
                     showToast("自动切换同画质兼容编码重试中...")
                     host.playStream(curOpt, host.exoPlayer.currentPosition, settings.playbackSpeed, 0, useAltCodec = true)
+                } else if (host != null && curOpt != null && !triedAacAudioFallback && queue.getOrNull(currentIdx)?.isLive != true && curOpt.backupAudioUrls.isNotEmpty()) {
+                    triedAacAudioFallback = true
+                    showToast("切换标准 AAC 音轨保画质重试中...")
+                    host.playStream(curOpt, host.exoPlayer.currentPosition, settings.playbackSpeed, 0, useAltCodec = triedAltCodec, forceStandardAudio = true)
                 } else if (host != null && curOpt != null && activeBackupIdx < curOpt.backupVideoUrls.size.coerceAtMost(2)) {
                     activeBackupIdx++
                     showToast("切换备用线路重试中...")
                     if (queue.getOrNull(currentIdx)?.isLive == true) host.playLiveStream(curOpt, activeBackupIdx)
-                    else host.playStream(curOpt, host.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx, useAltCodec = false)
+                    else host.playStream(curOpt, host.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx, useAltCodec = false, forceStandardAudio = triedAacAudioFallback)
                 } else if (host != null && activeStreamIdx + 1 < streams.size) {
                     activeBackupIdx = 0
                     triedAltCodec = false
+                    triedAacAudioFallback = false
                     activeStreamIdx++
                     showToast("自动降级至 ${streams[activeStreamIdx].displayLabel}")
-                    host.playStream(streams[activeStreamIdx], host.exoPlayer.currentPosition, settings.playbackSpeed, 0, useAltCodec = false)
+                    if (queue.getOrNull(currentIdx)?.isLive == true) host.playLiveStream(streams[activeStreamIdx], 0)
+                    else host.playStream(streams[activeStreamIdx], host.exoPlayer.currentPosition, settings.playbackSpeed, 0, useAltCodec = false)
                 } else if (host != null && !triedDurlFallback) {
                     triedDurlFallback = true
                     val cCard = queue.getOrNull(currentIdx)
@@ -205,6 +229,37 @@ fun BrioPlayerScreen(
     val playerState by playerHost.state.collectAsState()
 
     var wasPlayingBeforeBg by remember { mutableStateOf(false) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var wasPlayingBeforeStop by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    wasPlayingBeforeStop = playerHost.state.value.isPlaying
+                    playerHost.setScrubbingMode(false)
+                    playerHost.setPlaying(false)
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    if (wasPlayingBeforeStop && !isBackgrounded && !pausedBarVisible) {
+                        wasPlayingBeforeStop = false
+                        playerHost.setPlaying(true)
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    DisposableEffect(playerState.isPlaying, isBackgrounded) {
+        val win = (ctx as? android.app.Activity)?.window
+        if (playerState.isPlaying && !isBackgrounded) {
+            win?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose { win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     LaunchedEffect(isBackgrounded) {
         if (isBackgrounded) {
             wasPlayingBeforeBg = playerHost.exoPlayer.playWhenReady
@@ -288,6 +343,46 @@ fun BrioPlayerScreen(
         webMaskSession = null
         hasWebMask = false
         danmakuViewRef?.setMaskSession(null)
+        triedAacAudioFallback = false
+        chapters = emptyList()
+        chapterSheetOpen = false
+        subtitleCues = emptyList()
+        subtitleTrackLabel = ""
+        activeSubtitleText = null
+        onlineTotal = ""
+        sponsorSegments = emptyList()
+        skippedSponsorStarts.clear()
+        aiSummary = null
+        aiSummaryCid = 0L
+        aiSummaryOpen = false
+        if (!card.isLive) {
+            val eBvid = d?.bvid?.ifBlank { card.bvid } ?: card.bvid
+            val eAid = d?.aid ?: card.aid
+            scope.launch {
+                val ck = app.preferences.settings.value.buildCookieHeader()
+                val meta = BiliPlayerExtras.fetchPlayerV2Meta(app.httpClient, eBvid, eAid, targetCid, ck)
+                if (activeCid == targetCid) {
+                    chapters = meta.chapters
+                    val firstSub = meta.subtitles.firstOrNull()
+                    if (firstSub != null) {
+                        subtitleTrackLabel = firstSub.lanDoc
+                        val cues = BiliPlayerExtras.fetchSubtitleCues(app.httpClient, firstSub.url)
+                        if (activeCid == targetCid) subtitleCues = cues
+                    }
+                }
+            }
+            scope.launch {
+                val ck = app.preferences.settings.value.buildCookieHeader()
+                val ot = BiliPlayerExtras.fetchOnlineTotal(app.httpClient, eBvid, targetCid, ck)
+                if (activeCid == targetCid && ot.isNotBlank()) onlineTotal = ot
+            }
+            if (!card.isPgc && eBvid.isNotBlank()) {
+                scope.launch {
+                    val segs = BiliPlayerExtras.fetchSponsorSegments(app.httpClient, eBvid)
+                    if (activeCid == targetCid) sponsorSegments = segs
+                }
+            }
+        }
         val maskAid = d?.aid ?: card.aid
         val maskBvid = d?.bvid?.ifBlank { card.bvid } ?: card.bvid
         if ((maskAid > 0L || maskBvid.isNotBlank()) && targetCid > 0L) {
@@ -383,6 +478,20 @@ fun BrioPlayerScreen(
                     currentIdx++
                 }
             }
+            if (settings.subtitleEnabled && subtitleCues.isNotEmpty()) {
+                activeSubtitleText = BiliPlayerExtras.findActiveCue(subtitleCues, posNow)
+            } else if (activeSubtitleText != null) {
+                activeSubtitleText = null
+            }
+            if (settings.sponsorBlockEnabled && playerState.isPlaying && sponsorSegments.isNotEmpty()) {
+                val hit = sponsorSegments.firstOrNull { seg ->
+                    posNow in seg.startMs until (seg.endMs - 1_200L) && skippedSponsorStarts.add(seg.startMs)
+                }
+                if (hit != null) {
+                    playerHost.seekTo(hit.endMs)
+                    showToast("空降助手：已跳过恰饭片段")
+                }
+            }
             val cidNow = activeCid
             if (cidNow > 0L) {
                 val curSeg = ((posNow / 360_000L).toInt() + 1).coerceAtLeast(1)
@@ -443,6 +552,7 @@ fun BrioPlayerScreen(
         }
         val base = if (seekPreviewMs >= 0L) seekPreviewMs else seekOriginMs
         val next = (base + if (forward) 5_000L else -5_000L).coerceIn(0L, dur)
+        playerHost.setScrubbingMode(true)
         seekIsForward = forward
         seekPreviewMs = next
         seekBarVisible = true
@@ -450,6 +560,7 @@ fun BrioPlayerScreen(
         seekHideJob?.cancel()
         seekCommitJob = scope.launch {
             delay(280L)
+            playerHost.setScrubbingMode(false)
             playerHost.seekTo(next)
             currentPosMs = next
             danmakuViewRef?.syncClock(next, playerState.isPlaying, playerState.playbackSpeed)
@@ -724,6 +835,59 @@ fun BrioPlayerScreen(
             }
         }
 
+        // Centered Amber-Gold Seek Timestamp + Active Chapter Preview (non-live)
+        AnimatedVisibility(
+            visible = seekBarVisible && !pausedBarVisible && !menuDrawerOpen && !detailSheetOpen && curCard?.isLive != true,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 58.dp)
+        ) {
+            val dispPos = if (seekPreviewMs >= 0L) seekPreviewMs else currentPosMs
+            val durNow = playerState.durationMs.coerceAtLeast(1L)
+            val dispSec = dispPos / 1000L
+            val curChap = chapters.lastOrNull { dispSec >= it.fromSec }?.title.orEmpty()
+            val tsShadow = androidx.compose.ui.graphics.Shadow(Color(0xD9000000), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (curChap.isNotBlank()) {
+                    Text(
+                        curChap,
+                        color = Color(0xF0FFFFFF),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = androidx.compose.ui.text.TextStyle(shadow = tsShadow),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(formatTime(dispPos), color = Color(0xFFFFD166), fontSize = 26.sp, fontWeight = FontWeight.Bold, style = androidx.compose.ui.text.TextStyle(shadow = tsShadow))
+                    Text("/ ${formatTime(durNow)}", color = Color(0xD9FFFFFF), fontSize = 19.sp, fontWeight = FontWeight.Medium, style = androidx.compose.ui.text.TextStyle(shadow = tsShadow), modifier = Modifier.padding(bottom = 2.dp))
+                }
+            }
+        }
+
+        // Official CC / AI Subtitle Overlay (non-live)
+        val subText = activeSubtitleText
+        if (settings.subtitleEnabled && !subText.isNullOrBlank() && curCard?.isLive != true && !menuDrawerOpen && !detailSheetOpen && !commentDrawerOpen) {
+            val subPadBottom = if (pausedBarVisible) 142.dp else if (seekBarVisible) 112.dp else 28.dp
+            val subShadow = androidx.compose.ui.graphics.Shadow(Color(0xE6000000), androidx.compose.ui.geometry.Offset(0f, 1.5f), 5f)
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 64.dp, vertical = subPadBottom)
+                    .background(Color(0x88000000), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    subText,
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 26.sp,
+                    style = androidx.compose.ui.text.TextStyle(shadow = subShadow)
+                )
+            }
+        }
+
         // Bottom compact pause control bar (animated slide-up)
         AnimatedVisibility(
             visible = pausedBarVisible && !menuDrawerOpen && !detailSheetOpen,
@@ -733,7 +897,7 @@ fun BrioPlayerScreen(
         ) {
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0B0F), Color(0xF20A0B0F))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD90A0B0F), Color(0xF60A0B0F))))
                     .padding(start = 32.dp, end = 32.dp, top = 28.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -748,6 +912,9 @@ fun BrioPlayerScreen(
                             if (vc > 0L) append("  ·  播放 ${formatStat(vc)}")
                             val lc = detail?.likeCount ?: 0L
                             if (lc > 0L) append("  ·  点赞 ${formatStat(lc)}")
+                            if (onlineTotal.isNotBlank() && curCard?.isLive != true) append("  ·  $onlineTotal 人正在看")
+                            val curChapNow = chapters.lastOrNull { (currentPosMs / 1000L) >= it.fromSec }?.title.orEmpty()
+                            if (curChapNow.isNotBlank()) append("  ·  $curChapNow")
                         }
                         Text(meta, color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -761,34 +928,60 @@ fun BrioPlayerScreen(
                 val ratio = (currentPosMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(formatTime(currentPosMs), color = Color.White, fontSize = 12.sp)
-                    Box(Modifier.weight(1f).height(4.dp).background(Color(0x44FFFFFF), RoundedCornerShape(2.dp))) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(ratio).background(p.pink, RoundedCornerShape(2.dp)))
+                    Box(Modifier.weight(1f).height(5.dp).background(Color(0x44FFFFFF), RoundedCornerShape(3.dp))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(ratio).background(p.pink, RoundedCornerShape(3.dp)))
+                        if (chapters.isNotEmpty() && dur > 1_000L) {
+                            chapters.forEach { ch ->
+                                val f = ((ch.fromSec * 1000f) / dur.toFloat()).coerceIn(0.01f, 0.99f)
+                                Row(Modifier.fillMaxSize()) {
+                                    Spacer(Modifier.weight(f))
+                                    Box(Modifier.width(2.dp).fillMaxHeight().background(Color(0xE6FFFFFF)))
+                                    Spacer(Modifier.weight((1f - f).coerceAtLeast(0.001f)))
+                                }
+                            }
+                        }
                     }
                     Text(formatTime(dur), color = Color(0xCCFFFFFF), fontSize = 12.sp)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    // Left: Playback + Core Interaction Cluster (👍 点赞 · 🪙 投币 · ⭐ 收藏)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.lazy.LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item {
                         BrioFocusPill(if (playerState.isPlaying) "收起" else "继续播放", active = true, modifier = Modifier.focusRequester(pauseFirstFocus)) {
                             pausedBarVisible = false
                             playerHost.exoPlayer.playWhenReady = true
                             scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
                         }
-                        val pagesList = detail?.pages.orEmpty()
-                        if (pagesList.size > 1) {
+                    }
+                    val pagesList = detail?.pages.orEmpty()
+                    if (pagesList.size > 1) {
+                        item {
                             BrioFocusPill("选集 P${activeEpIdx + 1}/${pagesList.size}", active = true) {
                                 pausedBarVisible = false
                                 pagePickerOpen = true
                             }
                         }
-                        if (detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
+                    }
+                    if (detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
+                        item {
                             BrioFocusPill("合集 (${detail!!.ugcSeasonEpisodes.size})") {
                                 pausedBarVisible = false
                                 collectionSheetOpen = true
                             }
                         }
-                        if (curCard?.isPgc != true) {
-                            Box(Modifier.width(1.dp).height(18.dp).background(Color(0x30FFFFFF)))
+                    }
+                    if (chapters.isNotEmpty() && curCard?.isLive != true) {
+                        item {
+                            BrioFocusPill("章节 (${chapters.size})") {
+                                pausedBarVisible = false
+                                chapterSheetOpen = true
+                            }
+                        }
+                    }
+                    if (curCard?.isPgc != true && curCard?.isLive != true) {
+                        item {
                             BrioInteractIconButton(
                                 type = InteractIconType.LIKE,
                                 label = if (liked) "已赞" else "点赞",
@@ -805,6 +998,8 @@ fun BrioPlayerScreen(
                                         .onFailure { showToast(it.message ?: "操作失败") }
                                 }
                             }
+                        }
+                        item {
                             BrioInteractIconButton(
                                 type = InteractIconType.COIN,
                                 label = if (coinCount > 0) "已投${coinCount}币" else "投币",
@@ -813,6 +1008,8 @@ fun BrioPlayerScreen(
                                 if (coinCount >= 2) showToast("该视频已投满 2 枚硬币")
                                 else coinDialogOpen = true
                             }
+                        }
+                        item {
                             BrioInteractIconButton(
                                 type = InteractIconType.FAV,
                                 label = if (favoured) "已收藏" else "收藏",
@@ -822,17 +1019,47 @@ fun BrioPlayerScreen(
                             }
                         }
                     }
-                    // Right: Comments, Detail, Prev/Next, Danmaku & Settings
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true }
-                        BrioFocusPill("详情") { pausedBarVisible = false; detailSheetOpen = true }
-                        BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } }
-                        BrioFocusPill("下一条") { if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } }
-                        BrioFocusPill(if (settings.danmakuEnabled) "弹幕：开" else "弹幕：关") {
-                            app.preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
+                    if (curCard?.isLive != true) {
+                        item { BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true } }
+                        if (curCard?.isPgc != true) {
+                            item {
+                                BrioFocusPill("AI 总结") {
+                                    pausedBarVisible = false
+                                    aiSummaryOpen = true
+                                    val cBvid = detail?.bvid?.ifBlank { curCard?.bvid.orEmpty() } ?: curCard?.bvid.orEmpty()
+                                    val cCid = activeCid
+                                    val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
+                                    if (aiSummaryCid != cCid || aiSummary == null) {
+                                        aiSummaryLoading = true
+                                        aiSummaryCid = cCid
+                                        scope.launch {
+                                            val ck = app.preferences.settings.value.buildCookieHeader()
+                                            aiSummary = BiliPlayerExtras.fetchAiSummary(app.httpClient, cBvid, cCid, upMid, ck)
+                                            aiSummaryLoading = false
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        BrioFocusPill("设置") { pausedBarVisible = false; menuDrawerOpen = true }
+                        item { BrioFocusPill("详情") { pausedBarVisible = false; detailSheetOpen = true } }
                     }
+                    item { BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } } }
+                    item { BrioFocusPill("下一条") { if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } } }
+                    if (subtitleTrackLabel.isNotBlank() && curCard?.isLive != true) {
+                        item {
+                            BrioFocusPill(if (settings.subtitleEnabled) "字幕：开" else "字幕：关", active = settings.subtitleEnabled) {
+                                app.preferences.update { it.copy(subtitleEnabled = !it.subtitleEnabled) }
+                            }
+                        }
+                    }
+                    if (curCard?.isLive != true) {
+                        item {
+                            BrioFocusPill(if (settings.danmakuEnabled) "弹幕：开" else "弹幕：关", active = settings.danmakuEnabled) {
+                                app.preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
+                            }
+                        }
+                    }
+                    item { BrioFocusPill("设置") { pausedBarVisible = false; menuDrawerOpen = true } }
                 }
             }
         }
@@ -1387,6 +1614,133 @@ fun BrioPlayerScreen(
                 commentDrawerOpen = false
                 scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
             })
+        }
+
+        if (chapterSheetOpen && chapters.isNotEmpty()) {
+            val curSecNow = currentPosMs / 1000L
+            val curChIdx = chapters.indexOfLast { curSecNow >= it.fromSec }.coerceAtLeast(0)
+            val chFocus = remember(curChIdx) { FocusRequester() }
+            LaunchedEffect(chapterSheetOpen, curChIdx) { delay(50); runCatching { chFocus.requestFocus() } }
+            BackHandler(enabled = !isBackgrounded) { chapterSheetOpen = false; runCatching { rootFocus.requestFocus() } }
+            Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.fillMaxWidth(0.62f).fillMaxHeight(0.72f)
+                        .background(Color(0xF5141720), RoundedCornerShape(18.dp))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("视频章节看点 (${chapters.size})", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        BrioFocusPill("关闭") { chapterSheetOpen = false; runCatching { rootFocus.requestFocus() } }
+                    }
+                    androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                        items(chapters.size) { idx ->
+                            val ch = chapters[idx]
+                            val isCur = idx == curChIdx
+                            var f by remember { mutableStateOf(false) }
+                            Row(
+                                (if (isCur) Modifier.focusRequester(chFocus) else Modifier)
+                                    .fillMaxWidth()
+                                    .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                    .border(1.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                    .onFocusChanged { f = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            val targetMs = ch.fromSec * 1000L
+                                            playerHost.seekTo(targetMs)
+                                            currentPosMs = targetMs
+                                            playerHost.exoPlayer.playWhenReady = true
+                                            chapterSheetOpen = false
+                                            showToast("已跳转至：${ch.title}")
+                                            runCatching { rootFocus.requestFocus() }
+                                            true
+                                        } else false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(formatTime(ch.fromSec * 1000L), color = if (f) Color.White else Color(0xFFFFD166), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Text(ch.title, color = Color.White, fontSize = 14.sp, fontWeight = if (isCur || f) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (aiSummaryOpen) {
+            val aiFocus = remember { FocusRequester() }
+            LaunchedEffect(aiSummaryOpen, aiSummaryLoading) { delay(50); runCatching { aiFocus.requestFocus() } }
+            BackHandler(enabled = !isBackgrounded) { aiSummaryOpen = false; runCatching { rootFocus.requestFocus() } }
+            Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.fillMaxWidth(0.72f).fillMaxHeight(0.76f)
+                        .background(Color(0xF5141720), RoundedCornerShape(18.dp))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("B 站官方 AI 视频总结", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        BrioFocusPill("关闭", modifier = Modifier.focusRequester(aiFocus)) { aiSummaryOpen = false; runCatching { rootFocus.requestFocus() } }
+                    }
+                    when {
+                        aiSummaryLoading -> {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("正在获取官方 AI 总结...", color = Color(0xCCFFFFFF), fontSize = 14.sp)
+                            }
+                        }
+                        aiSummary?.errorHint != null -> {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(aiSummary!!.errorHint!!, color = Color(0xCCFFFFFF), fontSize = 14.sp)
+                            }
+                        }
+                        aiSummary != null -> {
+                            val sum = aiSummary!!
+                            androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                                if (sum.summary.isNotBlank()) {
+                                    item {
+                                        Text(sum.summary, color = Color(0xF0FFFFFF), fontSize = 14.sp, lineHeight = 21.sp,
+                                            modifier = Modifier.fillMaxWidth().background(Color(0xFF1C202B), RoundedCornerShape(10.dp)).padding(14.dp))
+                                    }
+                                }
+                                items(sum.points.size) { idx ->
+                                    val pt = sum.points[idx]
+                                    var f by remember { mutableStateOf(false) }
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .background(if (f) p.pink else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                            .border(1.dp, if (f) Color.White else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                            .onFocusChanged { f = it.isFocused }
+                                            .focusable()
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                                    val targetMs = pt.timestampSec * 1000L
+                                                    playerHost.seekTo(targetMs)
+                                                    currentPosMs = targetMs
+                                                    playerHost.exoPlayer.playWhenReady = true
+                                                    aiSummaryOpen = false
+                                                    showToast("已空降至 ${formatTime(targetMs)}")
+                                                    runCatching { rootFocus.requestFocus() }
+                                                    true
+                                                } else false
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(formatTime(pt.timestampSec * 1000L), color = if (f) Color.White else Color(0xFFFFD166), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(pt.content, color = Color.White, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Toast

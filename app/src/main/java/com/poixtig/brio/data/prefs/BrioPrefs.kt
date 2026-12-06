@@ -65,7 +65,9 @@ data class BrioSettings(
     val buvid4: String = "",
     val nickname: String = "",
     val searchHistory: List<String> = emptyList(),
-    val dlnaCastEnabled: Boolean = true
+    val dlnaCastEnabled: Boolean = true,
+    val subtitleEnabled: Boolean = true,
+    val sponsorBlockEnabled: Boolean = true
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
     val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
@@ -110,7 +112,9 @@ class BrioPreferences(context: Context) {
         buvid4 = sp.getString("buvid4", "").orEmpty(),
         nickname = sp.getString("nickname", "").orEmpty(),
         searchHistory = sp.getString("searchHistory", "").orEmpty().split("|").filter { it.isNotBlank() }.take(8),
-        dlnaCastEnabled = sp.getBoolean("dlnaCastEnabled", true)
+        dlnaCastEnabled = sp.getBoolean("dlnaCastEnabled", true),
+        subtitleEnabled = sp.getBoolean("subtitleEnabled", true),
+        sponsorBlockEnabled = sp.getBoolean("sponsorBlockEnabled", true)
     )
 
     fun update(transform: (BrioSettings) -> BrioSettings) {
@@ -141,6 +145,8 @@ class BrioPreferences(context: Context) {
             .putString("nickname", next.nickname)
             .putString("searchHistory", next.searchHistory.distinct().take(8).joinToString("|"))
             .putBoolean("dlnaCastEnabled", next.dlnaCastEnabled)
+            .putBoolean("subtitleEnabled", next.subtitleEnabled)
+            .putBoolean("sponsorBlockEnabled", next.sponsorBlockEnabled)
             .apply()
     }
 

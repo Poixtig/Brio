@@ -931,6 +931,16 @@ fun BrioSettingsDialog(
                     }
                 }
                 item {
+                    SettingRow("空降助手 (自动跳过恰饭)", if (settings.sponsorBlockEnabled) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(sponsorBlockEnabled = !it.sponsorBlockEnabled) }
+                    }
+                }
+                item {
+                    SettingRow("官方 CC / AI 中文字幕", if (settings.subtitleEnabled) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(subtitleEnabled = !it.subtitleEnabled) }
+                    }
+                }
+                item {
                     val aiLbl = if (settings.danmakuAiLevel == 0) "关闭" else "${settings.danmakuAiLevel} 级"
                     SettingRow("弹幕智能云屏蔽", aiLbl) {
                         val next = (settings.danmakuAiLevel + 1) % 11

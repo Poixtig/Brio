@@ -78,6 +78,33 @@ fun BrioDlnaCastPlayerScreen(
     }
     val pState by host.state.collectAsState()
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var wasPlayingBeforeStop by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    wasPlayingBeforeStop = host.state.value.isPlaying
+                    host.setPlaying(false)
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    if (wasPlayingBeforeStop) {
+                        wasPlayingBeforeStop = false
+                        host.setPlaying(true)
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    DisposableEffect(pState.isPlaying) {
+        val win = (ctx as? android.app.Activity)?.window
+        if (pState.isPlaying) win?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     DisposableEffect(Unit) {
         controller.host = host
         onDispose {

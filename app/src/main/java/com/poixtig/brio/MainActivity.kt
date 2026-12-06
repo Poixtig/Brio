@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
                                 showLogin = false
                                 showSettings = false
                                 showExitDialog = false
-                                val cleanStack = routeStack.filterNot { it is BrioRoute.DlnaCast }
+                                val cleanStack = routeStack.filterNot { it is BrioRoute.DlnaCast || it is BrioRoute.Player }
                                 routeStack = cleanStack + BrioRoute.DlnaCast(url, title.ifBlank { "投屏视频" }, System.currentTimeMillis())
                                 showToast("原生投屏已连接：${title.take(20).ifBlank { "正在播放" }}")
                             }

@@ -129,7 +129,7 @@ class BrioHomeState {
 
     val tabCache: MutableMap<String, CachedFeed> = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, CachedFeed>(32, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedFeed>?): Boolean = size > 28
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedFeed>?): Boolean = size > 6
         }
     )
     val gridState = LazyGridState()
