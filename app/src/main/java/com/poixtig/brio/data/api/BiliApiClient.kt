@@ -392,10 +392,10 @@ class BiliApiClient(
         }
     }
 
-    suspend fun searchVideos(keyword: String): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+    suspend fun searchVideos(keyword: String, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val q = BiliWbiSigner.signQuery(mapOf("search_type" to "video", "keyword" to keyword, "page" to "1"))
+            val q = BiliWbiSigner.signQuery(mapOf("search_type" to "video", "keyword" to keyword, "page" to page.toString(), "page_size" to "30"))
             val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$q"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
@@ -418,7 +418,7 @@ class BiliApiClient(
                         pubDate = o.optLong("pubdate", 0L)
                     ))
                 }
-                BrioDiagnostics.log("Search", "q=$keyword count=${out.size}")
+                BrioDiagnostics.log("Search", "q=$keyword p=$page count=${out.size}")
                 out
             }
         }
@@ -1067,7 +1067,12 @@ class BiliApiClient(
         }
     }
 
+    private val pgcConditionsCache = java.util.concurrent.ConcurrentHashMap<Int, List<BiliPgcFilterGroup>>()
+
+    fun getCachedPgcConditions(seasonType: Int): List<BiliPgcFilterGroup>? = pgcConditionsCache[seasonType]
+
     suspend fun fetchPgcConditions(seasonType: Int): Result<List<BiliPgcFilterGroup>> = withContext(Dispatchers.IO) {
+        pgcConditionsCache[seasonType]?.let { if (it.isNotEmpty()) return@withContext Result.success(it) }
         ensureBootstrap()
         runCatching {
             val url = "https://api.bilibili.com/pgc/season/index/condition?season_type=$seasonType&type=1"

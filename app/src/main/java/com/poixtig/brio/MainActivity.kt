@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -111,6 +110,14 @@ class MainActivity : ComponentActivity() {
                 showSplash = false
             }
 
+            // Proactively preload all 追番 & 影视 filter conditions in background so switching tabs is 0ms instant
+            LaunchedEffect(Unit) {
+                delay(1_200L)
+                listOf(1, 4, 2, 5, 3, 7).forEach { st ->
+                    launch { app.apiClient.fetchPgcConditions(st) }
+                }
+            }
+
             LaunchedEffect(Unit) {
                 delay(4_500L)
                 BrioUpdater.checkLatest(app.httpClient).onSuccess { availableUpdate = it }
@@ -139,7 +146,6 @@ class MainActivity : ComponentActivity() {
             BrioTheme(mode = settings.themeMode) {
                 Box(Modifier.fillMaxSize()) {
                     if (!showSplash && !showLogin && !showSettings) {
-                        Box(Modifier.fillMaxSize().focusProperties { canFocus = !showExitDialog }) {
                         when (val r = currentRoute) {
                             BrioRoute.Home -> BrioHomeScreen(
                                 app = app,
@@ -183,7 +189,6 @@ class MainActivity : ComponentActivity() {
                                 onOpenUpSpace = { mid, name -> pushRoute(BrioRoute.UpSpace(mid, name)) },
                                 onExit = { popRoute() }
                             )
-                        }
                         }
                     }
 

@@ -220,8 +220,17 @@ fun BrioUpSpaceScreen(
             BrioFocusPill("返回", modifier = Modifier.focusRequester(backFocus)) { onBack() }
         }
 
-        // Sort Bar: 最新发布 | 最多播放 | 最早发布
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Sort Bar: 最新发布 | 最多播放 | 最早发布 (with guaranteed DPAD_DOWN entry into video grid)
+        Row(
+            Modifier.onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val t = cardRequesters[0]
+                    if (t != null) { runCatching { t.requestFocus() }; true } else false
+                } else false
+            },
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text("投稿排序：", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             UpSortOrder.values().forEachIndexed { sIdx, order ->
                 BrioFocusPill(order.label, active = (upState.sortOrder == order), modifier = if (sIdx == 0) Modifier.focusRequester(sortFirstFocus) else Modifier) {
@@ -243,9 +252,9 @@ fun BrioUpSpaceScreen(
             else -> {
                 LazyVerticalGrid(
                     state = upState.gridState,
-                    columns = GridCells.Fixed(5),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                    columns = GridCells.Fixed(4),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -279,12 +288,12 @@ fun BrioUpSpaceScreen(
                                     contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                                 )
                             }
-                            Text(card.title, color = if (f) p.pink else p.textPrimary, fontSize = 12.5.sp, fontWeight = if (f) FontWeight.SemiBold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.height(32.dp))
+                            Text(card.title, color = if (f) p.pink else p.textPrimary, fontSize = 13.sp, fontWeight = if (f) FontWeight.SemiBold else FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.5.sp)
                             Text("▶ ${formatUpStat(card.viewCount)}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 10.5.sp)
                         }
                     }
                     if (upState.hasMore) {
-                        item(span = { GridItemSpan(5) }) {
+                        item(span = { GridItemSpan(4) }) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                                 if (upState.loadingMore) Text("正在加载更多投稿...", color = p.pink, fontSize = 13.sp)
                                 else BrioFocusPill("加载更多投稿") { loadMore() }

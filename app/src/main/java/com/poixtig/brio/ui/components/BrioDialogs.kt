@@ -16,6 +16,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -232,6 +234,9 @@ fun BrioSearchOverlay(
     val searchBtnFocus = remember { FocusRequester() }
     val imeFieldFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
+    val firstSuggestFocus = remember { FocusRequester() }
+    val firstHotFocus = remember { FocusRequester() }
+    val searchGridState = rememberLazyGridState()
 
     var query by remember { mutableStateOf("") }
     var filterTab by remember { mutableStateOf(SearchFilterTab.VIDEO) }
@@ -241,6 +246,10 @@ fun BrioSearchOverlay(
     var videoResults by remember { mutableStateOf<List<BiliVideoCard>>(emptyList()) }
     var pgcResults by remember { mutableStateOf<List<BiliPgcSearchItem>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var searchPage by remember { mutableIntStateOf(1) }
+    var searchHasMore by remember { mutableStateOf(true) }
+    var activeSearchKw by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
 
     val keys = remember {
@@ -277,32 +286,82 @@ fun BrioSearchOverlay(
         imeMode = false
         keyboard?.hide()
         app.preferences.update { st -> st.copy(searchHistory = (listOf(kw) + st.searchHistory.filter { it != kw }).take(8)) }
-        loading = true; err = null
+        loading = true; loadingMore = false; err = null; searchPage = 1; searchHasMore = true; activeSearchKw = kw
         scope.launch {
             if (tab == SearchFilterTab.VIDEO) {
-                app.apiClient.searchVideos(kw)
-                    .onSuccess {
-                        videoResults = it
-                        if (it.isEmpty()) err = "未找到相关视频"
+                app.apiClient.searchVideos(kw, 1)
+                    .onSuccess { firstPage ->
+                        videoResults = firstPage
+                        if (firstPage.isEmpty()) {
+                            err = "未找到相关视频"
+                            searchHasMore = false
+                        } else {
+                            // Auto-preload page 2 right away so user gets ~50-60 results seamlessly!
+                            launch {
+                                app.apiClient.searchVideos(kw, 2).onSuccess { p2 ->
+                                    if (activeSearchKw == kw && p2.isNotEmpty()) {
+                                        val seen = videoResults.map { it.bvid }.toHashSet()
+                                        val fresh = p2.filter { it.bvid !in seen }
+                                        if (fresh.isNotEmpty()) {
+                                            videoResults = videoResults + fresh
+                                            searchPage = 2
+                                        } else searchHasMore = false
+                                    }
+                                }
+                            }
+                        }
                     }
-                    .onFailure { err = it.message ?: "搜索失败" }
+                    .onFailure { err = it.message ?: "搜索失败"; searchHasMore = false }
             } else {
                 val st = if (tab == SearchFilterTab.BANGUMI) "media_bangumi" else "media_ft"
                 app.apiClient.searchPgc(kw, st)
                     .onSuccess {
                         pgcResults = it
+                        searchHasMore = false
                         if (it.isEmpty()) err = "未找到相关${tab.label}"
                     }
-                    .onFailure { err = it.message ?: "搜索失败" }
+                    .onFailure { err = it.message ?: "搜索失败"; searchHasMore = false }
             }
             loading = false
-            // Auto-move TV focus directly onto the first search result card so user can press OK immediately!
             val got = if (tab == SearchFilterTab.VIDEO) videoResults.isNotEmpty() else pgcResults.isNotEmpty()
             if (got) {
                 delay(90)
                 runCatching { firstResultFocus.requestFocus() }
             }
         }
+    }
+
+    fun loadMoreSearchVideos() {
+        if (filterTab != SearchFilterTab.VIDEO || loading || loadingMore || !searchHasMore || activeSearchKw.isBlank()) return
+        loadingMore = true
+        val targetKw = activeSearchKw
+        val nextPage = searchPage + 1
+        scope.launch {
+            try {
+                app.apiClient.searchVideos(targetKw, nextPage).onSuccess { more ->
+                    if (activeSearchKw != targetKw) return@onSuccess
+                    val seen = videoResults.map { it.bvid }.toHashSet()
+                    val fresh = more.filter { it.bvid !in seen }
+                    if (fresh.isNotEmpty()) {
+                        videoResults = videoResults + fresh
+                        searchPage = nextPage
+                    } else {
+                        searchHasMore = false
+                    }
+                }
+            } finally { loadingMore = false }
+        }
+    }
+
+    val searchNearBottom by remember {
+        derivedStateOf {
+            val last = searchGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val total = searchGridState.layoutInfo.totalItemsCount
+            total > 0 && last >= total - 6
+        }
+    }
+    LaunchedEffect(searchNearBottom, videoResults.size) {
+        if (searchNearBottom && filterTab == SearchFilterTab.VIDEO) loadMoreSearchVideos()
     }
 
     LaunchedEffect(Unit) {
@@ -418,8 +477,24 @@ fun BrioSearchOverlay(
 
             // Right results / hotwords / suggestions panel
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Filter tabs: 视频 | 番剧 | 影视
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Filter tabs: 视频 | 番剧 | 影视 (visually distinct category header with guaranteed DPAD_DOWN!)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                val target = when {
+                                    suggestions.isNotEmpty() -> firstSuggestFocus
+                                    hasAnyResults -> firstResultFocus
+                                    hotWords.isNotEmpty() -> firstHotFocus
+                                    else -> null
+                                }
+                                if (target != null) { runCatching { target.requestFocus() }; true } else false
+                            } else false
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("结果分类", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     SearchFilterTab.values().forEach { tab ->
                         BrioFocusPill(tab.label, active = (filterTab == tab)) {
                             filterTab = tab
@@ -427,12 +502,52 @@ fun BrioSearchOverlay(
                         }
                     }
                 }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
 
+                // Visually distinct Keyword Suggestions strip (separate tinted bar + 🔍 outline chips + DPAD_DOWN!)
                 if (suggestions.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(suggestions.size) { i ->
-                            val sWord = suggestions[i]
-                            BrioFocusPill(sWord) { doSearch(sWord) }
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(p.surfaceElevated, RoundedCornerShape(10.dp))
+                            .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                    val target = when {
+                                        hasAnyResults -> firstResultFocus
+                                        hotWords.isNotEmpty() -> firstHotFocus
+                                        else -> null
+                                    }
+                                    if (target != null) { runCatching { target.requestFocus() }; true } else false
+                                } else false
+                            },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.background(p.pink.copy(alpha = 0.18f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                            Text("联想词", color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                            items(suggestions.size) { i ->
+                                val sWord = suggestions[i]
+                                var sf by remember { mutableStateOf(false) }
+                                Box(
+                                    Modifier
+                                        .let { if (i == 0) it.focusRequester(firstSuggestFocus) else it }
+                                        .onFocusChanged { sf = it.isFocused }
+                                        .focusable()
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                                doSearch(sWord); true
+                                            } else false
+                                        }
+                                        .background(if (sf) p.pink else Color.Transparent, RoundedCornerShape(8.dp))
+                                        .border(1.dp, if (sf) p.pink else p.border, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text("🔍 $sWord", color = if (sf) Color.White else p.textPrimary, fontSize = 12.sp, maxLines = 1)
+                                }
+                            }
                         }
                     }
                 }
@@ -463,7 +578,7 @@ fun BrioSearchOverlay(
                             ) {
                                 items(hotWords.size) { i ->
                                     val hw = hotWords[i]
-                                    BrioFocusPill("${i + 1}. $hw", active = (i < 3), modifier = Modifier.fillMaxWidth()) {
+                                    BrioFocusPill("${i + 1}. $hw", active = (i < 3), modifier = Modifier.fillMaxWidth().let { if (i == 0) it.focusRequester(firstHotFocus) else it }) {
                                         doSearch(hw)
                                     }
                                 }
@@ -478,6 +593,7 @@ fun BrioSearchOverlay(
                         !err.isNullOrBlank() && !hasAnyResults -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textSecondary, fontSize = 14.sp) }
                         filterTab == SearchFilterTab.VIDEO -> {
                             LazyVerticalGrid(
+                                state = searchGridState,
                                 columns = GridCells.Fixed(3),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -508,9 +624,17 @@ fun BrioSearchOverlay(
                                             contentDescription = null, contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp))
                                         )
-                                        Text(item.title, color = if (f) p.pink else p.textPrimary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.height(32.dp))
+                                        Text(item.title, color = if (f) p.pink else p.textPrimary, fontSize = 12.5.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
                                         val pt = formatPubDate(item.pubDate)
                                         Text("UP · ${item.authorName}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                if (searchHasMore) {
+                                    item(span = { GridItemSpan(3) }) {
+                                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                            if (loadingMore) Text("正在加载更多搜索结果...", color = p.pink, fontSize = 12.sp)
+                                            else BrioFocusPill("加载更多视频结果") { loadMoreSearchVideos() }
+                                        }
                                     }
                                 }
                             }

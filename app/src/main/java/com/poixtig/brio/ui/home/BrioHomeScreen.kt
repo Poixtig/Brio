@@ -146,6 +146,9 @@ fun BrioHomeScreen(
     val searchFocus = remember { FocusRequester() }
     val loginFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
+    val subBarFocus = remember { FocusRequester() }
+    val favFolderFirstFocus = remember { FocusRequester() }
+    val pgcFilterFirstFocus = remember { FocusRequester() }
     val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     var upPressTimes by remember { mutableStateOf<List<Long>>(emptyList()) }
 
@@ -186,8 +189,13 @@ fun BrioHomeScreen(
     }
 
     LaunchedEffect(activePgcSeasonType) {
-                if (activePgcSeasonType != null) {
-            homeState.pgcFilterGroups = app.apiClient.fetchPgcConditions(activePgcSeasonType).getOrDefault(emptyList())
+        if (activePgcSeasonType != null) {
+            val cached = app.apiClient.getCachedPgcConditions(activePgcSeasonType)
+            if (!cached.isNullOrEmpty()) {
+                homeState.pgcFilterGroups = cached
+            } else {
+                homeState.pgcFilterGroups = app.apiClient.fetchPgcConditions(activePgcSeasonType).getOrDefault(emptyList())
+            }
         } else {
             homeState.pgcFilterGroups = emptyList()
         }
@@ -370,7 +378,7 @@ fun BrioHomeScreen(
         derivedStateOf {
             val lastIdx = homeState.gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             val total = homeState.gridState.layoutInfo.totalItemsCount
-            total > 0 && lastIdx >= total - 16
+            total > 0 && lastIdx >= total - 8
         }
     }
     val scrolledDown by remember {
@@ -408,9 +416,20 @@ fun BrioHomeScreen(
             Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val hasSubBar = (homeState.activeTab == HomeTab.ANIME || homeState.activeTab == HomeTab.CINEMA || homeState.activeTab == HomeTab.PARTITION || homeState.activeTab == HomeTab.MINE)
+
             // Apple tvOS Floating Capsule Navigation Bar
             Row(
                 Modifier.fillMaxWidth()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                            val target = if (hasSubBar) subBarFocus else cardRequesters[0]
+                            if (target != null) {
+                                runCatching { target.requestFocus() }
+                                true
+                            } else false
+                        } else false
+                    }
                     .shadow(10.dp, RoundedCornerShape(28.dp))
                     .background(p.glassNav, RoundedCornerShape(28.dp))
                     .border(1.dp, p.border, RoundedCornerShape(28.dp))
@@ -480,12 +499,21 @@ fun BrioHomeScreen(
                 }
             }
 
-            // Secondary Sub-Tabs (Tablet HD layout: 追番 / 影视 / 分区 / 我的)
+            // Secondary Sub-Tabs (Tablet HD layout: 追番 / 影视 / 分区 / 我的) with guaranteed DPAD_DOWN entry
             when (homeState.activeTab) {
                 HomeTab.ANIME -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AnimeSubTab.values().forEach { sub ->
-                            BrioFocusPill(sub.label, active = (homeState.activeAnimeSub == sub)) {
+                    Row(
+                        Modifier.onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                val t = if (homeState.pgcFilterGroups.isNotEmpty()) pgcFilterFirstFocus else cardRequesters[0]
+                                if (t != null) { runCatching { t.requestFocus() }; true } else false
+                            } else false
+                        },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AnimeSubTab.values().forEachIndexed { i, sub ->
+                            val mod = if (homeState.activeAnimeSub == sub || (i == 0 && AnimeSubTab.values().none { it == homeState.activeAnimeSub })) Modifier.focusRequester(subBarFocus) else Modifier
+                            BrioFocusPill(sub.label, active = (homeState.activeAnimeSub == sub), modifier = mod) {
                                 if (homeState.activeAnimeSub == sub) {
                                     homeState.tabCache.remove(cacheKey)
                                     homeState.refreshNonce++
@@ -495,9 +523,18 @@ fun BrioHomeScreen(
                     }
                 }
                 HomeTab.CINEMA -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CinemaSubTab.values().forEach { sub ->
-                            BrioFocusPill(sub.label, active = (homeState.activeCinemaSub == sub)) {
+                    Row(
+                        Modifier.onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                val t = if (homeState.pgcFilterGroups.isNotEmpty()) pgcFilterFirstFocus else cardRequesters[0]
+                                if (t != null) { runCatching { t.requestFocus() }; true } else false
+                            } else false
+                        },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CinemaSubTab.values().forEachIndexed { i, sub ->
+                            val mod = if (homeState.activeCinemaSub == sub || (i == 0 && CinemaSubTab.values().none { it == homeState.activeCinemaSub })) Modifier.focusRequester(subBarFocus) else Modifier
+                            BrioFocusPill(sub.label, active = (homeState.activeCinemaSub == sub), modifier = mod) {
                                 if (homeState.activeCinemaSub == sub) {
                                     homeState.tabCache.remove(cacheKey)
                                     homeState.refreshNonce++
@@ -507,10 +544,19 @@ fun BrioHomeScreen(
                     }
                 }
                 HomeTab.PARTITION -> {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(
+                        Modifier.onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                val t = cardRequesters[0]
+                                if (t != null) { runCatching { t.requestFocus() }; true } else false
+                            } else false
+                        },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         items(BiliPartition.values().size) { i ->
                             val part = BiliPartition.values()[i]
-                            BrioFocusPill(part.label, active = (homeState.activePartition == part)) {
+                            val mod = if (i == 0) Modifier.focusRequester(subBarFocus) else Modifier
+                            BrioFocusPill(part.label, active = (homeState.activePartition == part), modifier = mod) {
                                 if (homeState.activePartition == part) {
                                     homeState.tabCache.remove(cacheKey)
                                     homeState.refreshNonce++
@@ -521,9 +567,18 @@ fun BrioHomeScreen(
                 }
                 HomeTab.MINE -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MineSubTab.values().forEach { sub ->
-                                BrioFocusPill(sub.label, active = (homeState.activeMineSub == sub)) {
+                        Row(
+                            Modifier.onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                    val t = if (homeState.activeMineSub == MineSubTab.FAV && homeState.favFolders.isNotEmpty()) favFolderFirstFocus else cardRequesters[0]
+                                    if (t != null) { runCatching { t.requestFocus() }; true } else false
+                                } else false
+                            },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MineSubTab.values().forEachIndexed { i, sub ->
+                                val mod = if (homeState.activeMineSub == sub || (i == 0 && MineSubTab.values().none { it == homeState.activeMineSub })) Modifier.focusRequester(subBarFocus) else Modifier
+                                BrioFocusPill(sub.label, active = (homeState.activeMineSub == sub), modifier = mod) {
                                     if (homeState.activeMineSub == sub) {
                                         homeState.tabCache.remove(cacheKey)
                                         homeState.refreshNonce++
@@ -532,10 +587,19 @@ fun BrioHomeScreen(
                             }
                         }
                         if (homeState.activeMineSub == MineSubTab.FAV && homeState.favFolders.isNotEmpty()) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(
+                                Modifier.onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                        val t = cardRequesters[0]
+                                        if (t != null) { runCatching { t.requestFocus() }; true } else false
+                                    } else false
+                                },
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 items(homeState.favFolders.size) { fi ->
                                     val folder = homeState.favFolders[fi]
-                                    BrioFocusPill("${folder.title} (${folder.mediaCount})", active = (homeState.activeFavId == folder.id)) {
+                                    val mod = if (fi == 0) Modifier.focusRequester(favFolderFirstFocus) else Modifier
+                                    BrioFocusPill("${folder.title} (${folder.mediaCount})", active = (homeState.activeFavId == folder.id), modifier = mod) {
                                         homeState.activeFavId = folder.id
                                     }
                                 }
@@ -576,11 +640,21 @@ fun BrioHomeScreen(
                                         item { Text("综合排序", color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 4.dp)) }
                                         items(pgcOrders.size) { oi ->
                                             val (ok, ol) = pgcOrders[oi]
-                                            BrioCompactFilterChip(ol, active = (homeState.pgcOrder == ok)) { homeState.pgcOrder = ok }
+                                            BrioCompactFilterChip(ol, active = (homeState.pgcOrder == ok), modifier = if (oi == 0) Modifier.focusRequester(pgcFilterFirstFocus) else Modifier) { homeState.pgcOrder = ok }
                                         }
                                     }
-                                    homeState.pgcFilterGroups.forEach { grp ->
-                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    homeState.pgcFilterGroups.forEachIndexed { gIdx, grp ->
+                                        val isLastRow = (gIdx == homeState.pgcFilterGroups.lastIndex)
+                                        LazyRow(
+                                            Modifier.onPreviewKeyEvent { ev ->
+                                                if (isLastRow && ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                                    val t = cardRequesters[0]
+                                                    if (t != null) { runCatching { t.requestFocus() }; true } else false
+                                                } else false
+                                            },
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             item { Text("全部${grp.name}", color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 4.dp)) }
                                             items(grp.options.size) { j ->
                                                 val opt = grp.options[j]
@@ -616,10 +690,10 @@ fun BrioHomeScreen(
                 else -> {
                     LazyVerticalGrid(
                         state = homeState.gridState,
-                        columns = GridCells.Fixed(5),
-                        horizontalArrangement = Arrangement.spacedBy(11.dp),
-                        verticalArrangement = Arrangement.spacedBy(11.dp),
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
+                        columns = GridCells.Fixed(4),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         itemsIndexed(homeState.items, key = { i, v -> "${v.bvid}_$i" }, contentType = { _, _ -> "bcard" }) { idx, card ->
@@ -630,7 +704,7 @@ fun BrioHomeScreen(
                             }
                         }
                         if (homeState.hasMore) {
-                            item(span = { GridItemSpan(5) }) {
+                            item(span = { GridItemSpan(4) }) {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                                     if (homeState.loadingMore) Text("正在预加载更多视频...", color = p.pink, fontSize = 13.sp)
                                     else BrioFocusPill("加载更多视频") { triggerLoadMore() }
@@ -789,10 +863,9 @@ private fun BrioVideoCardItem(card: BiliVideoCard, modifier: Modifier = Modifier
         }
         Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                card.title, color = titleColor, fontSize = 12.sp,
+                card.title, color = titleColor, fontSize = 13.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.5.sp,
-                modifier = Modifier.height(31.dp)
+                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.5.sp
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
@@ -811,7 +884,7 @@ private fun BrioVideoCardItem(card: BiliVideoCard, modifier: Modifier = Modifier
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun BrioCompactFilterChip(label: String, active: Boolean, onClick: () -> Unit) {
+private fun BrioCompactFilterChip(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = LocalBrioPalette.current
     var focused by remember { mutableStateOf(false) }
     val bg = when {
@@ -825,7 +898,7 @@ private fun BrioCompactFilterChip(label: String, active: Boolean, onClick: () ->
         else -> p.textSecondary
     }
     Box(
-        Modifier
+        modifier
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
