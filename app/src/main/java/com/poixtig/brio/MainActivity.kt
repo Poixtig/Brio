@@ -146,6 +146,23 @@ class MainActivity : ComponentActivity() {
             BrioTheme(mode = settings.themeMode) {
                 Box(Modifier.fillMaxSize()) {
                     if (!showSplash && !showLogin && !showSettings) {
+                        // Keep active Player alive (paused, zero buffer loss) when user opens UP Space from Player!
+                        val activePlayerRoute = routeStack.lastOrNull { it is BrioRoute.Player } as? BrioRoute.Player
+                        val isPlayerUnderUpSpace = (currentRoute is BrioRoute.UpSpace && activePlayerRoute != null)
+
+                        if (activePlayerRoute != null && (currentRoute == activePlayerRoute || isPlayerUnderUpSpace)) {
+                            key(activePlayerRoute) {
+                                BrioPlayerScreen(
+                                    app = app,
+                                    initialQueue = activePlayerRoute.queue,
+                                    initialIndex = activePlayerRoute.index,
+                                    isBackgrounded = isPlayerUnderUpSpace,
+                                    onOpenUpSpace = { mid, name -> pushRoute(BrioRoute.UpSpace(mid, name)) },
+                                    onExit = { popRoute() }
+                                )
+                            }
+                        }
+
                         when (val r = currentRoute) {
                             BrioRoute.Home -> BrioHomeScreen(
                                 app = app,
@@ -173,7 +190,10 @@ class MainActivity : ComponentActivity() {
                                     app = app,
                                     upState = upSt,
                                     initialName = r.name,
-                                    onOpenPlayer = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
+                                    onOpenPlayer = { list, idx ->
+                                        // Replace any backgrounded player cleanly when starting a new video from UP space
+                                        routeStack = routeStack.filterNot { it is BrioRoute.Player } + BrioRoute.Player(list, idx)
+                                    },
                                     onBack = { popRoute() }
                                 )
                             }
@@ -183,13 +203,7 @@ class MainActivity : ComponentActivity() {
                                 onPlayQueue = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
                                 onBack = { popRoute() }
                             )
-                            is BrioRoute.Player -> BrioPlayerScreen(
-                                app = app,
-                                initialQueue = r.queue,
-                                initialIndex = r.index,
-                                onOpenUpSpace = { mid, name -> pushRoute(BrioRoute.UpSpace(mid, name)) },
-                                onExit = { popRoute() }
-                            )
+                            is BrioRoute.Player -> Unit
                         }
                     }
 

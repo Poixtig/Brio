@@ -72,6 +72,7 @@ fun BrioPgcDetailScreen(
     var err by remember { mutableStateOf<String?>(null) }
     var activeSectionIdx by remember { mutableIntStateOf(0) }
     var activeChunk by remember { mutableIntStateOf(0) }
+    var expandedExtraIds by remember(activeSeasonId) { mutableStateOf<Set<Long>>(emptySet()) }
 
     // Last watched episode & progress ratio persisted in BrioPrefs
     var lastWatch by remember(activeSeasonId) { mutableStateOf(app.preferences.getPgcProgress(activeSeasonId)) }
@@ -162,8 +163,10 @@ fun BrioPgcDetailScreen(
                 val pageEpisodes = remember(mainEpisodes, safeChunk) { mainEpisodes.subList(startIdx, endIdx) }
 
                 val resumeEpIdx = (lastWatch?.epIdx ?: 0).coerceIn(0, (mainEpisodes.size - 1).coerceAtLeast(0))
+                val resumeEpTitle = mainEpisodes.getOrNull(resumeEpIdx)?.title.orEmpty()
+                val resumeEpDisplay = if (resumeEpTitle.all { it.isDigit() || it == '.' }) "第 $resumeEpTitle 集" else resumeEpTitle
                 val resumeLabel = if (lastWatch != null && mainEpisodes.isNotEmpty()) {
-                    "继续观看 · 第 ${mainEpisodes[resumeEpIdx].title} 集"
+                    "继续观看 · $resumeEpDisplay"
                 } else {
                     "立即播放"
                 }
@@ -172,14 +175,14 @@ fun BrioPgcDetailScreen(
                 // Opens cleanly to Hero + 正片选集 (full spacious area); scroll down naturally for 特别/花絮/预告/专题!
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Fixed(4),
+                    columns = GridCells.Fixed(5),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     // 1. Compact Hero Header (full width)
-                    item(span = { GridItemSpan(4) }, key = "hero_header") {
+                    item(span = { GridItemSpan(5) }, key = "hero_header") {
                         Row(
                             Modifier.fillMaxWidth()
                                 .background(Color(0xB8181B24), RoundedCornerShape(16.dp))
@@ -228,7 +231,7 @@ fun BrioPgcDetailScreen(
 
                     // 2. Optional Series / Version Switcher (e.g. 2020版, 风起天南...)
                     if (d.seasons.size > 1) {
-                        item(span = { GridItemSpan(4) }, key = "series_row") {
+                        item(span = { GridItemSpan(5) }, key = "series_row") {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("系列版本", color = Color(0x99FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -244,7 +247,7 @@ fun BrioPgcDetailScreen(
                     }
 
                     // 3. 正片 Section Header + 20-ep Range Bar (1-20, 21-40...)
-                    item(span = { GridItemSpan(4) }, key = "main_ep_header") {
+                    item(span = { GridItemSpan(5) }, key = "main_ep_header") {
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(Modifier.width(4.dp).height(16.dp).background(p.pink, RoundedCornerShape(2.dp)))
@@ -289,16 +292,33 @@ fun BrioPgcDetailScreen(
                         }
                     }
 
-                    // 5. Extra Sections below (预告 / 特别花絮 / 虚天战记 / 修仙之旅...) — revealed naturally on scroll down!
+                    // 5. Extra Sections below (预告 / 特别花絮 / 专题...) — max 2 rows (10 items) by default + Load More toggle!
                     extraSections.forEach { sec ->
-                        item(span = { GridItemSpan(4) }, key = "sec_hdr_${sec.id}_${sec.title}") {
-                            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.width(4.dp).height(16.dp).background(Color(0xFF00AEEC), RoundedCornerShape(2.dp)))
-                                Text("${sec.title} (${sec.episodes.size})", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        val isSecExpanded = sec.id in expandedExtraIds
+                        val hasOverflow = sec.episodes.size > 10
+                        val visibleEps = if (isSecExpanded || !hasOverflow) sec.episodes else sec.episodes.take(10)
+                        item(span = { GridItemSpan(5) }, key = "sec_hdr_${sec.id}_${sec.title}") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.width(4.dp).height(16.dp).background(Color(0xFF00AEEC), RoundedCornerShape(2.dp)))
+                                    Text("${sec.title} (${sec.episodes.size})", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                }
+                                if (hasOverflow) {
+                                    BrioFocusPill(
+                                        label = if (isSecExpanded) "收起 ▲" else "加载更多 (余 ${sec.episodes.size - 10} 个) ▾",
+                                        active = isSecExpanded
+                                    ) {
+                                        expandedExtraIds = if (isSecExpanded) expandedExtraIds - sec.id else expandedExtraIds + sec.id
+                                    }
+                                }
                             }
                         }
                         val secPlayCards = toPlayCards(sec.episodes)
-                        itemsIndexed(sec.episodes, key = { i, ep -> "sec_${sec.id}_${ep.epId}_$i" }, contentType = { _, _ -> "pgc_ep" }) { eIdx, ep ->
+                        itemsIndexed(visibleEps, key = { i, ep -> "sec_${sec.id}_${ep.epId}_$i" }, contentType = { _, _ -> "pgc_ep" }) { eIdx, ep ->
                             PgcEpisodeCard(
                                 ep = ep,
                                 fallbackCover = d.coverUrl,

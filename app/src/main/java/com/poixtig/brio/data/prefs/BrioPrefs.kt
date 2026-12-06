@@ -50,6 +50,7 @@ data class BrioSettings(
     val forceH264: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val autoPlayNext: Boolean = true,
+    val skipOpEd: Boolean = true,
     val danmakuEnabled: Boolean = true,
     val danmakuOpacity: Float = 0.85f,
     val danmakuDedupMerge: Boolean = true,

@@ -835,31 +835,35 @@ private fun PgcFeaturedCarouselBanner(
     if (items.isEmpty()) return
     val p = LocalBrioPalette.current
     val ctx = LocalContext.current
-    var idx by remember(items) { mutableIntStateOf(0) }
+    val stableKey = remember(items) { items.joinToString(",") { it.seasonId.toString() } }
+    var idx by remember(stableKey) { mutableIntStateOf(0) }
     var focused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(items, focused) {
+    LaunchedEffect(stableKey, focused) {
         if (items.size <= 1 || focused) return@LaunchedEffect
         while (true) {
-            delay(5_000L)
+            delay(4_500L)
             idx = (idx + 1) % items.size
         }
     }
 
     val cur = items[idx.coerceIn(0, items.lastIndex)]
-    val imgReq = remember(cur.coverUrl) {
-        ImageRequest.Builder(ctx).data(cur.coverUrl).size(640, 360).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+    val posterReq = remember(cur.coverUrl) {
+        ImageRequest.Builder(ctx).data(cur.coverUrl).size(300, 400).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+    }
+    val bgReq = remember(cur.coverUrl) {
+        ImageRequest.Builder(ctx).data(cur.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
     }
     val scale by animateFloatAsState(if (focused) 1.015f else 1f, spring(0.78f, Spring.StiffnessMediumLow), label = "car_sc")
 
     Box(
         Modifier
             .fillMaxWidth()
-            .height(148.dp)
+            .height(210.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(14.dp))
-            .background(p.surface)
-            .border(if (focused) 2.2.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF151823))
+            .border(if (focused) 2.4.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(16.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
@@ -873,45 +877,94 @@ private fun PgcFeaturedCarouselBanner(
                 } else false
             }
     ) {
-        AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        // Soft atmospheric backdrop (never squishes the real poster!)
+        AsyncImage(
+            model = bgReq,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.24f }
+        )
         Box(
             Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(listOf(Color(0xEB10121A), Color(0xBA10121A), Color(0x3310121A)))
+                Brush.horizontalGradient(listOf(Color(0xE6121520), Color(0xCC151926), Color(0x99151926)))
             )
         )
         Row(
             Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.background(p.pink, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                        Text("精选推荐", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (cur.badge.isNotBlank()) {
-                        Box(Modifier.background(Color(0x44FFFFFF), RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                            Text(cur.badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+            // Left: Full un-cropped crisp 3:4 portrait poster!
+            AsyncImage(
+                model = posterReq,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(136.dp)
+                    .height(182.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0x22FFFFFF))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
+            )
+            // Right: Spacious Title, Badges, Score, Description & Carousel Dots
+            Column(
+                Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.background(p.pink, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Text("精选轮播 ${idx + 1}/${items.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (cur.badge.isNotBlank()) {
+                            Box(Modifier.background(Color(0x38FFFFFF), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                Text(cur.badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        if (cur.score.isNotBlank()) {
+                            Box(Modifier.background(Color(0x33FFB84D), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                Text(cur.score, color = Color(0xFFFFC857), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
-                    if (cur.score.isNotBlank()) {
-                        Text(cur.score, color = Color(0xFFFFC857), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Text(cur.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    cur.desc.ifBlank { "按确认键进入剧集详情 · 左右键切换精选" },
-                    color = Color(0xCCFFFFFF), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                items.indices.forEach { di ->
-                    Box(
-                        Modifier
-                            .width(if (di == idx) 18.dp else 6.dp)
-                            .height(6.dp)
-                            .background(if (di == idx) p.pink else Color(0x66FFFFFF), RoundedCornerShape(999.dp))
+                    Text(
+                        cur.title,
+                        color = Color.White,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        cur.desc.ifBlank { "高分热门精选剧集，按确认键直达剧集详情" },
+                        color = Color(0xCCFFFFFF),
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "按确认键进入详情 · 左右键切换精选",
+                        color = if (focused) p.pink else Color(0x99FFFFFF),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        items.indices.forEach { di ->
+                            Box(
+                                Modifier
+                                    .width(if (di == idx) 22.dp else 7.dp)
+                                    .height(7.dp)
+                                    .background(if (di == idx) p.pink else Color(0x55FFFFFF), RoundedCornerShape(999.dp))
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -89,7 +89,11 @@ data class BiliStreamOption(
 
 data class BiliPlayBundle(
     val streams: List<BiliStreamOption>,
-    val resumeMs: Long = 0L
+    val resumeMs: Long = 0L,
+    val opStartMs: Long = 0L,
+    val opEndMs: Long = 0L,
+    val edStartMs: Long = 0L,
+    val edEndMs: Long = 0L
 )
 
 data class BiliQrSession(val qrcodeKey: String, val qrUrl: String)
@@ -984,31 +988,63 @@ class BiliApiClient(
                     }
                 }
                 parentAreaId == 0 -> {
-                    val url = "https://api.live.bilibili.com/xlive/web-interface/v1/webMain/getMoreRecList?platform=web"
-                    httpClient.newCall(liveHeaders(url)).execute().use { resp ->
-                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                        val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")
-                        val arr = data?.optJSONArray("recommend_room_list") ?: return@use emptyList()
-                        val out = ArrayList<BiliVideoCard>(arr.length())
-                        for (i in 0 until arr.length()) {
-                            val o = arr.optJSONObject(i) ?: continue
-                            val rid = o.optLong("roomid", 0L)
-                            if (rid <= 0L) continue
-                            out.add(BiliVideoCard(
-                                bvid = "live_$rid",
-                                title = o.optString("title"),
-                                coverUrl = o.optString("cover").ifBlank { o.optString("keyframe") }.fixHttps(),
-                                authorName = o.optString("uname"),
-                                authorMid = o.optLong("uid", 0L),
-                                viewCount = o.optLong("online", 0L),
-                                isLive = true,
-                                liveRoomId = rid,
-                                liveAreaName = o.optString("area_v2_name").ifBlank { o.optString("area_v2_parent_name") }
-                            ))
+                    val out = ArrayList<BiliVideoCard>(28)
+                    val seen = HashSet<Long>()
+                    if (page == 1) {
+                        runCatching {
+                            val recUrl = "https://api.live.bilibili.com/xlive/web-interface/v1/webMain/getMoreRecList?platform=web"
+                            httpClient.newCall(liveHeaders(recUrl)).execute().use { resp ->
+                                if (resp.isSuccessful) {
+                                    val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("recommend_room_list")
+                                    if (arr != null) {
+                                        for (i in 0 until arr.length()) {
+                                            val o = arr.optJSONObject(i) ?: continue
+                                            val rid = o.optLong("roomid", 0L)
+                                            if (rid <= 0L || !seen.add(rid)) continue
+                                            out.add(BiliVideoCard(
+                                                bvid = "live_$rid",
+                                                title = o.optString("title"),
+                                                coverUrl = o.optString("cover").ifBlank { o.optString("keyframe") }.fixHttps(),
+                                                authorName = o.optString("uname"),
+                                                authorMid = o.optLong("uid", 0L),
+                                                viewCount = o.optLong("online", 0L),
+                                                isLive = true,
+                                                liveRoomId = rid,
+                                                liveAreaName = o.optString("area_v2_name").ifBlank { o.optString("area_v2_parent_name") }
+                                            ))
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        BrioDiagnostics.log("Live", "Recommend count=${out.size}")
-                        out
                     }
+                    // Always top up with global hot live rooms (parent_area_id=0) so 推荐直播 is always full & supports paging!
+                    val hotUrl = "https://api.live.bilibili.com/room/v1/Area/getRoomList?parent_area_id=0&area_id=0&page=$page&page_size=24&sort_type=online"
+                    httpClient.newCall(liveHeaders(hotUrl)).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data")
+                            if (arr != null) {
+                                for (i in 0 until arr.length()) {
+                                    val o = arr.optJSONObject(i) ?: continue
+                                    val rid = o.optLong("roomid", 0L)
+                                    if (rid <= 0L || !seen.add(rid)) continue
+                                    out.add(BiliVideoCard(
+                                        bvid = "live_$rid",
+                                        title = o.optString("title"),
+                                        coverUrl = o.optString("user_cover").ifBlank { o.optString("system_cover") }.ifBlank { o.optString("cover") }.fixHttps(),
+                                        authorName = o.optString("uname"),
+                                        authorMid = o.optLong("uid", 0L),
+                                        viewCount = o.optLong("online", 0L),
+                                        isLive = true,
+                                        liveRoomId = rid,
+                                        liveAreaName = o.optString("area_name").ifBlank { o.optString("parent_name") }
+                                    ))
+                                }
+                            }
+                        }
+                    }
+                    BrioDiagnostics.log("Live", "Recommend p=$page count=${out.size}")
+                    out
                 }
                 else -> {
                     val url = "https://api.live.bilibili.com/room/v1/Area/getRoomList?parent_area_id=$parentAreaId&area_id=0&page=$page&page_size=24&sort_type=online"
@@ -1501,8 +1537,22 @@ class BiliApiClient(
                     }
                 }
                 if (out.isEmpty()) error("未解析到可用 PGC 播放流")
-                BrioDiagnostics.log("Player", "PGC PlayUrl ok epId=$epId streams=${out.size}")
-                BiliPlayBundle(out, 0L)
+                var opS = 0L; var opE = 0L; var edS = 0L; var edE = 0L
+                val clips = data.optJSONArray("clip_info_list")
+                if (clips != null) {
+                    for (ci in 0 until clips.length()) {
+                        val c = clips.optJSONObject(ci) ?: continue
+                        val ct = c.optString("clipType").uppercase()
+                        val stMs = c.optLong("start", 0L) * 1000L
+                        val enMs = c.optLong("end", 0L) * 1000L
+                        if (enMs > stMs) {
+                            if (ct.contains("OP")) { opS = stMs; opE = enMs }
+                            else if (ct.contains("ED")) { edS = stMs; edE = enMs }
+                        }
+                    }
+                }
+                BrioDiagnostics.log("Player", "PGC PlayUrl ok epId=$epId streams=${out.size} op=${opS/1000}-${opE/1000}s ed=${edS/1000}-${edE/1000}s")
+                BiliPlayBundle(out, 0L, opS, opE, edS, edE)
             }
         }
     }

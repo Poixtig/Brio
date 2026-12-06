@@ -81,6 +81,7 @@ fun BrioPlayerScreen(
     app: BrioApp,
     initialQueue: List<BiliVideoCard>,
     initialIndex: Int,
+    isBackgrounded: Boolean = false,
     onOpenUpSpace: (Long, String) -> Unit,
     onExit: () -> Unit
 ) {
@@ -110,6 +111,7 @@ fun BrioPlayerScreen(
     var menuDrawerOpen by remember { mutableStateOf(false) }
     var detailSheetOpen by remember { mutableStateOf(false) }
     var collectionSheetOpen by remember { mutableStateOf(false) }
+    var pagePickerOpen by remember { mutableStateOf(false) }
     var commentDrawerOpen by remember { mutableStateOf(false) }
     var coinDialogOpen by remember { mutableStateOf(false) }
     var favDialogOpen by remember { mutableStateOf(false) }
@@ -138,6 +140,11 @@ fun BrioPlayerScreen(
     var udHoldJob by remember { mutableStateOf<Job?>(null) }
     var udConsumedAsLongPress by remember { mutableStateOf(false) }
     var activeCid by remember { mutableLongStateOf(0L) }
+    var opStartMs by remember { mutableLongStateOf(0L) }
+    var opEndMs by remember { mutableLongStateOf(0L) }
+    var edStartMs by remember { mutableLongStateOf(0L) }
+    var skippedOpThisEp by remember { mutableStateOf(false) }
+    var skippedEdThisEp by remember { mutableStateOf(false) }
     val loadedDmSegs = remember { mutableSetOf<Int>() }
 
     fun showToast(m: String) {
@@ -197,6 +204,19 @@ fun BrioPlayerScreen(
     }
     val playerState by playerHost.state.collectAsState()
 
+    var wasPlayingBeforeBg by remember { mutableStateOf(false) }
+    LaunchedEffect(isBackgrounded) {
+        if (isBackgrounded) {
+            wasPlayingBeforeBg = playerHost.exoPlayer.playWhenReady
+            playerHost.exoPlayer.playWhenReady = false
+        } else {
+            if (wasPlayingBeforeBg) playerHost.exoPlayer.playWhenReady = true
+            delay(50)
+            if (pausedBarVisible) runCatching { pauseFirstFocus.requestFocus() }
+            else runCatching { rootFocus.requestFocus() }
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose { webMaskSession?.clear(); webMaskSession = null; playerHost.releaseSafely() }
     }
@@ -206,7 +226,7 @@ fun BrioPlayerScreen(
         val card = queue.getOrNull(currentIdx) ?: return@LaunchedEffect
         loadingHint = "正在加载：${card.title.take(18)}"
         pausedBarVisible = false
-        detailSheetOpen = false; collectionSheetOpen = false
+        detailSheetOpen = false; collectionSheetOpen = false; pagePickerOpen = false
         seekPreviewMs = -1L
         relatedVideos = emptyList()
         liked = false; coinCount = 0; favoured = false
@@ -243,6 +263,11 @@ fun BrioPlayerScreen(
             .onFailure { loadingHint = "解析失败：${it.message}"; showToast("解析失败：${it.message}") }
             .getOrNull() ?: return@LaunchedEffect
         streams = bundle.streams
+        opStartMs = bundle.opStartMs
+        opEndMs = bundle.opEndMs
+        edStartMs = bundle.edStartMs
+        skippedOpThisEp = false
+        skippedEdThisEp = false
         val pickedIdx = playerHost.pickBestStreamIndex(bundle.streams, settings.qualityPref)
         activeStreamIdx = pickedIdx
         activeBackupIdx = 0
@@ -346,6 +371,17 @@ fun BrioPlayerScreen(
                 playerHost.sampleRealtimeSpeed()
             }
             tick++
+            if (settings.skipOpEd && playerState.isPlaying) {
+                if (!skippedOpThisEp && opEndMs > opStartMs + 2_000L && posNow in opStartMs until (opEndMs - 1_500L)) {
+                    skippedOpThisEp = true
+                    playerHost.seekTo(opEndMs)
+                    showToast("已自动跳过片头")
+                } else if (!skippedEdThisEp && edStartMs > 10_000L && posNow >= edStartMs && currentIdx + 1 < queue.size) {
+                    skippedEdThisEp = true
+                    showToast("已自动跳过片尾，即将播放下一集")
+                    currentIdx++
+                }
+            }
             val cidNow = activeCid
             if (cidNow > 0L) {
                 val curSeg = ((posNow / 360_000L).toInt() + 1).coerceAtLeast(1)
@@ -379,7 +415,7 @@ fun BrioPlayerScreen(
     }
 
     // Layered BACK handling + Double-press BACK confirmation to exit playback
-    BackHandler(enabled = true) {
+    BackHandler(enabled = !isBackgrounded) {
         when {
             coinDialogOpen -> coinDialogOpen = false
             favDialogOpen -> favDialogOpen = false
@@ -737,6 +773,19 @@ fun BrioPlayerScreen(
                             playerHost.exoPlayer.playWhenReady = true
                             scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
                         }
+                        val pagesList = detail?.pages.orEmpty()
+                        if (pagesList.size > 1) {
+                            BrioFocusPill("选集 P${activeEpIdx + 1}/${pagesList.size}", active = true) {
+                                pausedBarVisible = false
+                                pagePickerOpen = true
+                            }
+                        }
+                        if (detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
+                            BrioFocusPill("合集 (${detail!!.ugcSeasonEpisodes.size})") {
+                                pausedBarVisible = false
+                                collectionSheetOpen = true
+                            }
+                        }
                         if (curCard?.isPgc != true) {
                             Box(Modifier.width(1.dp).height(18.dp).background(Color(0x30FFFFFF)))
                             BrioInteractIconButton(
@@ -774,13 +823,7 @@ fun BrioPlayerScreen(
                     }
                     // Right: Comments, Detail, Prev/Next, Danmaku & Settings
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
-                                    BrioFocusPill("合集 (${detail!!.ugcSeasonEpisodes.size})") {
-                                        pausedBarVisible = false
-                                        collectionSheetOpen = true
-                                    }
-                                }
-                                BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true }
+                        BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true }
                         BrioFocusPill("详情") { pausedBarVisible = false; detailSheetOpen = true }
                         BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } }
                         BrioFocusPill("下一条") { if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } }
@@ -1161,6 +1204,65 @@ fun BrioPlayerScreen(
             )
         }
 
+        if (pagePickerOpen && (detail?.pages?.size ?: 0) > 1) {
+            val pages = detail!!.pages
+            val pgFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { delay(60); runCatching { pgFocus.requestFocus() } }
+            BackHandler(enabled = !isBackgrounded) { pagePickerOpen = false; runCatching { rootFocus.requestFocus() } }
+            Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.fillMaxWidth(0.72f).fillMaxHeight(0.74f)
+                        .background(Color(0xF5141720), RoundedCornerShape(18.dp))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("分P选集 (共 ${pages.size} P)", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        BrioFocusPill("关闭") { pagePickerOpen = false; runCatching { rootFocus.requestFocus() } }
+                    }
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(pages.size) { pIdx ->
+                            val pg = pages[pIdx]
+                            val isCur = (pIdx == activeEpIdx)
+                            var f by remember { mutableStateOf(false) }
+                            Row(
+                                (if (pIdx == activeEpIdx) Modifier.focusRequester(pgFocus) else Modifier)
+                                    .fillMaxWidth()
+                                    .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                    .border(1.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                    .onFocusChanged { f = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            activeEpIdx = pIdx
+                                            pagePickerOpen = false
+                                            true
+                                        } else false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "P${pg.page}  ${pg.partTitle.ifBlank { "第 ${pg.page} 集" }}",
+                                    color = Color.White, fontSize = 13.5.sp, fontWeight = if (isCur || f) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    if (isCur) "播放中" else formatTime(pg.durationSec * 1000L),
+                                    color = if (f) Color.White else if (isCur) p.pink else Color(0xAAFFFFFF),
+                                    fontSize = 11.5.sp, fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (collectionSheetOpen && detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
             val eps = detail!!.ugcSeasonEpisodes
             val colTitle = detail!!.ugcSeasonTitle.ifBlank { "视频合集" }
