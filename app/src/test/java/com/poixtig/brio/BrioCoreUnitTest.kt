@@ -4,6 +4,8 @@ import com.poixtig.brio.data.api.BiliPlayerExtras
 import com.poixtig.brio.data.api.BiliSubtitleCue
 import com.poixtig.brio.data.api.BiliWbiSigner
 import com.poixtig.brio.diag.BrioDiagnostics
+import com.poixtig.brio.player.BrioCdnHealthTracker
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -53,5 +55,28 @@ class BrioCoreUnitTest {
         assertTrue(summary.contains("errors=1"))
         assertTrue(summary.contains("webMasks=1"))
         assertTrue(summary.contains("sponsorHits=1"))
+    }
+
+    @Test
+    fun cdnHealthTrackerDemotesFailedHostAndClassifiesDecodeVsNetworkErrors() {
+        BrioCdnHealthTracker.reset()
+        val u1 = "https://upos-sz-bad.bilivideo.com/stream.m4s"
+        val u2 = "https://upos-sz-good.bilivideo.com/stream.m4s"
+        val t0 = 2_000_000L
+
+        assertEquals(listOf(u1, u2), BrioCdnHealthTracker.rankUrls(listOf(u1, u2), t0))
+        BrioCdnHealthTracker.recordFailure(u1, t0)
+        assertEquals(listOf(u2, u1), BrioCdnHealthTracker.rankUrls(listOf(u1, u2), t0 + 1_000L))
+        assertEquals(listOf(u1, u2), BrioCdnHealthTracker.rankUrls(listOf(u1, u2), t0 + BrioCdnHealthTracker.PENALTY_TTL_MS + 1L))
+
+        BrioCdnHealthTracker.recordFailure(u1, t0)
+        BrioCdnHealthTracker.recordSuccess(u1)
+        assertEquals(0, BrioCdnHealthTracker.penaltyScore(u1, t0 + 500L))
+
+        assertTrue(BrioCdnHealthTracker.isDecodeError("ERROR_CODE_DECODING_FAILED | MediaCodecVideoRenderer"))
+        assertTrue(BrioCdnHealthTracker.isDecodeError("ERROR_CODE_AUDIO_TRACK_INIT_FAILED"))
+        assertFalse(BrioCdnHealthTracker.isDecodeError("ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT"))
+        assertFalse(BrioCdnHealthTracker.isDecodeError("ERROR_CODE_IO_BAD_HTTP_STATUS"))
+        BrioCdnHealthTracker.reset()
     }
 }

@@ -1,9 +1,9 @@
 {
-  "tag": "v1.5.0",
-  "version": "1.5.0",
-  "versionName": "1.5.0",
-  "versionCode": 25,
-  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.5.0/Brio-TV-v1.5.0-armeabi-v7a-release.apk",
-  "notes": "Brio TV v1.5.0 工程质量与本地诊断升级：\n1. 诊断报告顶部新增纯本地 QoE 汇总（起播次数、播放切线/报错数、官方人像蒙版命中数、空降助手命中数，零云端上报）；\n2. 补齐核心单元测试（WBI 签名、官方 CC 字幕二分检索、QoE 统计）并接入 GitHub Actions 自动单测门禁，单测全过才发版。",
-  "releaseNotes": "Brio TV v1.5.0 工程质量与本地诊断升级：\n1. 诊断报告顶部新增纯本地 QoE 汇总（起播次数、播放切线/报错数、官方人像蒙版命中数、空降助手命中数，零云端上报）；\n2. 补齐核心单元测试（WBI 签名、官方 CC 字幕二分检索、QoE 统计）并接入 GitHub Actions 自动单测门禁，单测全过才发版。"
+  "tag": "v1.6.0",
+  "version": "1.6.0",
+  "versionName": "1.6.0",
+  "versionCode": 26,
+  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.6.0/Brio-TV-v1.6.0-armeabi-v7a-release.apk",
+  "notes": "Brio TV v1.6.0 弱网抗卡顿、直播追帧与焦点体验升级：\n1. 新增纯内存坏 CDN 节点短时自动避让（5 分钟滑窗罚分，成功起播清零），点播与直播起播自动避开慢节点，并按错误类型分流：网络/IO 报错优先切健康备用 CDN，解码报错优先切兼容编码与标准 AAC 音轨；\n2. 直播流接入 Media3 LiveConfiguration（目标延迟 2.5s，0.97x–1.06x 无感柔性追帧），卡顿后自动追回实时进度；\n3. 拆分 Coil 低优先级网络调度器并配置 48 MB 磁盘缓存与忽略短过期头，切 Tab 封面秒出且不抢视频起播带宽；\n4. 首页新增按 Tab 记忆的卡片焦点索引，从播放页返回时自动滚动并精准恢复遥控器焦点；\n5. 补齐 CDN 健康度与错误分流单元测试并纳入 CI 自动单测门禁。",
+  "releaseNotes": "Brio TV v1.6.0 弱网抗卡顿、直播追帧与焦点体验升级：\n1. 新增纯内存坏 CDN 节点短时自动避让（5 分钟滑窗罚分，成功起播清零），点播与直播起播自动避开慢节点，并按错误类型分流：网络/IO 报错优先切健康备用 CDN，解码报错优先切兼容编码与标准 AAC 音轨；\n2. 直播流接入 Media3 LiveConfiguration（目标延迟 2.5s，0.97x–1.06x 无感柔性追帧），卡顿后自动追回实时进度；\n3. 拆分 Coil 低优先级网络调度器并配置 48 MB 磁盘缓存与忽略短过期头，切 Tab 封面秒出且不抢视频起播带宽；\n4. 首页新增按 Tab 记忆的卡片焦点索引，从播放页返回时自动滚动并精准恢复遥控器焦点；\n5. 补齐 CDN 健康度与错误分流单元测试并纳入 CI 自动单测门禁。"
 }

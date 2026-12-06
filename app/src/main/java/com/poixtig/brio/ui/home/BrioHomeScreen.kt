@@ -117,6 +117,7 @@ class BrioHomeState {
     var errorMsg by mutableStateOf<String?>(null)
     var loadedKey by mutableStateOf("")
     var lastClickedIndex by mutableIntStateOf(-1)
+    val lastClickedIndexByTab = mutableMapOf<String, Int>()
 
     // Horizontal PGC Filter state
     var pgcFilters by mutableStateOf<Map<String, String>>(emptyMap())
@@ -193,9 +194,22 @@ fun BrioHomeScreen(
 
     LaunchedEffect(Unit) {
         delay(70)
+        val curKey = homeState.buildCacheKey(settings.isLoggedIn)
         val total = if (isPosterGrid) homeState.pgcItems.size else homeState.items.size
-        if (homeState.lastClickedIndex in 0 until total) {
-            runCatching { cardRequesters[homeState.lastClickedIndex]?.requestFocus() }
+        val targetIdx = homeState.lastClickedIndexByTab[curKey] ?: homeState.lastClickedIndex
+        if (targetIdx in 0 until total) {
+            val hasPgcBanner = isPosterGrid && homeState.activeTab == HomeTab.PGC && homeState.pgcItems.size >= 3 && homeState.expandedFilterField == null
+            val gridPos = targetIdx + if (hasPgcBanner) 1 else 0
+            val visible = homeState.gridState.layoutInfo.visibleItemsInfo.any { it.index == gridPos }
+            if (!visible) {
+                runCatching { homeState.gridState.scrollToItem(gridPos) }
+                delay(60)
+            }
+            val focused = runCatching { cardRequesters[targetIdx]?.requestFocus() }.isSuccess && cardRequesters[targetIdx] != null
+            if (!focused) {
+                delay(80)
+                runCatching { cardRequesters[targetIdx]?.requestFocus() }
+            }
         } else if (total == 0) {
             runCatching { tabRequesters[0].requestFocus() }
         }
@@ -667,6 +681,7 @@ fun BrioHomeScreen(
                             val req = cardRequesters.getOrPut(idx) { FocusRequester() }
                             HomePgcPosterCard(item, Modifier.focusRequester(req)) {
                                 homeState.lastClickedIndex = idx
+                                homeState.lastClickedIndexByTab[cacheKey] = idx
                                 onOpenPgc(item.seasonId)
                             }
                         }
@@ -692,6 +707,7 @@ fun BrioHomeScreen(
                             val req = cardRequesters.getOrPut(idx) { FocusRequester() }
                             HomeVideoCard(item, Modifier.focusRequester(req)) {
                                 homeState.lastClickedIndex = idx
+                                homeState.lastClickedIndexByTab[cacheKey] = idx
                                 onOpenPlayer(homeState.items, idx)
                             }
                         }

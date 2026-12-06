@@ -35,6 +35,58 @@ import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.OkHttpClient
 import java.util.concurrent.atomic.AtomicLong
 
+
+object BrioCdnHealthTracker {
+    const val PENALTY_TTL_MS: Long = 5L * 60L * 1000L
+    private data class Entry(val score: Int, val lastFailMs: Long)
+    private val entries = java.util.concurrent.ConcurrentHashMap<String, Entry>()
+
+    fun extractHost(url: String): String {
+        if (url.isBlank()) return ""
+        return runCatching { java.net.URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+    }
+
+    fun recordFailure(url: String, nowMs: Long = System.currentTimeMillis()) {
+        val host = extractHost(url)
+        if (host.isBlank()) return
+        entries.compute(host) { _, old ->
+            val base = if (old != null && nowMs - old.lastFailMs <= PENALTY_TTL_MS) old.score else 0
+            Entry((base + 1).coerceAtMost(5), nowMs)
+        }
+    }
+
+    fun recordSuccess(url: String) {
+        val host = extractHost(url)
+        if (host.isNotBlank()) entries.remove(host)
+    }
+
+    fun penaltyScore(url: String, nowMs: Long = System.currentTimeMillis()): Int {
+        val host = extractHost(url)
+        if (host.isBlank()) return 0
+        val e = entries[host] ?: return 0
+        if (nowMs - e.lastFailMs > PENALTY_TTL_MS) {
+            entries.remove(host, e)
+            return 0
+        }
+        return e.score
+    }
+
+    fun rankUrls(urls: List<String>, nowMs: Long = System.currentTimeMillis()): List<String> {
+        val clean = urls.filter { it.isNotBlank() }.distinct()
+        if (clean.size <= 1) return clean
+        return clean.withIndex()
+            .sortedWith(compareBy<IndexedValue<String>> { penaltyScore(it.value, nowMs) }.thenBy { it.index })
+            .map { it.value }
+    }
+
+    fun isDecodeError(detail: String): Boolean {
+        val u = detail.uppercase()
+        return u.contains("DECOD") || u.contains("MEDIACODEC") || u.contains("AUDIO_TRACK") || u.contains("PARSING_CONTAINER")
+    }
+
+    fun reset() { entries.clear() }
+}
+
 data class BrioPlayerState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
@@ -117,6 +169,8 @@ class BrioPlayerHost(
     val state: StateFlow<BrioPlayerState> = _state.asStateFlow()
 
     private var surfaceView: SurfaceView? = null
+    @Volatile private var lastVideoUrl: String = ""
+    @Volatile private var lastAudioUrl: String = ""
 
     init {
         exoPlayer.addListener(object : Player.Listener {
@@ -137,6 +191,10 @@ class BrioPlayerHost(
                 }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    BrioCdnHealthTracker.recordSuccess(lastVideoUrl)
+                    BrioCdnHealthTracker.recordSuccess(lastAudioUrl)
+                }
                 _state.value = _state.value.copy(isPlaying = isPlaying)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -155,7 +213,10 @@ class BrioPlayerHost(
                     if (c1 != null) append(" | ${c1.javaClass.simpleName}: ${c1.message?.take(80)}")
                     if (c2 != null) append(" -> ${c2.javaClass.simpleName}: ${c2.message?.take(60)}")
                 }
-                BrioDiagnostics.log("Player", "Error $detail")
+                if (!BrioCdnHealthTracker.isDecodeError(detail)) {
+                    BrioCdnHealthTracker.recordFailure(lastVideoUrl)
+                }
+                BrioDiagnostics.log("Player", "Error $detail host=${BrioCdnHealthTracker.extractHost(lastVideoUrl)}")
                 _state.value = _state.value.copy(errorMsg = detail, isBuffering = false)
                 onErrorFallback(detail)
             }
@@ -221,16 +282,20 @@ class BrioPlayerHost(
         _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = speed, realtimeBytesPerSec = 0L)
         lastSampleBytes = transferredBytes.get()
         lastSampleTimeMs = SystemClock.elapsedRealtime()
+        val rankedV = BrioCdnHealthTracker.rankUrls(listOf(option.videoUrl) + option.backupVideoUrls)
         val vUrl = when {
             useAltCodec && option.altVideoUrl.isNotBlank() -> option.altVideoUrl
-            backupIdx == 0 -> option.videoUrl
-            else -> option.backupVideoUrls.getOrElse(backupIdx - 1) { option.videoUrl }
+            rankedV.isNotEmpty() -> rankedV[backupIdx.coerceIn(0, rankedV.lastIndex)]
+            else -> option.videoUrl
         }
+        val rankedA = BrioCdnHealthTracker.rankUrls(listOf(option.audioUrl) + option.backupAudioUrls)
         val aUrl = when {
             forceStandardAudio && option.backupAudioUrls.isNotEmpty() -> option.backupAudioUrls.last()
-            backupIdx == 0 -> option.audioUrl
-            else -> option.backupAudioUrls.getOrElse(backupIdx - 1) { option.audioUrl }
+            rankedA.isNotEmpty() -> rankedA[backupIdx.coerceIn(0, rankedA.lastIndex)]
+            else -> option.audioUrl
         }
+        lastVideoUrl = vUrl
+        lastAudioUrl = aUrl
         val vHost = runCatching { Uri.parse(vUrl).host.orEmpty() }.getOrDefault("")
         val cid = if (useAltCodec && option.altCodecId > 0) option.altCodecId else option.codecId
         BrioDiagnostics.log("Player", "Start qn=${option.qn} codec=$cid durl=${option.isDurlFallback} host=$vHost bIdx=$backupIdx alt=$useAltCodec")
@@ -251,11 +316,25 @@ class BrioPlayerHost(
         _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = 1.0f, realtimeBytesPerSec = 0L, durationMs = 0L)
         lastSampleBytes = transferredBytes.get()
         lastSampleTimeMs = SystemClock.elapsedRealtime()
-        val url = if (backupIdx == 0) option.videoUrl else option.backupVideoUrls.getOrElse(backupIdx - 1) { option.videoUrl }
+        val rankedLive = BrioCdnHealthTracker.rankUrls(listOf(option.videoUrl) + option.backupVideoUrls)
+        val url = if (rankedLive.isNotEmpty()) rankedLive[backupIdx.coerceIn(0, rankedLive.lastIndex)] else option.videoUrl
+        lastVideoUrl = url
+        lastAudioUrl = ""
         val isHls = url.contains(".m3u8", ignoreCase = true)
         val hostName = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
         BrioDiagnostics.log("Live", "Start hls=$isHls qn=${option.qn} host=$hostName bIdx=$backupIdx")
-        val mediaItem = MediaItem.fromUri(Uri.parse(url))
+        val mediaItem = MediaItem.Builder()
+            .setUri(Uri.parse(url))
+            .setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(2_500L)
+                    .setMinOffsetMs(1_500L)
+                    .setMaxOffsetMs(5_000L)
+                    .setMinPlaybackSpeed(0.97f)
+                    .setMaxPlaybackSpeed(1.06f)
+                    .build()
+            )
+            .build()
         val source = if (isHls) {
             HlsMediaSource.Factory(liveDataSourceFactory).createMediaSource(mediaItem)
         } else {

@@ -183,7 +183,14 @@ fun BrioPlayerScreen(
             onErrorFallback = { err ->
                 val host = hostRef[0]
                 val curOpt = streams.getOrNull(activeStreamIdx)
-                if (host != null && curOpt != null && !triedAltCodec && curOpt.altVideoUrl.isNotBlank()) {
+                val isDecodeErr = com.poixtig.brio.player.BrioCdnHealthTracker.isDecodeError(err)
+                val canTryBackupCdn = host != null && curOpt != null && activeBackupIdx < curOpt.backupVideoUrls.size.coerceAtMost(2)
+                if (!isDecodeErr && canTryBackupCdn) {
+                    activeBackupIdx++
+                    showToast("切换健康备用线路重试中...")
+                    if (queue.getOrNull(currentIdx)?.isLive == true) host!!.playLiveStream(curOpt!!, activeBackupIdx)
+                    else host!!.playStream(curOpt!!, host.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx, useAltCodec = triedAltCodec, forceStandardAudio = triedAacAudioFallback)
+                } else if (host != null && curOpt != null && !triedAltCodec && curOpt.altVideoUrl.isNotBlank()) {
                     triedAltCodec = true
                     activeBackupIdx = 0
                     showToast("自动切换同画质兼容编码重试中...")
@@ -192,11 +199,11 @@ fun BrioPlayerScreen(
                     triedAacAudioFallback = true
                     showToast("切换标准 AAC 音轨保画质重试中...")
                     host.playStream(curOpt, host.exoPlayer.currentPosition, settings.playbackSpeed, 0, useAltCodec = triedAltCodec, forceStandardAudio = true)
-                } else if (host != null && curOpt != null && activeBackupIdx < curOpt.backupVideoUrls.size.coerceAtMost(2)) {
+                } else if (canTryBackupCdn) {
                     activeBackupIdx++
                     showToast("切换备用线路重试中...")
-                    if (queue.getOrNull(currentIdx)?.isLive == true) host.playLiveStream(curOpt, activeBackupIdx)
-                    else host.playStream(curOpt, host.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx, useAltCodec = false, forceStandardAudio = triedAacAudioFallback)
+                    if (queue.getOrNull(currentIdx)?.isLive == true) host!!.playLiveStream(curOpt!!, activeBackupIdx)
+                    else host!!.playStream(curOpt!!, host.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx, useAltCodec = false, forceStandardAudio = triedAacAudioFallback)
                 } else if (host != null && activeStreamIdx + 1 < streams.size) {
                     activeBackupIdx = 0
                     triedAltCodec = false
