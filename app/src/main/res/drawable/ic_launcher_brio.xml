@@ -1,30 +1,51 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="120"
-    android:viewportHeight="120">
-    <!-- Pure solid white background (Plan C) -->
-    <path android:fillColor="#FFFFFF" android:pathData="M0,0h120v120h-120z"/>
-    <!-- Redrawn official-style Little-TV in Sakura Pink (#FB7299) -->
-    <group android:translateX="15" android:translateY="16" android:scaleX="0.75" android:scaleY="0.75">
-        <!-- V-shaped chunky round antennae -->
-        <path android:pathData="M40,20 L54,34 M80,20 L66,34"
-            android:strokeColor="#FB7299" android:strokeWidth="9" android:strokeLineCap="round"/>
-        <!-- Thick rounded TV frame -->
-        <path android:pathData="M32,34 L88,34 A18,18 0 0 1 106,52 L106,80 A18,18 0 0 1 88,98 L32,98 A18,18 0 0 1 14,80 L14,52 A18,18 0 0 1 32,34 Z"
-            android:strokeColor="#FB7299" android:strokeWidth="10" android:fillColor="#00000000"/>
-        <!-- Stubby round bottom feet -->
-        <path android:fillColor="#FB7299" android:pathData="M34,96 A6,6 0 1,1 33.9,96 Z"/>
-        <path android:fillColor="#FB7299" android:pathData="M86,96 A6,6 0 1,1 85.9,96 Z"/>
-        <!-- Iconic tilted rectangular sleepy bar eyes (-12deg / +12deg) -->
-        <group android:pivotX="41" android:pivotY="60.75" android:rotation="-12">
-            <path android:fillColor="#FB7299" android:pathData="M31,57 L51,57 L51,64.5 L31,64.5 Z"/>
-        </group>
-        <group android:pivotX="79" android:pivotY="60.75" android:rotation="12">
-            <path android:fillColor="#FB7299" android:pathData="M69,57 L89,57 L89,64.5 L69,64.5 Z"/>
-        </group>
-        <!-- Cute w cat mouth -->
-        <path android:pathData="M49,77 Q54.5,84 60,77 Q65.5,84 71,77"
-            android:strokeColor="#FB7299" android:strokeWidth="5.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
-    </group>
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Harmonized Deep Sakura-Twilight Backdrop (identical to TV banner, NOT pure white!) -->
+    <path android:fillColor="#1E1B2E" android:pathData="M0,0h108v108h-108z"/>
+    <path android:fillColor="#29223E" android:pathData="M54,54 m-44,0 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0"/>
+    <path android:fillColor="#342649" android:pathData="M54,54 m-30,0 a30,30 0 1,0 60,0 a30,30 0 1,0 -60,0"/>
+
+    <!-- Twin cute cartoon antennas with dark ink outline + pink tips -->
+    <path android:pathData="M36,24 L46,35" android:strokeColor="#14111F" android:strokeWidth="7.4" android:strokeLineCap="round"/>
+    <path android:pathData="M72,24 L62,35" android:strokeColor="#14111F" android:strokeWidth="7.4" android:strokeLineCap="round"/>
+    <path android:pathData="M36,24 L46,35" android:strokeColor="#FB7299" android:strokeWidth="4.4" android:strokeLineCap="round"/>
+    <path android:pathData="M72,24 L62,35" android:strokeColor="#FB7299" android:strokeWidth="4.4" android:strokeLineCap="round"/>
+    <path android:fillColor="#FFA0BC" android:strokeColor="#14111F" android:strokeWidth="2.0" android:pathData="M34.5,22.5 m-4.0,0 a4.0,4.0 0 1,0 8.0,0 a4.0,4.0 0 1,0 -8.0,0"/>
+    <path android:fillColor="#FFA0BC" android:strokeColor="#14111F" android:strokeWidth="2.0" android:pathData="M73.5,22.5 m-4.0,0 a4.0,4.0 0 1,0 8.0,0 a4.0,4.0 0 1,0 -8.0,0"/>
+
+    <!-- Cute chunky cartoon feet -->
+    <path android:pathData="M36,78 L34,84 M72,78 L74,84" android:strokeColor="#14111F" android:strokeWidth="8.0" android:strokeLineCap="round"/>
+    <path android:pathData="M36,78 L34,84 M72,78 L74,84" android:strokeColor="#FB7299" android:strokeWidth="4.6" android:strokeLineCap="round"/>
+
+    <!-- Plump Cartoon Sakura-Pink Little-TV Body with bold ink outline -->
+    <path
+        android:fillColor="#FB7299"
+        android:strokeColor="#14111F"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:pathData="M31,32 L77,32 C83.5,32 88,36.8 88,43 L88,69 C88,75.2 83.5,80 77,80 L31,80 C24.5,80 20,75.2 20,69 L20,43 C20,36.8 24.5,32 31,32 Z"/>
+
+    <!-- Glossy cartoon top highlight strip -->
+    <path android:pathData="M29,36.5 L47,36.5" android:strokeColor="#FFACC4" android:strokeWidth="2.6" android:strokeLineCap="round"/>
+
+    <!-- Warm Blush-White Rounded TV Screen -->
+    <path
+        android:fillColor="#FFF7FA"
+        android:strokeColor="#14111F"
+        android:strokeWidth="2.4"
+        android:pathData="M34,40.5 L74,40.5 C77.8,40.5 80.5,43.2 80.5,47 L80.5,65 C80.5,68.8 77.8,71.5 74,71.5 L34,71.5 C30.2,71.5 27.5,68.8 27.5,65 L27.5,47 C27.5,43.2 30.2,40.5 34,40.5 Z"/>
+
+    <!-- Cute Cartoon Happy Eyes (^ ^) -->
+    <path android:pathData="M37,54.5 Q42,48.5 47,54.5" android:strokeColor="#1E1B2E" android:strokeWidth="3.8" android:strokeLineCap="round" android:fillColor="#00000000"/>
+    <path android:pathData="M61,54.5 Q66,48.5 71,54.5" android:strokeColor="#1E1B2E" android:strokeWidth="3.8" android:strokeLineCap="round" android:fillColor="#00000000"/>
+
+    <!-- Rosy cartoon cheeks -->
+    <path android:fillColor="#FF9CB8" android:pathData="M36,61 m-3.5,0 a3.5,2.2 0 1,0 7.0,0 a3.5,2.2 0 1,0 -7.0,0"/>
+    <path android:fillColor="#FF9CB8" android:pathData="M72,61 m-3.5,0 a3.5,2.2 0 1,0 7.0,0 a3.5,2.2 0 1,0 -7.0,0"/>
+
+    <!-- Cute cartoon cat-smile (w) -->
+    <path android:pathData="M48,60.5 Q51,64.5 54,60.5 Q57,64.5 60,60.5" android:strokeColor="#1E1B2E" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
 </vector>
