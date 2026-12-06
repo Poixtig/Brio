@@ -33,6 +33,11 @@ import com.poixtig.brio.ui.home.BrioHomeScreen
 import com.poixtig.brio.ui.home.BrioHomeState
 import com.poixtig.brio.ui.home.CachedFeed
 import com.poixtig.brio.ui.pgc.BrioPgcDetailScreen
+import com.poixtig.brio.cast.BrioDlnaCallbacks
+import com.poixtig.brio.cast.BrioDlnaCastReceiver
+import com.poixtig.brio.cast.BrioDlnaSnapshot
+import com.poixtig.brio.ui.player.BrioDlnaCastPlayerScreen
+import com.poixtig.brio.ui.player.BrioDlnaPlayerController
 import com.poixtig.brio.ui.player.BrioPlayerScreen
 import com.poixtig.brio.ui.space.BrioUpSpaceScreen
 import com.poixtig.brio.ui.space.BrioUpSpaceState
@@ -50,6 +55,7 @@ private sealed interface BrioRoute {
     data class UpSpace(val mid: Long, val name: String) : BrioRoute
     data class PgcDetail(val seasonId: Long) : BrioRoute
     data class Player(val queue: List<BiliVideoCard>, val index: Int) : BrioRoute
+    data class DlnaCast(val url: String, val title: String, val nonce: Long) : BrioRoute
 }
 
 class MainActivity : ComponentActivity() {
@@ -89,6 +95,50 @@ class MainActivity : ComponentActivity() {
                 toastMsg = m
                 scope.launch { delay(2_400L); if (toastMsg == m) toastMsg = null }
             }
+            val dlnaController = remember { BrioDlnaPlayerController() }
+            var dlnaStatusText by remember { mutableStateOf("") }
+            val dlnaReceiver = remember {
+                BrioDlnaCastReceiver(
+                    context = applicationContext,
+                    callbacks = object : BrioDlnaCallbacks {
+                        override fun onSetMediaUri(url: String, title: String) {
+                            runOnUiThread {
+                                showLogin = false
+                                showSettings = false
+                                showExitDialog = false
+                                val cleanStack = routeStack.filterNot { it is BrioRoute.DlnaCast }
+                                routeStack = cleanStack + BrioRoute.DlnaCast(url, title.ifBlank { "投屏视频" }, System.currentTimeMillis())
+                                showToast("原生投屏已连接：${title.take(20).ifBlank { "正在播放" }}")
+                            }
+                        }
+                        override fun onPlay() { runOnUiThread { dlnaController.play() } }
+                        override fun onPause() { runOnUiThread { dlnaController.pause() } }
+                        override fun onStop() {
+                            runOnUiThread {
+                                if (routeStack.any { it is BrioRoute.DlnaCast }) {
+                                    routeStack = routeStack.filterNot { it is BrioRoute.DlnaCast }.ifEmpty { listOf(BrioRoute.Home) }
+                                }
+                            }
+                        }
+                        override fun onSeek(positionMs: Long) { runOnUiThread { dlnaController.seek(positionMs) } }
+                        override fun getSnapshot(): BrioDlnaSnapshot = dlnaController.snapshot()
+                    }
+                )
+            }
+            DisposableEffect(Unit) {
+                onDispose { dlnaReceiver.stop() }
+            }
+            LaunchedEffect(settings.dlnaCastEnabled) {
+                if (settings.dlnaCastEnabled) {
+                    dlnaReceiver.start()
+                    delay(350L)
+                    dlnaStatusText = dlnaReceiver.statusSummary()
+                } else {
+                    dlnaReceiver.stop()
+                    dlnaStatusText = "已关闭"
+                }
+            }
+
 
             // Cold-start parallel WBI + Recommend preload behind redrawn Little-TV Splash
             LaunchedEffect(Unit) {
@@ -204,6 +254,15 @@ class MainActivity : ComponentActivity() {
                                 onBack = { popRoute() }
                             )
                             is BrioRoute.Player -> Unit
+                            is BrioRoute.DlnaCast -> BrioDlnaCastPlayerScreen(
+                                app = app,
+                                url = r.url,
+                                title = r.title,
+                                controller = dlnaController,
+                                onExit = {
+                                    routeStack = routeStack.filterNot { it is BrioRoute.DlnaCast }.ifEmpty { listOf(BrioRoute.Home) }
+                                }
+                            )
                         }
                     }
 
@@ -221,6 +280,7 @@ class MainActivity : ComponentActivity() {
                             settings = settings,
                             availableUpdate = availableUpdate,
                             onUpdateFound = { availableUpdate = it },
+                            dlnaStatusText = dlnaReceiver.statusSummary(),
                             onToast = { showToast(it) },
                             onDismiss = { showSettings = false }
                         )

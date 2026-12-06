@@ -64,7 +64,8 @@ data class BrioSettings(
     val buvid3: String = "",
     val buvid4: String = "",
     val nickname: String = "",
-    val searchHistory: List<String> = emptyList()
+    val searchHistory: List<String> = emptyList(),
+    val dlnaCastEnabled: Boolean = true
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
     val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
@@ -107,7 +108,8 @@ class BrioPreferences(context: Context) {
         buvid3 = sp.getString("buvid3", "").orEmpty(),
         buvid4 = sp.getString("buvid4", "").orEmpty(),
         nickname = sp.getString("nickname", "").orEmpty(),
-        searchHistory = sp.getString("searchHistory", "").orEmpty().split("|").filter { it.isNotBlank() }.take(8)
+        searchHistory = sp.getString("searchHistory", "").orEmpty().split("|").filter { it.isNotBlank() }.take(8),
+        dlnaCastEnabled = sp.getBoolean("dlnaCastEnabled", true)
     )
 
     fun update(transform: (BrioSettings) -> BrioSettings) {
@@ -136,6 +138,7 @@ class BrioPreferences(context: Context) {
             .putString("buvid4", next.buvid4)
             .putString("nickname", next.nickname)
             .putString("searchHistory", next.searchHistory.distinct().take(8).joinToString("|"))
+            .putBoolean("dlnaCastEnabled", next.dlnaCastEnabled)
             .apply()
     }
 

@@ -1,8 +1,9 @@
 {
-  "tag": "v1.2.2",
-  "version": "1.2.2",
-  "versionName": "1.2.2",
-  "versionCode": 20,
-  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.2.2/Brio-TV-v1.2.2-armeabi-v7a-release.apk",
-  "notes": "Brio TV v1.2.2 精细化体验升级：\n1. 重绘影视精选轮播 Banner：改为高 210dp 左右分栏大气布局（左侧 3:4 原比例清晰竖版海报不压扁、右侧大字标题/评分/简介与指示点），修复重组重置导致的自动轮播失效（每 4.5 秒稳定轮播）。\n2. 优化剧集详情页网格与花絮折叠：选集改为每行 5 个紧凑展示（20 集刚好 4 排）；除正片外的所有特别花絮、预告与专题默认最多仅展示 2 排（10 个）并提供「加载更多 / 收起」按钮，快速浏览下一章节不再翻百余条。\n3. 修复日志发现的「推荐直播仅 1 条」问题：自动合并全站热门直播流，首屏满载 24 个直播间并支持翻页。\n4. 播放器暂停栏重排与分P/合集最前置：多P视频的「选集 (P1/N)」与「合集」按钮直接置顶到暂停栏最前端（紧邻继续播放），并新增独立分P选集弹窗。\n5. 播放页进 UP 主主页再返回零重载秒续播：保留播放器实例与已缓冲进度，返回即刻从原帧继续播放。\n6. 保留并接入 B 站官方版权影视「自动跳过片头片尾（OP/ED）」功能（支持在设置中一键开关）。\n7. 正式内置加固版应用更新器（双字段 versionName/version 兼容 + 防镜像缓存时间戳），彻底杜绝检查更新失败。"
+  "tag": "v1.3.0",
+  "version": "1.3.0",
+  "versionName": "1.3.0",
+  "versionCode": 21,
+  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.3.0/Brio-TV-v1.3.0-armeabi-v7a-release.apk",
+  "notes": "Brio TV v1.3.0 内核全栈升级与原生投屏更新：\n1. 底层语言与播放器内核全面升至最新稳定版：Kotlin 2.5.0 + AndroidX Media3 (ExoPlayer / HLS) 1.11.1 + AGP 8.13.1 + Gradle 8.14.3（compileSdk 36），保持纯 32 位 armeabi-v7a 与 R8 轻量瘦身。\n2. 优化 BrioPlayerHost 播放内核：接入标准 AudioAttributes 自动音频焦点管理，调优起播与重缓冲阈值（600ms / 1500ms），切分 P、切剧集与拖进度响应更迅速。\n3. 新增原生 DLNA 投屏接收（方案 A）：同 Wi-Fi 下手机 B 站及其他支持 DLNA 的应用点击「TV」即可搜到「Brio TV」一键推流全屏播放，支持双向播控与按返回键退出投屏，设置页提供一键开关。\n4. 现有全部功能（首页精选/番剧 210dp 海报轮播/5 列剧集网格/24 间直播/UP 主空间秒回播放器/官方 OP·ED 自动跳过/弹幕与防挡蒙版/评论与三连/应用内更新）完整保留。",
+  "releaseNotes": "Brio TV v1.3.0 内核全栈升级与原生投屏更新：\n1. 底层语言与播放器内核全面升至最新稳定版：Kotlin 2.5.0 + AndroidX Media3 (ExoPlayer / HLS) 1.11.1 + AGP 8.13.1 + Gradle 8.14.3（compileSdk 36），保持纯 32 位 armeabi-v7a 与 R8 轻量瘦身。\n2. 优化 BrioPlayerHost 播放内核：接入标准 AudioAttributes 自动音频焦点管理，调优起播与重缓冲阈值（600ms / 1500ms），切分 P、切剧集与拖进度响应更迅速。\n3. 新增原生 DLNA 投屏接收（方案 A）：同 Wi-Fi 下手机 B 站及其他支持 DLNA 的应用点击「TV」即可搜到「Brio TV」一键推流全屏播放，支持双向播控与按返回键退出投屏，设置页提供一键开关。\n4. 现有全部功能（首页精选/番剧 210dp 海报轮播/5 列剧集网格/24 间直播/UP 主空间秒回播放器/官方 OP·ED 自动跳过/弹幕与防挡蒙版/评论与三连/应用内更新）完整保留。"
 }

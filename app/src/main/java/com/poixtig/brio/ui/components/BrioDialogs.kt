@@ -848,6 +848,7 @@ fun BrioSettingsDialog(
     settings: BrioSettings,
     availableUpdate: BrioUpdateInfo?,
     onUpdateFound: (BrioUpdateInfo?) -> Unit,
+    dlnaStatusText: String = "",
     onToast: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -947,6 +948,14 @@ fun BrioSettingsDialog(
                 item {
                     SettingRow("屏蔽彩色弹幕", if (settings.danmakuBlockColor) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(danmakuBlockColor = !it.danmakuBlockColor) }
+                    }
+                }
+                item {
+                    val castLabel = if (settings.dlnaCastEnabled) dlnaStatusText.ifBlank { "已开启 (Brio TV)" } else "已关闭"
+                    SettingRow("原生投屏接收 (DLNA)", castLabel) {
+                        val next = !settings.dlnaCastEnabled
+                        app.preferences.update { it.copy(dlnaCastEnabled = next) }
+                        onToast(if (next) "已开启原生投屏接收（设备名：Brio TV）" else "已关闭原生投屏接收")
                     }
                 }
                 item {

@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.SurfaceView
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -86,8 +88,9 @@ class BrioPlayerHost(
         .setTransferListener(realtimeTransferListener)
 
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(8_000, 24_000, 1_200, 2_500)
+        .setBufferDurationsMs(6_000, 20_000, 600, 1_500)
         .setTargetBufferBytes(14 * 1024 * 1024)
+        .setPrioritizeTimeOverSizeThresholds(true)
         .build()
 
     private val renderersFactory = DefaultRenderersFactory(context)
@@ -97,6 +100,13 @@ class BrioPlayerHost(
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
         .setLoadControl(loadControl)
         .setBandwidthMeter(bandwidthMeter)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true
+        )
         .build()
 
     private val _state = MutableStateFlow(BrioPlayerState())
@@ -238,6 +248,29 @@ class BrioPlayerHost(
         exoPlayer.playbackParameters = PlaybackParameters(1.0f)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+    }
+
+    fun playExternalUrl(url: String, startPosMs: Long = 0L) {
+        _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = 1.0f, realtimeBytesPerSec = 0L)
+        lastSampleBytes = transferredBytes.get()
+        lastSampleTimeMs = SystemClock.elapsedRealtime()
+        val isHls = url.contains(".m3u8", ignoreCase = true)
+        BrioDiagnostics.log("DLNA", "PlayExternal hls=$isHls uri=${url.take(80)}")
+        val mediaItem = MediaItem.fromUri(Uri.parse(url))
+        val source = if (isHls) {
+            HlsMediaSource.Factory(dataSourceFactory).createMediaSource(mediaItem)
+        } else {
+            ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(mediaItem)
+        }
+        exoPlayer.setMediaSource(source, startPosMs.coerceAtLeast(0L))
+        exoPlayer.playbackParameters = PlaybackParameters(1.0f)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
+    fun setPlaying(play: Boolean) {
+        exoPlayer.playWhenReady = play
+        if (!play) exoPlayer.pause()
     }
 
     fun togglePlayPause(): Boolean {
