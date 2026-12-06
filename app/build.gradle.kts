@@ -4,8 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionName = (findProperty("BRIO_VERSION_NAME") as String?) ?: "1.4.0"
-val appVersionCode = (findProperty("BRIO_VERSION_CODE") as String?)?.toIntOrNull() ?: 24
+val appVersionName = (findProperty("BRIO_VERSION_NAME") as String?) ?: "1.5.0"
+val appVersionCode = (findProperty("BRIO_VERSION_CODE") as String?)?.toIntOrNull() ?: 25
 
 android {
     namespace = "com.poixtig.brio"
@@ -72,4 +72,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.zxing.core)
     implementation(libs.coil.compose)
+    testImplementation("junit:junit:4.13.2")
 }

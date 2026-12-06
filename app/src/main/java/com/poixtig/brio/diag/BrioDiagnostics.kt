@@ -51,6 +51,17 @@ object BrioDiagnostics {
         log(tag, "ERR $msg | ${err.javaClass.simpleName}: ${err.message}$cause")
     }
 
+    fun computeQoeSummary(lines: List<String>): String {
+        var starts = 0; var errors = 0; var masks = 0; var sponsors = 0
+        for (l in lines) {
+            if (l.contains("[Player]") && l.contains("Start qn=")) starts++
+            if (l.contains("[Player]") && l.contains("Error ")) errors++
+            if (l.contains("[WebMask]") && l.contains("Found mask")) masks++
+            if (l.contains("[SponsorBlock]") && l.contains("Found ")) sponsors++
+        }
+        return "starts=$starts errors=$errors webMasks=$masks sponsorHits=$sponsors"
+    }
+
     fun buildReport(): String = buildString {
         val rt = Runtime.getRuntime()
         val maxMb = rt.maxMemory() / (1024 * 1024)
@@ -62,6 +73,7 @@ object BrioDiagnostics {
         appendLine("系统环境 : Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) | ABI=${Build.SUPPORTED_ABIS.joinToString(",")}")
         appendLine("内存状态 : 已用 ${usedMb}MB / 已分配 ${totalMb}MB / 堆上限 ${maxMb}MB")
         appendLine("运行时长 : ${upSec / 60}分${upSec % 60}秒")
+        appendLine("QoE 汇总 : ${computeQoeSummary(ring.toList())}")
         appendLine("导出时间 : ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())}")
         appendLine("--------------------------------------------------")
         appendLine("【最近崩溃记录】")
