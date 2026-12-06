@@ -424,9 +424,10 @@ class BrioDanmakuView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         val lineH = (textPaint.textSize * 1.48f).coerceAtLeast(32f)
-        val maskFrame = if (antiBlockEnabled) maskSession?.getFrameAt(virtualPosMs.toLong()) else null
+        maskVideoRect.set(0f, 0f, w, h)
+        val maskPath = if (antiBlockEnabled) maskSession?.getMaskForTime(virtualPosMs.toLong(), w, h, maskVideoRect) else null
 
-        val saveCount = if (maskFrame != null) {
+        val saveCount = if (maskPath != null) {
             canvas.saveLayer(0f, 0f, w, h, null)
         } else -1
 
@@ -451,25 +452,8 @@ class BrioDanmakuView(context: Context) : View(context) {
             }
         }
 
-        if (maskFrame != null && saveCount >= 0) {
-            val vw = maskFrame.width.toFloat().coerceAtLeast(1f)
-            val vh = maskFrame.height.toFloat().coerceAtLeast(1f)
-            val videoAspect = vw / vh
-            val viewAspect = w / h.coerceAtLeast(1f)
-            if (viewAspect > videoAspect) {
-                val scaledW = h * videoAspect
-                val left = (w - scaledW) * 0.5f
-                maskVideoRect.set(left, 0f, left + scaledW, h)
-            } else {
-                val scaledH = w / videoAspect
-                val top = (h - scaledH) * 0.5f
-                maskVideoRect.set(0f, top, w, top + scaledH)
-            }
-            canvas.save()
-            canvas.translate(maskVideoRect.left, maskVideoRect.top)
-            canvas.scale(maskVideoRect.width() / vw, maskVideoRect.height() / vh)
-            canvas.drawPath(maskFrame.maskPath, maskPaint)
-            canvas.restore()
+        if (maskPath != null && saveCount >= 0) {
+            canvas.drawPath(maskPath, maskPaint)
             canvas.restoreToCount(saveCount)
         }
     }

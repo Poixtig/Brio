@@ -164,6 +164,15 @@ fun BrioHomeScreen(
     val subBarFirstFocus = remember { FocusRequester() }
     val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     var upPressTimes by remember { mutableStateOf<List<Long>>(emptyList()) }
+    var selfAvatarUrl by remember(settings.dedeUserId) { mutableStateOf("") }
+    LaunchedEffect(settings.isLoggedIn, settings.dedeUserId) {
+        val mid = settings.dedeUserId.toLongOrNull() ?: 0L
+        if (settings.isLoggedIn && mid > 0L && selfAvatarUrl.isBlank()) {
+            app.apiClient.fetchUpProfile(mid).onSuccess { prof ->
+                if (prof.faceUrl.isNotBlank()) selfAvatarUrl = prof.faceUrl
+            }
+        }
+    }
 
     val isPosterGrid = (homeState.activeTab == HomeTab.PGC) ||
         (homeState.activeTab == HomeTab.MINE && (homeState.activeMineSub == MineSubTab.FOLLOW_BANGUMI || homeState.activeMineSub == MineSubTab.FOLLOW_CINEMA))
@@ -272,7 +281,7 @@ fun BrioHomeScreen(
                             HomeSubTab.POPULAR -> app.apiClient.fetchPopular(page)
                             HomeSubTab.DYNAMIC -> app.apiClient.fetchDynamic()
                         }
-                        HomeTab.PARTITION -> app.apiClient.fetchRegionDynamic(homeState.activePartition.rid, page)
+                        HomeTab.PARTITION -> app.apiClient.fetchPartition(homeState.activePartition.rid, page)
                         HomeTab.LIVE -> app.apiClient.fetchLiveList(homeState.activeLiveArea.parentAreaId, page)
                         HomeTab.MINE -> when (homeState.activeMineSub) {
                             MineSubTab.HISTORY -> app.apiClient.fetchHistory()
@@ -280,7 +289,7 @@ fun BrioHomeScreen(
                             MineSubTab.FAV -> {
                                 val fid = homeState.activeFavId
                                 if (fid > 0L) app.apiClient.fetchFavFolderResources(fid, page)
-                                else app.apiClient.fetchFavVideos()
+                                else { val firstId = app.apiClient.fetchUserFavFolders().getOrNull()?.firstOrNull()?.id ?: 0L; if (firstId > 0L) app.apiClient.fetchFavFolderResources(firstId, page) else Result.success(emptyList()) }
                             }
                             else -> Result.success(emptyList())
                         }
@@ -399,9 +408,9 @@ fun BrioHomeScreen(
                         Modifier.size(30.dp).clip(CircleShape).background(if (settings.isLoggedIn) p.surface else p.pink.copy(alpha = 0.25f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (settings.isLoggedIn && settings.avatarUrl.isNotBlank()) {
-                            val req = remember(settings.avatarUrl) {
-                                ImageRequest.Builder(ctx).data(settings.avatarUrl).size(80, 80).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+                        if (settings.isLoggedIn && selfAvatarUrl.isNotBlank()) {
+                            val req = remember(selfAvatarUrl) {
+                                ImageRequest.Builder(ctx).data(selfAvatarUrl).size(80, 80).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
                             }
                             AsyncImage(model = req, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         } else {
@@ -556,15 +565,15 @@ fun BrioHomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (settings.avatarUrl.isNotBlank()) {
-                                    val avReq = remember(settings.avatarUrl) {
-                                        ImageRequest.Builder(ctx).data(settings.avatarUrl).size(96, 96).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+                                if (selfAvatarUrl.isNotBlank()) {
+                                    val avReq = remember(selfAvatarUrl) {
+                                        ImageRequest.Builder(ctx).data(selfAvatarUrl).size(96, 96).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
                                     }
                                     AsyncImage(model = avReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(34.dp).clip(CircleShape))
                                 }
                                 Column {
                                     Text(settings.nickname.ifBlank { "B站用户" }, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    Text("UID: ${settings.uid}", color = p.textMuted, fontSize = 11.sp)
+                                    Text("UID: ${settings.dedeUserId}", color = p.textSecondary, fontSize = 11.sp)
                                 }
                             }
                             BrioFocusPill("切换账号") { onOpenLogin() }
@@ -603,7 +612,7 @@ fun BrioHomeScreen(
                 homeState.errorMsg != null && ((isPosterGrid && homeState.pgcItems.isEmpty()) || (!isPosterGrid && homeState.items.isEmpty())) -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(homeState.errorMsg!!, color = p.textMuted, fontSize = 15.sp)
+                            Text(homeState.errorMsg!!, color = p.textSecondary, fontSize = 15.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 BrioFocusPill("重试", active = true) { homeState.refreshNonce++ }
                                 if (!settings.isLoggedIn) BrioFocusPill("去扫码登录") { onOpenLogin() }
@@ -630,7 +639,7 @@ fun BrioHomeScreen(
                         if (homeState.loadingMore) {
                             item(span = { GridItemSpan(6) }) {
                                 Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                                    Text("正在加载更多...", color = p.textMuted, fontSize = 12.sp)
+                                    Text("正在加载更多...", color = p.textSecondary, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -655,7 +664,7 @@ fun BrioHomeScreen(
                         if (homeState.loadingMore) {
                             item(span = { GridItemSpan(4) }) {
                                 Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                                    Text("正在加载更多...", color = p.textMuted, fontSize = 12.sp)
+                                    Text("正在加载更多...", color = p.textSecondary, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -679,7 +688,7 @@ private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, on
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (focused) p.cardFocused else p.cardBg, RoundedCornerShape(12.dp))
+            .background(if (focused) p.surfaceElevated else p.surface, RoundedCornerShape(12.dp))
             .border(if (focused) 2.2.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
@@ -732,9 +741,9 @@ private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, on
             modifier = Modifier.height(34.dp)
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(card.authorName, color = p.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(card.authorName, color = p.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!card.isLive && card.pubDate > 0L) {
-                Text(formatPubDate(card.pubDate), color = p.textMuted, fontSize = 10.sp)
+                Text(formatPubDate(card.pubDate), color = p.textSecondary, fontSize = 10.sp)
             }
         }
     }
@@ -753,7 +762,7 @@ private fun HomePgcPosterCard(item: BiliPgcSearchItem, modifier: Modifier = Modi
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (focused) p.cardFocused else p.cardBg, RoundedCornerShape(10.dp))
+            .background(if (focused) p.surfaceElevated else p.surface, RoundedCornerShape(10.dp))
             .border(if (focused) 2.2.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
@@ -779,6 +788,6 @@ private fun HomePgcPosterCard(item: BiliPgcSearchItem, modifier: Modifier = Modi
             }
         }
         Text(item.title, color = p.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (item.desc.isNotBlank()) Text(item.desc, color = p.textMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item.desc.isNotBlank()) Text(item.desc, color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

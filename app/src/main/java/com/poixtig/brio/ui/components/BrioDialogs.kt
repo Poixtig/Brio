@@ -506,7 +506,7 @@ fun BrioSearchOverlay(
                         ) {
                             Text(
                                 text = if (query.isBlank()) "按确认键呼出中文输入法，或下方字母键" else query,
-                                color = if (query.isBlank()) p.textMuted else p.textPrimary,
+                                color = if (query.isBlank()) p.textSecondary else p.textPrimary,
                                 fontSize = 13.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -611,7 +611,7 @@ fun BrioSearchOverlay(
                             ) {
                                 Text(
                                     "${i + 1}",
-                                    color = if (f) Color.White else if (i < 3) p.pink else p.textMuted,
+                                    color = if (f) Color.White else if (i < 3) p.pink else p.textSecondary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -659,7 +659,7 @@ fun BrioSearchOverlay(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
                         loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BrioTvLoadingIndicator("正在搜索「$activeSearchKw」...") }
-                        err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textMuted, fontSize = 15.sp) }
+                        err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textSecondary, fontSize = 15.sp) }
                         filterTab == SearchFilterTab.VIDEO -> {
                             LazyVerticalGrid(
                                 state = searchGridState,
@@ -744,7 +744,7 @@ private fun SearchVideoResultCard(card: BiliVideoCard, modifier: Modifier = Modi
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (f) p.cardFocused else p.cardBg, RoundedCornerShape(12.dp))
+            .background(if (f) p.surfaceElevated else p.surface, RoundedCornerShape(12.dp))
             .border(if (f) 2.2.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(12.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()
@@ -767,7 +767,7 @@ private fun SearchVideoResultCard(card: BiliVideoCard, modifier: Modifier = Modi
         Text(card.title, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp)
         Text(
             if (card.isLive) "${card.authorName} · ${if (card.viewCount >= 10000L) "%.1f万人气".format(card.viewCount / 10000f) else "${card.viewCount}人气"}" else card.authorName,
-            color = p.textMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+            color = p.textSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -785,7 +785,7 @@ private fun SearchPgcResultCard(item: BiliPgcSearchItem, modifier: Modifier = Mo
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (f) p.cardFocused else p.cardBg, RoundedCornerShape(10.dp))
+            .background(if (f) p.surfaceElevated else p.surface, RoundedCornerShape(10.dp))
             .border(if (f) 2.2.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(10.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()
@@ -806,7 +806,7 @@ private fun SearchPgcResultCard(item: BiliPgcSearchItem, modifier: Modifier = Mo
             }
         }
         Text(item.title, color = p.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (item.desc.isNotBlank()) Text(item.desc, color = p.textMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item.desc.isNotBlank()) Text(item.desc, color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -824,7 +824,7 @@ private fun SearchUserResultCard(user: BiliUserSearchItem, modifier: Modifier = 
         modifier
             .fillMaxWidth()
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (f) p.cardFocused else p.cardBg, RoundedCornerShape(14.dp))
+            .background(if (f) p.surfaceElevated else p.surface, RoundedCornerShape(14.dp))
             .border(if (f) 2.2.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(14.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()
@@ -848,7 +848,7 @@ private fun SearchUserResultCard(user: BiliUserSearchItem, modifier: Modifier = 
             val fansStr = if (user.fans >= 10000L) "%.1f万粉丝".format(user.fans / 10000f) else "${user.fans}粉丝"
             Text("$fansStr · ${user.videos}稿件", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
             if (user.usign.isNotBlank()) {
-                Text(user.usign, color = p.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(user.usign, color = p.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

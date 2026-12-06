@@ -851,7 +851,7 @@ class BiliApiClient(
     suspend fun fetchUserFollowPgc(type: Int = 1, page: Int = 1): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val mid = prefs.settings.value.uid
+            val mid = prefs.settings.value.dedeUserId.toLongOrNull() ?: 0L
             if (mid <= 0L) error("请先扫码登录查看追番/追剧")
             val url = "https://api.bilibili.com/x/space/bangumi/follow/list?type=$type&follow_status=0&pn=$page&ps=24&vmid=$mid"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
@@ -993,7 +993,7 @@ class BiliApiClient(
     suspend fun searchUsers(keyword: String, page: Int = 1): Result<List<BiliUserSearchItem>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val signed = signWbi(mapOf("search_type" to "bili_user", "keyword" to keyword, "page" to page.toString(), "page_size" to "20"))
+            val signed = BiliWbiSigner.signQuery(mapOf("search_type" to "bili_user", "keyword" to keyword, "page" to page.toString(), "page_size" to "20"))
             val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$signed"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
@@ -1005,11 +1005,11 @@ class BiliApiClient(
                     if (mid <= 0L) continue
                     out.add(BiliUserSearchItem(
                         mid = mid,
-                        uname = o.optString("uname").stripHtml(),
+                        uname = o.optString("uname").cleanHtml(),
                         faceUrl = o.optString("upic").fixHttps(),
                         fans = o.optLong("fans", 0L),
                         videos = o.optInt("videos", 0),
-                        usign = o.optString("usign").stripHtml()
+                        usign = o.optString("usign").cleanHtml()
                     ))
                 }
                 out
@@ -1021,7 +1021,7 @@ class BiliApiClient(
     suspend fun searchLiveRooms(keyword: String, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val signed = signWbi(mapOf("search_type" to "live_room", "keyword" to keyword, "page" to page.toString(), "page_size" to "20"))
+            val signed = BiliWbiSigner.signQuery(mapOf("search_type" to "live_room", "keyword" to keyword, "page" to page.toString(), "page_size" to "20"))
             val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$signed"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
@@ -1033,14 +1033,14 @@ class BiliApiClient(
                     if (rid <= 0L) continue
                     out.add(BiliVideoCard(
                         bvid = "live_$rid",
-                        title = o.optString("title").stripHtml(),
+                        title = o.optString("title").cleanHtml(),
                         coverUrl = o.optString("user_cover").ifBlank { o.optString("cover") }.fixHttps(),
-                        authorName = o.optString("uname").stripHtml(),
+                        authorName = o.optString("uname").cleanHtml(),
                         authorMid = o.optLong("uid", 0L),
                         viewCount = o.optLong("online", 0L),
                         isLive = true,
                         liveRoomId = rid,
-                        liveAreaName = o.optString("cate_name").stripHtml()
+                        liveAreaName = o.optString("cate_name").cleanHtml()
                     ))
                 }
                 out
