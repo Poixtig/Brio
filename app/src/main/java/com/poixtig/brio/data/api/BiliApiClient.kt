@@ -523,6 +523,104 @@ class BiliApiClient(
         return out
     }
 
+    private fun parseDurationStr(s: String): Long {
+        val parts = s.trim().split(":")
+        return when (parts.size) {
+            2 -> (parts[0].toLongOrNull() ?: 0L) * 60L + (parts[1].toLongOrNull() ?: 0L)
+            3 -> (parts[0].toLongOrNull() ?: 0L) * 3600L + (parts[1].toLongOrNull() ?: 0L) * 60L + (parts[2].toLongOrNull() ?: 0L)
+            else -> s.toLongOrNull() ?: 0L
+        }
+    }
+
+    suspend fun fetchVideoDetail(bvid: String): Result<BiliVideoDetail> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val q = BiliWbiSigner.signQuery(mapOf("bvid" to bvid))
+            val url = "https://api.bilibili.com/x/web-interface/wbi/view?$q"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: error("视频详情为空")
+                val owner = data.optJSONObject("owner")
+                val stat = data.optJSONObject("stat")
+                val pagesArr = data.optJSONArray("pages")
+                val eps = ArrayList<BiliPageEpisode>()
+                if (pagesArr != null) {
+                    for (i in 0 until pagesArr.length()) {
+                        val p = pagesArr.optJSONObject(i) ?: continue
+                        eps.add(BiliPageEpisode(
+                            cid = p.optLong("cid", 0L),
+                            page = p.optInt("page", i + 1),
+                            partTitle = p.optString("part").ifBlank { "P${i + 1}" },
+                            durationSec = p.optLong("duration", 0L)
+                        ))
+                    }
+                }
+                BiliVideoDetail(
+                    bvid = data.optString("bvid", bvid),
+                    aid = data.optLong("aid", 0L),
+                    cid = data.optLong("cid", eps.firstOrNull()?.cid ?: 0L),
+                    title = data.optString("title").cleanHtml(),
+                    desc = data.optString("desc"),
+                    authorName = owner?.optString("name").orEmpty(),
+                    authorMid = owner?.optLong("mid", 0L) ?: 0L,
+                    likeCount = stat?.optLong("like", 0L) ?: 0L,
+                    pages = eps,
+                    pubDate = data.optLong("pubdate", 0L),
+                    viewCount = stat?.optLong("view", 0L) ?: 0L,
+                    danmakuCount = stat?.optLong("danmaku", 0L) ?: 0L,
+                    coinCount = stat?.optLong("coin", 0L) ?: 0L,
+                    favCount = stat?.optLong("favorite", 0L) ?: 0L,
+                    shareCount = stat?.optLong("share", 0L) ?: 0L,
+                    tname = data.optString("tname"),
+                    dimWidth = data.optJSONObject("dimension")?.optInt("width", 0) ?: 0,
+                    dimHeight = data.optJSONObject("dimension")?.optInt("height", 0) ?: 0,
+                    dimRotate = data.optJSONObject("dimension")?.optInt("rotate", 0) ?: 0,
+                    ugcSeasonTitle = data.optJSONObject("ugc_season")?.optString("title").orEmpty(),
+                    ugcSeasonEpisodes = run {
+                        val ugc = data.optJSONObject("ugc_season") ?: return@run emptyList<BiliVideoCard>()
+                        val secs = ugc.optJSONArray("sections") ?: return@run emptyList<BiliVideoCard>()
+                        val list = ArrayList<BiliVideoCard>()
+                        val ownerName = owner?.optString("name").orEmpty()
+                        val ownerMid = owner?.optLong("mid", 0L) ?: 0L
+                        for (si in 0 until secs.length()) {
+                            val eps = secs.optJSONObject(si)?.optJSONArray("episodes") ?: continue
+                            for (ei in 0 until eps.length()) {
+                                val ep = eps.optJSONObject(ei) ?: continue
+                                val ebvid = ep.optString("bvid")
+                                if (ebvid.isBlank()) continue
+                                val arc = ep.optJSONObject("arc")
+                                list.add(BiliVideoCard(
+                                    bvid = ebvid,
+                                    aid = ep.optLong("aid", 0L),
+                                    cid = ep.optLong("cid", 0L),
+                                    title = ep.optString("title").ifBlank { arc?.optString("title").orEmpty() },
+                                    coverUrl = (arc?.optString("pic").orEmpty()).fixHttps(),
+                                    authorName = ownerName,
+                                    authorMid = ownerMid,
+                                    durationSec = arc?.optLong("duration", 0L) ?: 0L,
+                                    viewCount = arc?.optJSONObject("stat")?.optLong("view", 0L) ?: 0L
+                                ))
+                            }
+                        }
+                        list
+                    }
+                )
+            }
+        }
+    }
+
+    suspend fun fetchRelatedVideos(bvid: String): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/x/web-interface/archive/related?bvid=$bvid"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@use emptyList()
+                parseStandardVideoArray(arr).take(16)
+            }
+        }
+    }
+
     suspend fun fetchHotSearch(): Result<List<String>> = withContext(Dispatchers.IO) {
         runCatching {
             val url = "https://s.search.bilibili.com/main/hotword"
