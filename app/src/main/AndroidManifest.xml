@@ -10,6 +10,7 @@
     <application
         android:name=".BrioApp"
         android:allowBackup="false"
+        android:hardwareAccelerated="true"
         android:banner="@drawable/tv_banner"
         android:icon="@drawable/ic_launcher_brio"
         android:label="Brio"

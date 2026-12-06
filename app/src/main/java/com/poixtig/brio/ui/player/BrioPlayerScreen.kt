@@ -351,7 +351,8 @@ fun BrioPlayerScreen(
         }
     }
 
-    LaunchedEffect(pausedBarVisible, menuDrawerOpen, detailSheetOpen) {
+    LaunchedEffect(pausedBarVisible, menuDrawerOpen, detailSheetOpen, coinDialogOpen, favDialogOpen) {
+        if (coinDialogOpen || favDialogOpen) return@LaunchedEffect
         delay(50)
         when {
             detailSheetOpen -> runCatching { detailFirstFocus.requestFocus() }
@@ -810,6 +811,25 @@ fun BrioPlayerScreen(
                         Text("投币 ${formatStat(detail?.coinCount ?: 0L)}", color = p.textSecondary, fontSize = 12.sp)
                         Text("收藏 ${formatStat(detail?.favCount ?: 0L)}", color = p.textSecondary, fontSize = 12.sp)
                     }
+                    if (curCard?.isPgc != true) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BrioInteractIconButton(InteractIconType.LIKE, if (liked) "已赞" else "点赞", liked) {
+                                val bvid = curCard?.bvid ?: return@BrioInteractIconButton
+                                val nextLike = !liked
+                                scope.launch {
+                                    app.apiClient.likeVideo(bvid, nextLike)
+                                        .onSuccess { liked = nextLike; showToast(if (nextLike) "已点赞" else "已取消点赞") }
+                                        .onFailure { showToast(it.message ?: "操作失败") }
+                                }
+                            }
+                            BrioInteractIconButton(InteractIconType.COIN, if (coinCount > 0) "已投${coinCount}币" else "投币", coinCount > 0) {
+                                if (coinCount >= 2) showToast("该视频已投满 2 枚硬币") else coinDialogOpen = true
+                            }
+                            BrioInteractIconButton(InteractIconType.FAV, if (favoured) "已收藏" else "收藏", favoured) {
+                                favDialogOpen = true
+                            }
+                        }
+                    }
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item {
                             val descScroll = rememberScrollState()
@@ -898,7 +918,7 @@ fun BrioPlayerScreen(
                                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 AsyncImage(
-                                                    model = ImageRequest.Builder(ctx).data(item.coverUrl).size(300, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                                                    model = remember(item.coverUrl) { ImageRequest.Builder(ctx).data(item.coverUrl).size(300, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() },
                                                     contentDescription = null, contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(6.dp))
                                                 )

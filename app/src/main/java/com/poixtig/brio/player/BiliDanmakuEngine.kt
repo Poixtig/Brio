@@ -22,6 +22,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.LinkedHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 data class BiliDanmakuElem(
     val id: Long,
@@ -188,6 +190,8 @@ class BrioDanmakuView(context: Context) : TextureView(context), TextureView.Surf
     // Dedicated high-priority render thread + Choreographer VSync callback
     private var renderThread: HandlerThread? = null
     private var renderHandler: Handler? = null
+    private val pendingLock = Any()
+    private val pendingActions = ArrayDeque<() -> Unit>(8)
     private var renderChoreographer: Choreographer? = null
     private var drawSurface: Surface? = null
     @Volatile private var surfaceW = 0
@@ -230,7 +234,14 @@ class BrioDanmakuView(context: Context) : TextureView(context), TextureView.Surf
     fun bindPlayer(player: ExoPlayer) { exoPlayer = player }
 
     private fun postRender(action: () -> Unit) {
-        renderHandler?.post(action)
+        val h = synchronized(pendingLock) {
+            val cur = renderHandler
+            if (cur == null) {
+                if (pendingActions.size < 32) pendingActions.addLast(action)
+                null
+            } else cur
+        }
+        h?.post(action)
     }
 
     fun setMaskSession(session: BiliWebMaskSession?) {
@@ -304,16 +315,28 @@ class BrioDanmakuView(context: Context) : TextureView(context), TextureView.Surf
             ht.start()
             renderThread = ht
             val h = Handler(ht.looper)
-            renderHandler = h
-            h.post { renderChoreographer = Choreographer.getInstance() }
+            val queued = synchronized(pendingLock) {
+                renderHandler = h
+                val copy = pendingActions.toList()
+                pendingActions.clear()
+                copy
+            }
+            h.post {
+                renderChoreographer = Choreographer.getInstance()
+                queued.forEach { it.invoke() }
+            }
         }
     }
 
     override fun onDetachedFromWindow() {
         val ht = renderThread
-        val h = renderHandler
+        val h = synchronized(pendingLock) {
+            val cur = renderHandler
+            renderHandler = null
+            pendingActions.clear()
+            cur
+        }
         renderThread = null
-        renderHandler = null
         h?.post {
             stopLoopOnRenderThread()
             clearActiveItems()
@@ -345,10 +368,16 @@ class BrioDanmakuView(context: Context) : TextureView(context), TextureView.Surf
     }
 
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-        postRender {
-            stopLoopOnRenderThread()
-            drawSurface?.release()
-            drawSurface = null
+        val h = synchronized(pendingLock) { renderHandler }
+        if (h != null) {
+            val latch = CountDownLatch(1)
+            h.post {
+                stopLoopOnRenderThread()
+                drawSurface?.release()
+                drawSurface = null
+                latch.countDown()
+            }
+            runCatching { latch.await(50L, TimeUnit.MILLISECONDS) }
         }
         return true
     }

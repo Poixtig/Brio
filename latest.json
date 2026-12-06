@@ -1,7 +1,7 @@
 {
-  "versionCode": 16,
-  "versionName": "1.1.0",
+  "versionCode": 17,
+  "versionName": "1.1.1",
   "releaseDate": "2026-12-06",
-  "notes": "### Brio v1.1.0 底层性能与视觉深度重构（独立渲染线程 60fps 硬件加速弹幕 + 纯矢量三连互动图标 + 评论区 B 站专属表情图文混排 + 播放页零重组）\n- **彻底根治弹幕掉帧与视觉抽搐**：将弹幕引擎彻底重构为 **独立高优先级渲染线程（`HandlerThread` + 独立 `Choreographer` VSync）+ 透明 `TextureView.lockHardwareCanvas()` 硬件直绘**，完全脱离主线程与 Compose UI 树；引入有界 LRU 弹幕纹理缓存（热门重复弹幕零重复光栅化）与对象池复用，移除全屏 1080p View 的双倍离屏 FBO 开销；\n- **消除全屏播放期 500ms 重组风暴**：重构播放页定时轮询逻辑，全屏观影静默态实现 **0 次/秒 Compose 重组**，彻底避免 UI 层与视频硬解 `SurfaceView` 争抢主线程与 GPU 合成资源；\n- **全面替换底部 Emoji，重绘纯矢量「点赞 · 投币 · 收藏」图标**：彻底移除系统 Emoji，改用与一键三连同源的纯 Canvas 矢量图标，支持默认空心描边、遥控器聚焦微缩放高亮、已激活樱花粉实心填充三态反馈；\n- **修复评论区 B 站专属表情无法显示**：解析评论接口 `content.emote` 表情映射，使用 `InlineTextContent` 图文混排原生渲染 `[doge]`、`[吃瓜]`、`[脱单doge]` 等大小表情（支持透明通道、基线对齐与 Coil 缓存）。",
-  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.1.0/Brio-TV-v1.1.0-armeabi-v7a-release.apk"
+  "notes": "### Brio v1.1.1 全面自查加固版（弹幕双生命周期竞态修复 + 线程安全缓存 + 9 路高速镜像更新 + 详情页矢量三连）\n- **修复弹幕独立渲染线程启动与销毁双重竞态**：增加待执行命令队列确保首帧弹幕与配置 100% 不丢弃；退出播放时使用 `CountDownLatch` 同步等待渲染线程安全停帧并释放 `Surface`，杜绝切页/退播偶发 EGL 异常；\n- **并发安全与返回键细节加固**：首页 `tabCache` 升级为线程安全 `synchronizedMap`，杜绝并发预加载引发的 `ConcurrentModificationException`；影视筛选条展开时按返回键优先收起筛选条，不再误弹退出确认窗；\n- **弹窗焦点归位与选集进度实时刷新**：投币/收藏弹窗关闭后自动归还焦点；观看剧集退回选集页后实时更新「上次看到」标与进度条；\n- **9 路国内高速镜像更新 + 全量零 Emoji 与零 GC 收尾**：更新器扩容至 9 路国内镜像并发竞速并消除重复 `Winner` 日志；补齐最后 3 处 `ImageRequest` 记忆化缓存，清除搜索联想词 `🔍` 残留，并在视频详情页同步加入纯矢量「点赞 · 投币 · 收藏」按钮组。",
+  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.1.1/Brio-TV-v1.1.1-armeabi-v7a-release.apk"
 }

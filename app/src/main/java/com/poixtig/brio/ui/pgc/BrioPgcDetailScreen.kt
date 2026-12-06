@@ -71,7 +71,7 @@ fun BrioPgcDetailScreen(
     var activeChunk by remember { mutableIntStateOf(0) }
 
     // Last watched episode & progress ratio persisted in BrioPrefs
-    val lastWatch = remember(seasonId) { app.preferences.getPgcProgress(seasonId) }
+    var lastWatch by remember(seasonId) { mutableStateOf(app.preferences.getPgcProgress(seasonId)) }
 
     BackHandler(enabled = true) { onBack() }
 
@@ -81,6 +81,7 @@ fun BrioPgcDetailScreen(
             .onSuccess { d ->
                 detail = d
                 val lw = app.preferences.getPgcProgress(seasonId)
+                lastWatch = lw
                 if (lw != null && lw.epIdx in d.episodes.indices) {
                     activeChunk = lw.epIdx / 20
                 } else {
@@ -206,7 +207,9 @@ fun BrioPgcDetailScreen(
                                     modifier = Modifier.focusRequester(playCtaFocus)
                                 ) {
                                     if (playCards.isNotEmpty()) {
-                                        app.preferences.savePgcProgress(seasonId, d.episodes[resumeEpIdx].epId, resumeEpIdx, lastWatch?.progressRatio ?: 0.05f)
+                                        val nr = lastWatch?.progressRatio ?: 0.05f
+                                        app.preferences.savePgcProgress(seasonId, d.episodes[resumeEpIdx].epId, resumeEpIdx, nr)
+                                        lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(d.episodes[resumeEpIdx].epId, resumeEpIdx, nr)
                                         onPlayQueue(playCards, resumeEpIdx)
                                     }
                                 }
@@ -272,7 +275,9 @@ fun BrioPgcDetailScreen(
                                 watchedRatio = watchedRatio,
                                 modifier = if (localIdx == 0) Modifier.focusRequester(firstEpFocus) else Modifier
                             ) {
-                                app.preferences.savePgcProgress(seasonId, ep.epId, globalIdx, if (isCurrent) watchedRatio else 0.05f)
+                                val nr = if (isCurrent) watchedRatio else 0.05f
+                                app.preferences.savePgcProgress(seasonId, ep.epId, globalIdx, nr)
+                                lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(ep.epId, globalIdx, nr)
                                 onPlayQueue(playCards, globalIdx)
                             }
                         }

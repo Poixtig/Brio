@@ -2,6 +2,7 @@ package com.poixtig.brio.ui.home
 
 import android.graphics.Bitmap
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -122,9 +123,11 @@ class BrioHomeState {
     var expandedFilterField by mutableStateOf<String?>(null)
     var favFolders by mutableStateOf<List<BiliFavFolder>>(emptyList())
     var activeFavId by mutableLongStateOf(0L)
-    val tabCache = object : LinkedHashMap<String, CachedFeed>(28, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedFeed>?): Boolean = size > 24
-    }
+    val tabCache: MutableMap<String, CachedFeed> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedFeed>(28, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedFeed>?): Boolean = size > 24
+        }
+    )
     val gridState = LazyGridState()
 }
 
@@ -156,6 +159,9 @@ fun BrioHomeScreen(
     var upPressTimes by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     val isPgcTab = (homeState.activeTab == HomeTab.ANIME || homeState.activeTab == HomeTab.CINEMA)
+    BackHandler(enabled = homeState.expandedFilterField != null) {
+        homeState.expandedFilterField = null
+    }
 
     fun jumpToTopNav(showHint: Boolean) {
         scope.launch {

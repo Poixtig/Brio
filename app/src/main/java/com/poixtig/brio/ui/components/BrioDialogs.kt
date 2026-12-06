@@ -545,7 +545,7 @@ fun BrioSearchOverlay(
                                         .border(1.dp, if (sf) p.pink else p.border, RoundedCornerShape(8.dp))
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
-                                    Text("🔍 $sWord", color = if (sf) Color.White else p.textPrimary, fontSize = 12.sp, maxLines = 1)
+                                    Text("# $sWord", color = if (sf) Color.White else p.textPrimary, fontSize = 12.sp, maxLines = 1)
                                 }
                             }
                         }
@@ -667,7 +667,7 @@ fun BrioSearchOverlay(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         AsyncImage(
-                                            model = ImageRequest.Builder(ctx).data(item.coverUrl).size(180, 240).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                                            model = remember(item.coverUrl) { ImageRequest.Builder(ctx).data(item.coverUrl).size(180, 240).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() },
                                             contentDescription = null, contentScale = ContentScale.Crop,
                                             modifier = Modifier.width(68.dp).height(92.dp).clip(RoundedCornerShape(6.dp))
                                         )

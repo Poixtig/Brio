@@ -187,7 +187,7 @@ fun BrioUpSpaceScreen(
             horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             AsyncImage(
-                model = ImageRequest.Builder(ctx).data(upState.profile?.faceUrl.orEmpty()).size(144, 144).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                model = remember(upState.profile?.faceUrl) { ImageRequest.Builder(ctx).data(upState.profile?.faceUrl.orEmpty()).size(144, 144).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() },
                 contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.size(54.dp).clip(CircleShape).background(p.surfaceElevated).border(2.5.dp, p.pink, CircleShape)
             )

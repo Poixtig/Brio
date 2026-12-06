@@ -30,11 +30,15 @@ data class BrioUpdateInfo(
 object BrioUpdater {
     private const val RAW_URL = "https://raw.githubusercontent.com/Poixtig/Brio/main/latest.json"
     private val MIRROR_PREFIXES = listOf(
-        "gh-proxy" to "https://gh-proxy.com/",
+        "gh-proxy.com" to "https://gh-proxy.com/",
+        "gh-proxy.net" to "https://gh-proxy.net/",
+        "gh-proxy.org" to "https://gh-proxy.org/",
+        "ghfast.top" to "https://ghfast.top/",
         "ghproxy.net" to "https://ghproxy.net/",
+        "mirror.ghproxy" to "https://mirror.ghproxy.com/",
         "gh.llkk.cc" to "https://gh.llkk.cc/",
         "gh.ddlc.top" to "https://gh.ddlc.top/",
-        "ghfast" to "https://ghfast.top/",
+        "moeyy" to "https://github.moeyy.xyz/",
         "GitHub 直连" to ""
     )
 
@@ -63,7 +67,7 @@ object BrioUpdater {
                             val notes = obj.optString("notes").ifBlank { "包含体验优化与问题修复" }
                             val apkUrl = obj.optString("apkUrl").orEmpty()
                             lastFastPrefix = prefix
-                            BrioDiagnostics.log("Update", "Winner=$label remote=$ver($code) local=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
+                            if (wonOnce.compareAndSet(false, true)) BrioDiagnostics.log("Update", "Winner=$label remote=$ver($code) local=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
                             if (code > BuildConfig.VERSION_CODE && apkUrl.isNotBlank()) {
                                 BrioUpdateInfo(code, ver, notes, apkUrl, label, prefix)
                             } else null
