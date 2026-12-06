@@ -13,7 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 object BrioDiagnostics {
     private const val MAX_LINES = 600
     private val ring = CopyOnWriteArrayList<String>()
-    private val startElapsedMs = SystemClock.elapsedRealtime()
+    private val startElapsedMs = runCatching { SystemClock.elapsedRealtime() }.getOrDefault(0L)
     @Volatile var lastCrash: String = ""
     @Volatile private var crashFile: File? = null
     private val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
