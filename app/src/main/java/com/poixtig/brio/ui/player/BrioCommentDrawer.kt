@@ -449,7 +449,7 @@ private fun BrioEmoteText(
                     ImageRequest.Builder(ctx)
                         .data(em.url)
                         .size(px, px)
-                        .bitmapConfig(Bitmap.Config.ARGB_8888)
+                        .bitmapConfig(Bitmap.Config.RGB_565)
                         .crossfade(false)
                         .build()
                 }

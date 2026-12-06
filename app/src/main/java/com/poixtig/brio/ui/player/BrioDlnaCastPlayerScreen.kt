@@ -103,7 +103,9 @@ fun BrioDlnaCastPlayerScreen(
 
     LaunchedEffect(host) {
         while (true) {
-            curPosMs = runCatching { host.exoPlayer.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+            if (hudVisible || !pState.isPlaying) {
+                curPosMs = runCatching { host.exoPlayer.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+            }
             delay(500L)
         }
     }

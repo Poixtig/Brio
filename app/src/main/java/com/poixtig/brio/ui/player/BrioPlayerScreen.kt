@@ -398,7 +398,7 @@ fun BrioPlayerScreen(
             }
             if (tick % 30 == 0 && playerState.isPlaying) {
                 val d = detail
-                if (d != null) app.apiClient.reportHeartbeat(d.aid, d.cid, posNow / 1000L)
+                if (d != null) scope.launch { app.apiClient.reportHeartbeat(d.aid, d.cid, posNow / 1000L) }
             }
         }
     }
@@ -1266,34 +1266,52 @@ fun BrioPlayerScreen(
         if (collectionSheetOpen && detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
             val eps = detail!!.ugcSeasonEpisodes
             val colTitle = detail!!.ugcSeasonTitle.ifBlank { "视频合集" }
-            val colFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { delay(60); runCatching { colFocus.requestFocus() } }
+            val curBvidNow = queue.getOrNull(currentIdx)?.bvid.orEmpty()
+            val curEpIdx = eps.indexOfFirst { it.bvid == curBvidNow }.coerceAtLeast(0)
+            val colListState = androidx.compose.foundation.lazy.rememberLazyListState(
+                initialFirstVisibleItemIndex = (curEpIdx - 1).coerceAtLeast(0)
+            )
+            val colFocus = remember(curEpIdx) { FocusRequester() }
+            LaunchedEffect(collectionSheetOpen, curEpIdx) {
+                runCatching { colListState.scrollToItem((curEpIdx - 1).coerceAtLeast(0)) }
+                delay(60)
+                runCatching { colFocus.requestFocus() }
+            }
             BackHandler(enabled = true) { collectionSheetOpen = false; runCatching { rootFocus.requestFocus() } }
             Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
                 Column(
-                    Modifier.fillMaxWidth(0.74f).fillMaxHeight(0.76f)
+                    Modifier.fillMaxWidth(0.76f).fillMaxHeight(0.80f)
                         .background(Color(0xF5141720), RoundedCornerShape(18.dp))
                         .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
                         .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("合集 · $colTitle (${eps.size})", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("合集 · $colTitle (${curEpIdx + 1}/${eps.size})", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         BrioFocusPill("关闭") { collectionSheetOpen = false; runCatching { rootFocus.requestFocus() } }
                     }
                     androidx.compose.foundation.lazy.LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        state = colListState,
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        items(eps.size) { eIdx ->
+                        items(eps.size, key = { eps[it].bvid }) { eIdx ->
                             val epCard = eps[eIdx]
-                            val isCur = epCard.bvid == queue.getOrNull(currentIdx)?.bvid
+                            val isCur = epCard.bvid == curBvidNow
                             var f by remember { mutableStateOf(false) }
+                            val thumbReq = remember(epCard.coverUrl) {
+                                coil.request.ImageRequest.Builder(ctx)
+                                    .data(epCard.coverUrl)
+                                    .size(240, 136)
+                                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+                                    .crossfade(false)
+                                    .build()
+                            }
                             Row(
-                                (if (eIdx == 0) Modifier.focusRequester(colFocus) else Modifier)
+                                (if (eIdx == curEpIdx) Modifier.focusRequester(colFocus) else Modifier)
                                     .fillMaxWidth()
-                                    .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
-                                    .border(1.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                    .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(11.dp))
+                                    .border(1.2.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(11.dp))
                                     .onFocusChanged { f = it.isFocused }
                                     .focusable()
                                     .onPreviewKeyEvent { ev ->
@@ -1305,12 +1323,57 @@ fun BrioPlayerScreen(
                                             true
                                         } else false
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("${eIdx + 1}. ${epCard.title}", color = Color.White, fontSize = 13.5.sp, fontWeight = if (isCur || f) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                if (isCur) Text("播放中", color = if (f) Color.White else p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Box(
+                                    Modifier.width(116.dp).height(65.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0xFF252A36))
+                                ) {
+                                    if (epCard.coverUrl.isNotBlank()) {
+                                        coil.compose.AsyncImage(
+                                            model = thumbReq,
+                                            contentDescription = null,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    if (epCard.durationSec > 0L) {
+                                        val dm = epCard.durationSec / 60L
+                                        val ds = epCard.durationSec % 60L
+                                        Text(
+                                            String.format("%02d:%02d", dm, ds),
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.align(Alignment.BottomEnd)
+                                                .padding(4.dp)
+                                                .background(Color(0xB8000000), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        "${eIdx + 1}. ${epCard.title}",
+                                        color = Color.White,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 18.sp,
+                                        fontWeight = if (isCur || f) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (epCard.viewCount > 0L) {
+                                            val vText = if (epCard.viewCount >= 10_000L) String.format("%.1f万播放", epCard.viewCount / 10_000.0) else "${epCard.viewCount}播放"
+                                            Text(vText, color = if (f) Color(0xE6FFFFFF) else Color(0x99FFFFFF), fontSize = 11.sp)
+                                        }
+                                        if (isCur) {
+                                            Text("播放中", color = if (f) Color.White else p.pink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

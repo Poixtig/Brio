@@ -72,7 +72,11 @@ class MainActivity : ComponentActivity() {
             val settings by app.preferences.settings.collectAsState()
             val scope = rememberCoroutineScope()
             val homeState = remember { BrioHomeState() }
-            val upSpaceCache = remember { mutableMapOf<Long, BrioUpSpaceState>() }
+            val upSpaceCache = remember {
+                object : LinkedHashMap<Long, BrioUpSpaceState>(8, 0.75f, true) {
+                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, BrioUpSpaceState>?): Boolean = size > 5
+                }
+            }
 
             var showSplash by remember { mutableStateOf(true) }
             var routeStack by remember { mutableStateOf<List<BrioRoute>>(listOf(BrioRoute.Home)) }
