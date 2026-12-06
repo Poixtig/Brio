@@ -926,6 +926,11 @@ fun BrioSettingsDialog(
                     }
                 }
                 item {
+                    SettingRow("自动跳过片头片尾 (OP/ED)", if (settings.skipOpEd) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(skipOpEd = !it.skipOpEd) }
+                    }
+                }
+                item {
                     val aiLbl = if (settings.danmakuAiLevel == 0) "关闭" else "${settings.danmakuAiLevel} 级"
                     SettingRow("弹幕智能云屏蔽", aiLbl) {
                         val next = (settings.danmakuAiLevel + 1) % 11

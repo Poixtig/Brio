@@ -5,6 +5,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.util.Base64
 import androidx.core.graphics.PathParser
+import com.poixtig.brio.data.api.BiliWbiSigner
 import com.poixtig.brio.diag.BrioDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -21,29 +22,51 @@ import java.util.zip.GZIPInputStream
 object BiliWebMaskRepo {
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-    suspend fun fetchMaskUrl(client: OkHttpClient, aid: Long, cid: Long, cookieHeader: String = ""): String? = withContext(Dispatchers.IO) {
-        if (aid <= 0L || cid <= 0L) return@withContext null
-        runCatching {
-            val req = Request.Builder()
-                .url("https://api.bilibili.com/x/player/v2?aid=$aid&cid=$cid")
-                .header("User-Agent", UA)
-                .header("Referer", "https://www.bilibili.com/")
-                .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val dmMask = JSONObject(resp.body?.string().orEmpty())
-                    .optJSONObject("data")
-                    ?.optJSONObject("dm_mask")
-                    ?: return@use null
-                val raw = dmMask.optString("mask_url").trim()
-                if (raw.isBlank()) return@use null
-                val full = if (raw.startsWith("//")) "https:$raw" else raw
-                BrioDiagnostics.log("WebMask", "Found mask cid=$cid fps=${dmMask.optInt("fps", 0)}")
-                full
+    suspend fun fetchMaskUrl(
+        client: OkHttpClient,
+        aid: Long,
+        cid: Long,
+        cookieHeader: String = "",
+        bvid: String = ""
+    ): String? = withContext(Dispatchers.IO) {
+        if ((aid <= 0L && bvid.isBlank()) || cid <= 0L) return@withContext null
+        val params = LinkedHashMap<String, String>()
+        if (bvid.isNotBlank()) params["bvid"] = bvid
+        if (aid > 0L) params["aid"] = aid.toString()
+        params["cid"] = cid.toString()
+
+        val urls = buildList {
+            if (BiliWbiSigner.hasValidKey()) {
+                add("https://api.bilibili.com/x/player/wbi/v2?${BiliWbiSigner.signQuery(params)}")
             }
-        }.getOrNull()
+            val plain = params.entries.joinToString("&") { "${it.key}=${it.value}" }
+            add("https://api.bilibili.com/x/player/v2?$plain")
+        }
+
+        for (url in urls) {
+            val found = runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", UA)
+                    .header("Referer", "https://www.bilibili.com/")
+                    .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val dmMask = root.optJSONObject("data")?.optJSONObject("dm_mask") ?: return@use null
+                    val raw = dmMask.optString("mask_url").trim()
+                    if (raw.isBlank()) return@use null
+                    val full = if (raw.startsWith("//")) "https:$raw" else raw
+                    BrioDiagnostics.log("WebMask", "Found mask cid=$cid fps=${dmMask.optInt("fps", 0)} wbi=${url.contains("/wbi/")}")
+                    full
+                }
+            }.getOrNull()
+            if (!found.isNullOrBlank()) return@withContext found
+        }
+        BrioDiagnostics.log("WebMask", "No mask_url for cid=$cid bvid=$bvid")
+        null
     }
 }
 
@@ -71,9 +94,13 @@ class BiliWebMaskSession(
     private val lastVideoRect = RectF()
 
     private val viewBoxRegex = Regex("""viewBox="0\s+0\s+([0-9.]+)\s+([0-9.]+)"""")
+    private val widthRegex = Regex("""<svg[^>]*width="([0-9.]+)"""")
+    private val heightRegex = Regex("""<svg[^>]*height="([0-9.]+)"""")
     private val translateRegex = Regex("""translate\(\s*([-0-9.]+)\s*,\s*([-0-9.]+)\s*\)""")
     private val scaleRegex = Regex("""scale\(\s*([-0-9.]+)\s*,\s*([-0-9.]+)\s*\)""")
-    private val pathRegex = Regex("""<path\s+[^>]*d="([^"]+)"""")
+    private val pathTagRegex = Regex("""<path\s+([^>]+)/?>""")
+    private val dAttrRegex = Regex("""d="([^"]+)"""")
+    private val fillAttrRegex = Regex("""fill="([^"]+)"""")
 
     suspend fun initIndex(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
@@ -84,9 +111,15 @@ class BiliWebMaskSession(
             ) return@runCatching false
 
             val bb = ByteBuffer.wrap(firstChunk).order(ByteOrder.BIG_ENDIAN)
-            bb.position(12)
+            bb.position(4)
+            val version = bb.int
+            val tag = bb.int
             val count = bb.int
             if (count <= 0 || count > 2000) return@runCatching false
+            if (tag == 2) {
+                BrioDiagnostics.log("WebMask", "Skip binary mobile mask tag=2 ver=$version")
+                return@runCatching false
+            }
 
             val needed = 16 + count * 16
             val hdrBytes = if (firstChunk.size >= needed) {
@@ -106,7 +139,7 @@ class BiliWebMaskSession(
             }
             entries = list
             totalBytes = total
-            BrioDiagnostics.log("WebMask", "Index ready entries=$count totalBytes=$total")
+            BrioDiagnostics.log("WebMask", "Index ready ver=$version tag=$tag entries=$count totalBytes=$total")
             true
         }.getOrDefault(false)
     }
@@ -205,26 +238,51 @@ class BiliWebMaskSession(
         return parsed
     }
 
+    private fun isWhiteFill(fill: String): Boolean {
+        val f = fill.trim().lowercase()
+        return f == "#fff" || f == "#ffffff" || f == "white" || f.startsWith("rgb(255")
+    }
+
+    private fun isBlackFill(fill: String): Boolean {
+        val f = fill.trim().lowercase()
+        return f == "#000" || f == "#000000" || f == "black" || f.startsWith("rgb(0")
+    }
+
+    /**
+     * Decodes a Bilibili Web SVG mask frame into a DST_IN visibility Path:
+     * - White area = danmaku visible; Black area = person silhouette (danmaku hidden).
+     * - Properly handles SVGs using <rect fill="#fff"/> + black <path>s, white+black <path>s,
+     *   or single-color black silhouette <path>s.
+     */
     private fun decodeSvgToPath(svgBase64: String, canvasW: Float, canvasH: Float, outRect: RectF): Path? {
         return runCatching {
             val svg = String(Base64.decode(svgBase64, Base64.DEFAULT), Charsets.UTF_8)
-            val vb = viewBoxRegex.find(svg) ?: return@runCatching null
-            val vbW = vb.groupValues[1].toFloatOrNull() ?: return@runCatching null
-            val vbH = vb.groupValues[2].toFloatOrNull() ?: return@runCatching null
+            val vb = viewBoxRegex.find(svg)
+            val vbW = vb?.groupValues?.get(1)?.toFloatOrNull()
+                ?: widthRegex.find(svg)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: return@runCatching null
+            val vbH = vb?.groupValues?.get(2)?.toFloatOrNull()
+                ?: heightRegex.find(svg)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: return@runCatching null
             if (vbW <= 0f || vbH <= 0f) return@runCatching null
 
-            val combined = Path()
-            combined.fillType = Path.FillType.EVEN_ODD
-            var count = 0
-            for (m in pathRegex.findAll(svg)) {
-                val d = m.groupValues[1]
-                val sub = runCatching { PathParser.createPathFromPathData(d) }.getOrNull()
-                if (sub != null) {
-                    combined.addPath(sub)
-                    count++
+            val whitePath = Path()
+            val blackPath = Path()
+            var whiteCount = 0
+            var blackCount = 0
+
+            for (m in pathTagRegex.findAll(svg)) {
+                val attrs = m.groupValues[1]
+                val d = dAttrRegex.find(attrs)?.groupValues?.get(1) ?: continue
+                val fill = fillAttrRegex.find(attrs)?.groupValues?.get(1).orEmpty()
+                val sub = runCatching { PathParser.createPathFromPathData(d) }.getOrNull() ?: continue
+                when {
+                    isWhiteFill(fill) -> { whitePath.addPath(sub); whiteCount++ }
+                    isBlackFill(fill) -> { blackPath.addPath(sub); blackCount++ }
+                    else -> { blackPath.addPath(sub); blackCount++ }
                 }
             }
-            if (count == 0) return@runCatching null
+            if (whiteCount == 0 && blackCount == 0) return@runCatching null
 
             val mat = Matrix()
             val tr = translateRegex.find(svg)
@@ -241,10 +299,28 @@ class BiliWebMaskSession(
             val fitMat = Matrix()
             fitMat.setRectToRect(srcRect, dstRect, Matrix.ScaleToFit.CENTER)
             fitMat.mapRect(outRect, srcRect)
-
             mat.postConcat(fitMat)
-            combined.transform(mat)
-            combined
+
+            val fullCanvasPath = Path().apply { addRect(0f, 0f, canvasW, canvasH, Path.Direction.CW) }
+            when {
+                whiteCount > 0 && blackCount == 0 -> {
+                    // Explicit white visible-danmaku polygon(s) (common in Bilibili Web SVG masks!)
+                    whitePath.fillType = Path.FillType.EVEN_ODD
+                    whitePath.transform(mat)
+                    whitePath
+                }
+                whiteCount > 0 && blackCount > 0 -> {
+                    // White visible area minus black person silhouette
+                    whitePath.transform(mat)
+                    blackPath.transform(mat)
+                    Path().apply { op(whitePath, blackPath, Path.Op.DIFFERENCE) }
+                }
+                else -> {
+                    // Black person silhouette only -> visible danmaku = full screen minus person
+                    blackPath.transform(mat)
+                    Path().apply { op(fullCanvasPath, blackPath, Path.Op.DIFFERENCE) }
+                }
+            }
         }.getOrNull()
     }
 

@@ -95,6 +95,7 @@ class BrioPreferences(context: Context) {
         forceH264 = sp.getBoolean("forceH264", false),
         playbackSpeed = sp.getFloat("playbackSpeed", 1.0f),
         autoPlayNext = sp.getBoolean("autoPlayNext", true),
+        skipOpEd = sp.getBoolean("skipOpEd", true),
         danmakuEnabled = sp.getBoolean("danmakuEnabled", true),
         danmakuOpacity = sp.getFloat("danmakuOpacity", 0.85f),
         danmakuDedupMerge = sp.getBoolean("danmakuDedupMerge", true),
@@ -124,6 +125,7 @@ class BrioPreferences(context: Context) {
             .putBoolean("forceH264", next.forceH264)
             .putFloat("playbackSpeed", next.playbackSpeed)
             .putBoolean("autoPlayNext", next.autoPlayNext)
+            .putBoolean("skipOpEd", next.skipOpEd)
             .putBoolean("danmakuEnabled", next.danmakuEnabled)
             .putFloat("danmakuOpacity", next.danmakuOpacity)
             .putBoolean("danmakuDedupMerge", next.danmakuDedupMerge)

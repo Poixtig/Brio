@@ -289,10 +289,11 @@ fun BrioPlayerScreen(
         hasWebMask = false
         danmakuViewRef?.setMaskSession(null)
         val maskAid = d?.aid ?: card.aid
-        if (maskAid > 0L && targetCid > 0L) {
+        val maskBvid = d?.bvid?.ifBlank { card.bvid } ?: card.bvid
+        if ((maskAid > 0L || maskBvid.isNotBlank()) && targetCid > 0L) {
             scope.launch {
                 val ck = app.preferences.settings.value.buildCookieHeader()
-                val mUrl = BiliWebMaskRepo.fetchMaskUrl(app.httpClient, maskAid, targetCid, ck)
+                val mUrl = BiliWebMaskRepo.fetchMaskUrl(app.httpClient, maskAid, targetCid, ck, maskBvid)
                 if (!mUrl.isNullOrBlank() && activeCid == targetCid) {
                     val sess = BiliWebMaskSession(app.httpClient, mUrl)
                     if (sess.initIndex() && activeCid == targetCid) {
@@ -331,8 +332,8 @@ fun BrioPlayerScreen(
             }
         }
 
-        // Auto-append recommend feed when near queue end
-        if (queue.size - currentIdx <= 3) {
+        // Auto-append recommend feed only for normal UGC feeds (never hijack PGC anime or Collection queues!)
+        if (!card.isPgc && detail?.ugcSeasonEpisodes.isNullOrEmpty() && queue.size - currentIdx <= 3) {
             scope.launch {
                 val more = app.apiClient.fetchRecommend(rcmdFreshIdx++).getOrDefault(emptyList())
                 if (more.isNotEmpty()) {

@@ -1,9 +1,9 @@
 {
-  "tag": "v1.3.1",
-  "version": "1.3.1",
-  "versionName": "1.3.1",
-  "versionCode": 22,
-  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.3.1/Brio-TV-v1.3.1-armeabi-v7a-release.apk",
-  "notes": "Brio TV v1.3.1 合集体验与底层流畅度全面优化：\n1. 合集弹窗新增高清 16:9 视频封面缩略图（240x136 RGB_565 降采样 + 时长角标 + 播放量），告别纯文字列表；\n2. 修复打开合集时默认聚焦第 1 条的问题，现自动滚动并精准选中当前正在播放的视频；\n3. 流畅度与内存深度治理：播放心跳上报改为异步协程不阻塞 OP/ED 跳过与弹幕加载；UP 主空间缓存改为 LRU 上限 5 个防内存堆积；评论区头像切换 RGB_565；投屏全屏播控实现 0 无效重组；加固 DLNA 启停串行锁与有界线程池。",
-  "releaseNotes": "Brio TV v1.3.1 合集体验与底层流畅度全面优化：\n1. 合集弹窗新增高清 16:9 视频封面缩略图（240x136 RGB_565 降采样 + 时长角标 + 播放量），告别纯文字列表；\n2. 修复打开合集时默认聚焦第 1 条的问题，现自动滚动并精准选中当前正在播放的视频；\n3. 流畅度与内存深度治理：播放心跳上报改为异步协程不阻塞 OP/ED 跳过与弹幕加载；UP 主空间缓存改为 LRU 上限 5 个防内存堆积；评论区头像切换 RGB_565；投屏全屏播控实现 0 无效重组；加固 DLNA 启停串行锁与有界线程池。"
+  "tag": "v1.3.2",
+  "version": "1.3.2",
+  "versionName": "1.3.2",
+  "versionCode": 23,
+  "apkUrl": "https://github.com/Poixtig/Brio/releases/download/v1.3.2/Brio-TV-v1.3.2-armeabi-v7a-release.apk",
+  "notes": "Brio TV v1.3.2 官方人像防挡弹幕修复与自查优化：\n1. 修复官方人像防挡弹幕失效：切换至 WBI 签名版 /x/player/wbi/v2 接口并补充 bvid 参数，番剧与普通视频均能正确拉取官方 dm_mask；\n2. 修复 SVG 蒙版黑白极性解析：按 fill 颜色区分人物遮挡区与弹幕可见区，通过 Path.Op.DIFFERENCE 精确抠出人物区域，让弹幕真正从人物身后穿过；\n3. 补全「自动跳过片头片尾 (OP/ED)」设置弹窗开关与本地持久化；\n4. 修复番剧与合集播到最后 3 集时被错误追加普通推荐视频的问题。",
+  "releaseNotes": "Brio TV v1.3.2 官方人像防挡弹幕修复与自查优化：\n1. 修复官方人像防挡弹幕失效：切换至 WBI 签名版 /x/player/wbi/v2 接口并补充 bvid 参数，番剧与普通视频均能正确拉取官方 dm_mask；\n2. 修复 SVG 蒙版黑白极性解析：按 fill 颜色区分人物遮挡区与弹幕可见区，通过 Path.Op.DIFFERENCE 精确抠出人物区域，让弹幕真正从人物身后穿过；\n3. 补全「自动跳过片头片尾 (OP/ED)」设置弹窗开关与本地持久化；\n4. 修复番剧与合集播到最后 3 集时被错误追加普通推荐视频的问题。"
 }
