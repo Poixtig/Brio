@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.KeyEventType
@@ -50,6 +51,7 @@ import com.poixtig.brio.BrioApp
 import com.poixtig.brio.BuildConfig
 import androidx.compose.ui.focus.focusProperties
 import com.poixtig.brio.data.api.BiliPgcSearchItem
+import com.poixtig.brio.data.api.BiliUserSearchItem
 import com.poixtig.brio.data.api.BiliVideoCard
 import com.poixtig.brio.data.prefs.AspectMode
 import com.poixtig.brio.data.api.QrPollStatus
@@ -213,7 +215,11 @@ fun BrioQrLoginDialog(
 }
 
 enum class SearchFilterTab(val label: String) {
-    VIDEO("综合视频"), BANGUMI("番剧"), MOVIE("影视")
+    VIDEO("综合"),
+    BANGUMI("番剧"),
+    CINEMA("影视"),
+    USER("用户"),
+    LIVE("直播")
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -222,6 +228,7 @@ fun BrioSearchOverlay(
     app: BrioApp,
     onPlayQueue: (List<BiliVideoCard>, Int) -> Unit,
     onOpenPgc: (Long) -> Unit,
+    onOpenUpSpace: (Long, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val p = LocalBrioPalette.current
@@ -236,15 +243,21 @@ fun BrioSearchOverlay(
     val firstResultFocus = remember { FocusRequester() }
     val firstSuggestFocus = remember { FocusRequester() }
     val firstHotFocus = remember { FocusRequester() }
+    val resultTabRequesters = remember { SearchFilterTab.values().map { FocusRequester() } }
     val searchGridState = rememberLazyGridState()
 
     var query by remember { mutableStateOf("") }
+    var showResultScreen by remember { mutableStateOf(false) }
     var filterTab by remember { mutableStateOf(SearchFilterTab.VIDEO) }
     var imeMode by remember { mutableStateOf(false) }
     var hotWords by remember { mutableStateOf<List<String>>(emptyList()) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+
     var videoResults by remember { mutableStateOf<List<BiliVideoCard>>(emptyList()) }
     var pgcResults by remember { mutableStateOf<List<BiliPgcSearchItem>>(emptyList()) }
+    var userResults by remember { mutableStateOf<List<BiliUserSearchItem>>(emptyList()) }
+    var liveResults by remember { mutableStateOf<List<BiliVideoCard>>(emptyList()) }
+
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var searchPage by remember { mutableIntStateOf(1) }
@@ -255,8 +268,6 @@ fun BrioSearchOverlay(
     val keys = remember {
         listOf("A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","1","2","3","4","5","6","7","8","9","0")
     }
-
-    val hasAnyResults = if (filterTab == SearchFilterTab.VIDEO) videoResults.isNotEmpty() else pgcResults.isNotEmpty()
 
     fun enterImeMode() {
         imeMode = true
@@ -285,69 +296,112 @@ fun BrioSearchOverlay(
         if (tabOverride != null) filterTab = tabOverride
         imeMode = false
         keyboard?.hide()
-        app.preferences.update { st -> st.copy(searchHistory = (listOf(kw) + st.searchHistory.filter { it != kw }).take(8)) }
+        showResultScreen = true
+        app.preferences.update { st -> st.copy(searchHistory = (listOf(kw) + st.searchHistory.filter { it != kw }).take(10)) }
         loading = true; loadingMore = false; err = null; searchPage = 1; searchHasMore = true; activeSearchKw = kw
         scope.launch {
-            if (tab == SearchFilterTab.VIDEO) {
-                app.apiClient.searchVideos(kw, 1)
-                    .onSuccess { firstPage ->
-                        videoResults = firstPage
-                        if (firstPage.isEmpty()) {
-                            err = "未找到相关视频"
-                            searchHasMore = false
-                        } else {
-                            // Auto-preload page 2 right away so user gets ~50-60 results seamlessly!
-                            launch {
-                                app.apiClient.searchVideos(kw, 2).onSuccess { p2 ->
-                                    if (activeSearchKw == kw && p2.isNotEmpty()) {
-                                        val seen = videoResults.map { it.bvid }.toHashSet()
-                                        val fresh = p2.filter { it.bvid !in seen }
-                                        if (fresh.isNotEmpty()) {
-                                            videoResults = videoResults + fresh
-                                            searchPage = 2
-                                        } else searchHasMore = false
+            runCatching { searchGridState.scrollToItem(0) }
+            when (tab) {
+                SearchFilterTab.VIDEO -> {
+                    app.apiClient.searchVideos(kw, 1)
+                        .onSuccess { firstPage ->
+                            videoResults = firstPage
+                            if (firstPage.isEmpty()) {
+                                err = "未找到相关视频"
+                                searchHasMore = false
+                            } else {
+                                launch {
+                                    app.apiClient.searchVideos(kw, 2).onSuccess { p2 ->
+                                        if (activeSearchKw == kw && filterTab == SearchFilterTab.VIDEO && p2.isNotEmpty()) {
+                                            val seen = videoResults.map { it.bvid }.toHashSet()
+                                            val fresh = p2.filter { it.bvid !in seen }
+                                            if (fresh.isNotEmpty()) {
+                                                videoResults = videoResults + fresh
+                                                searchPage = 2
+                                            } else searchHasMore = false
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    .onFailure { err = it.message ?: "搜索失败"; searchHasMore = false }
-            } else {
-                val st = if (tab == SearchFilterTab.BANGUMI) "media_bangumi" else "media_ft"
-                app.apiClient.searchPgc(kw, st)
-                    .onSuccess {
-                        pgcResults = it
-                        searchHasMore = false
-                        if (it.isEmpty()) err = "未找到相关${tab.label}"
-                    }
-                    .onFailure { err = it.message ?: "搜索失败"; searchHasMore = false }
+                        .onFailure { err = it.message ?: "搜索失败"; searchHasMore = false }
+                }
+                SearchFilterTab.BANGUMI, SearchFilterTab.CINEMA -> {
+                    val st = if (tab == SearchFilterTab.BANGUMI) "media_bangumi" else "media_ft"
+                    app.apiClient.searchPgc(kw, st)
+                        .onSuccess {
+                            pgcResults = it
+                            searchHasMore = false
+                            if (it.isEmpty()) err = "未找到相关${tab.label}"
+                        }
+                        .onFailure { err = it.message ?: "搜索失败"; searchHasMore = false }
+                }
+                SearchFilterTab.USER -> {
+                    app.apiClient.searchUsers(kw, 1)
+                        .onSuccess {
+                            userResults = it
+                            searchHasMore = it.size >= 18
+                            if (it.isEmpty()) err = "未找到相关 UP 主"
+                        }
+                        .onFailure { err = it.message ?: "搜索用户失败"; searchHasMore = false }
+                }
+                SearchFilterTab.LIVE -> {
+                    app.apiClient.searchLiveRooms(kw, 1)
+                        .onSuccess {
+                            liveResults = it
+                            searchHasMore = it.size >= 18
+                            if (it.isEmpty()) err = "未找到相关直播间"
+                        }
+                        .onFailure { err = it.message ?: "搜索直播失败"; searchHasMore = false }
+                }
             }
             loading = false
-            val got = if (tab == SearchFilterTab.VIDEO) videoResults.isNotEmpty() else pgcResults.isNotEmpty()
-            if (got) {
-                delay(90)
-                runCatching { firstResultFocus.requestFocus() }
+            val got = when (tab) {
+                SearchFilterTab.VIDEO -> videoResults.isNotEmpty()
+                SearchFilterTab.BANGUMI, SearchFilterTab.CINEMA -> pgcResults.isNotEmpty()
+                SearchFilterTab.USER -> userResults.isNotEmpty()
+                SearchFilterTab.LIVE -> liveResults.isNotEmpty()
             }
+            delay(80)
+            if (got) runCatching { firstResultFocus.requestFocus() }
+            else runCatching { resultTabRequesters[SearchFilterTab.values().indexOf(tab)].requestFocus() }
         }
     }
 
-    fun loadMoreSearchVideos() {
-        if (filterTab != SearchFilterTab.VIDEO || loading || loadingMore || !searchHasMore || activeSearchKw.isBlank()) return
+    fun loadMoreSearch() {
+        if (loading || loadingMore || !searchHasMore || activeSearchKw.isBlank()) return
         loadingMore = true
         val targetKw = activeSearchKw
+        val targetTab = filterTab
         val nextPage = searchPage + 1
         scope.launch {
             try {
-                app.apiClient.searchVideos(targetKw, nextPage).onSuccess { more ->
-                    if (activeSearchKw != targetKw) return@onSuccess
-                    val seen = videoResults.map { it.bvid }.toHashSet()
-                    val fresh = more.filter { it.bvid !in seen }
-                    if (fresh.isNotEmpty()) {
-                        videoResults = videoResults + fresh
-                        searchPage = nextPage
-                    } else {
-                        searchHasMore = false
+                when (targetTab) {
+                    SearchFilterTab.VIDEO -> {
+                        app.apiClient.searchVideos(targetKw, nextPage).onSuccess { more ->
+                            if (activeSearchKw != targetKw || filterTab != targetTab) return@onSuccess
+                            val seen = videoResults.map { it.bvid }.toHashSet()
+                            val fresh = more.filter { it.bvid !in seen }
+                            if (fresh.isNotEmpty()) { videoResults = videoResults + fresh; searchPage = nextPage } else searchHasMore = false
+                        }
                     }
+                    SearchFilterTab.USER -> {
+                        app.apiClient.searchUsers(targetKw, nextPage).onSuccess { more ->
+                            if (activeSearchKw != targetKw || filterTab != targetTab) return@onSuccess
+                            val seen = userResults.map { it.mid }.toHashSet()
+                            val fresh = more.filter { it.mid !in seen }
+                            if (fresh.isNotEmpty()) { userResults = userResults + fresh; searchPage = nextPage } else searchHasMore = false
+                        }
+                    }
+                    SearchFilterTab.LIVE -> {
+                        app.apiClient.searchLiveRooms(targetKw, nextPage).onSuccess { more ->
+                            if (activeSearchKw != targetKw || filterTab != targetTab) return@onSuccess
+                            val seen = liveResults.map { it.liveRoomId }.toHashSet()
+                            val fresh = more.filter { it.liveRoomId !in seen }
+                            if (fresh.isNotEmpty()) { liveResults = liveResults + fresh; searchPage = nextPage } else searchHasMore = false
+                        }
+                    }
+                    else -> searchHasMore = false
                 }
             } finally { loadingMore = false }
         }
@@ -360,8 +414,8 @@ fun BrioSearchOverlay(
             total > 0 && last >= total - 6
         }
     }
-    LaunchedEffect(searchNearBottom, videoResults.size) {
-        if (searchNearBottom && filterTab == SearchFilterTab.VIDEO) loadMoreSearchVideos()
+    LaunchedEffect(searchNearBottom, videoResults.size, userResults.size, liveResults.size) {
+        if (showResultScreen && searchNearBottom) loadMoreSearch()
     }
 
     LaunchedEffect(Unit) {
@@ -376,7 +430,7 @@ fun BrioSearchOverlay(
             suggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(280L)
+        delay(260L)
         suggestions = app.apiClient.fetchSearchSuggest(clean).getOrDefault(emptyList())
     }
 
@@ -384,307 +438,417 @@ fun BrioSearchOverlay(
         Modifier.fillMaxSize().background(p.background)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                    if (imeMode) { exitImeMode(); true } else { onDismiss(); true }
+                    when {
+                        imeMode -> { exitImeMode(); true }
+                        showResultScreen -> {
+                            showResultScreen = false
+                            scope.launch { delay(60); runCatching { searchBtnFocus.requestFocus() } }
+                            true
+                        }
+                        else -> { onDismiss(); true }
+                    }
                 } else false
             }
             .padding(24.dp)
     ) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            // Left search panel
-            Column(
-                Modifier.fillMaxHeight().fillMaxWidth(0.35f)
-                    .background(p.surface, RoundedCornerShape(16.dp)).border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BrioLittleTvLogo(size = 20.dp, tint = p.pink)
-                    Text("搜索 B 站内容", color = p.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                }
+        if (!showResultScreen) {
+            // ================= STAGE 1: Clean Search Input + Suggestions + Hot & History =================
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(
+                    Modifier.fillMaxHeight().fillMaxWidth(0.38f)
+                        .background(p.surface, RoundedCornerShape(16.dp)).border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BrioLittleTvLogo(size = 22.dp, tint = p.pink)
+                        Text("搜索 B 站内容", color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
 
-                if (imeMode) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .background(p.surfaceElevated, RoundedCornerShape(10.dp))
-                            .border(2.dp, p.pink, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { if (it.length <= 32) query = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = p.textPrimary, fontSize = 14.sp),
-                            cursorBrush = SolidColor(p.pink),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { doSearch() }),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(imeFieldFocus)
+                    if (imeMode) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .background(p.surfaceElevated, RoundedCornerShape(10.dp))
+                                .border(2.dp, p.pink, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { if (it.length <= 32) query = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = p.textPrimary, fontSize = 14.sp),
+                                cursorBrush = SolidColor(p.pink),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { doSearch() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(imeFieldFocus)
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                            exitImeMode(); true
+                                        } else false
+                                    }
+                            )
+                        }
+                    } else {
+                        var boxFocused by remember { mutableStateOf(false) }
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .background(if (boxFocused) p.pink.copy(alpha = 0.14f) else p.surfaceElevated, RoundedCornerShape(10.dp))
+                                .border(if (boxFocused) 2.dp else 1.dp, if (boxFocused) p.pink else p.border, RoundedCornerShape(10.dp))
+                                .onFocusChanged { boxFocused = it.isFocused }
+                                .focusable()
                                 .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                        exitImeMode(); true
+                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        enterImeMode(); true
                                     } else false
                                 }
-                        )
-                    }
-                } else {
-                    var boxFocused by remember { mutableStateOf(false) }
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .onFocusChanged { boxFocused = it.isFocused }
-                            .focusable()
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                    enterImeMode(); true
-                                } else false
-                            }
-                            .background(p.surfaceElevated, RoundedCornerShape(10.dp))
-                            .border(if (boxFocused) 2.dp else 1.dp, if (boxFocused) p.pink else p.border, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            if (query.isBlank()) "按确认键呼出系统输入法（支持中文）" else query,
-                            color = if (query.isBlank()) p.textSecondary else p.textPrimary,
-                            fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BrioFocusPill("搜索", active = true, modifier = Modifier.weight(1.1f).focusRequester(searchBtnFocus)) { doSearch() }
-                    BrioFocusPill("输入法", modifier = Modifier.weight(1.1f)) { enterImeMode() }
-                    BrioFocusPill("退格", modifier = Modifier.weight(0.9f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
-                    BrioFocusPill(
-                        "清空",
-                        modifier = Modifier.weight(0.9f).focusProperties { if (hasAnyResults) right = firstResultFocus }
-                    ) { query = ""; videoResults = emptyList(); pgcResults = emptyList(); err = null }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    keys.chunked(6).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            row.forEachIndexed { colIdx, k ->
-                                BrioFocusPill(
-                                    k,
-                                    modifier = Modifier.weight(1f).focusProperties {
-                                        if (colIdx == row.lastIndex && hasAnyResults) right = firstResultFocus
-                                    }
-                                ) { if (query.length < 32) query += k.lowercase() }
-                            }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = if (query.isBlank()) "按确认键呼出中文输入法，或下方字母键" else query,
+                                color = if (query.isBlank()) p.textMuted else p.textPrimary,
+                                fontSize = 13.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                }
-            }
 
-            // Right results / hotwords / suggestions panel
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Filter tabs: 视频 | 番剧 | 影视 (visually distinct category header with guaranteed DPAD_DOWN!)
-                Row(
-                    Modifier.fillMaxWidth()
-                        .onPreviewKeyEvent { ev ->
-                            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                val target = when {
-                                    suggestions.isNotEmpty() -> firstSuggestFocus
-                                    hasAnyResults -> firstResultFocus
-                                    hotWords.isNotEmpty() -> firstHotFocus
-                                    else -> null
-                                }
-                                if (target != null) { runCatching { target.requestFocus() }; true } else false
-                            } else false
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BrioFocusPill("搜索", active = true, modifier = Modifier.weight(1f).focusRequester(searchBtnFocus)) { doSearch() }
+                        BrioFocusPill("中文输入", modifier = Modifier.weight(1f)) { enterImeMode() }
+                        BrioFocusPill("退格", modifier = Modifier.weight(0.75f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
+                        BrioFocusPill("清空", modifier = Modifier.weight(0.75f)) { query = "" }
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(6),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        itemsIndexed(keys) { _, k ->
+                            var f by remember { mutableStateOf(false) }
+                            Box(
+                                Modifier.height(34.dp)
+                                    .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(7.dp))
+                                    .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(7.dp))
+                                    .onFocusChanged { f = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            if (query.length < 32) query += k
+                                            true
+                                        } else false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) { Text(k, color = if (f) Color.White else p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                    BrioFocusPill("返回首页", modifier = Modifier.fillMaxWidth()) { onDismiss() }
+                }
+
+                // Right column: Instant Suggestions + Search History + Bilibili Hot Searches
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .background(p.surface, RoundedCornerShape(16.dp)).border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text("结果分类", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    SearchFilterTab.values().forEach { tab ->
-                        BrioFocusPill(tab.label, active = (filterTab == tab)) {
-                            filterTab = tab
-                            if (query.isNotBlank()) doSearch(query, tab)
-                        }
-                    }
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
-
-                // Visually distinct Keyword Suggestions strip (separate tinted bar + 🔍 outline chips + DPAD_DOWN!)
-                if (suggestions.isNotEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .background(p.surfaceElevated, RoundedCornerShape(10.dp))
-                            .border(1.dp, p.border, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                    val target = when {
-                                        hasAnyResults -> firstResultFocus
-                                        hotWords.isNotEmpty() -> firstHotFocus
-                                        else -> null
-                                    }
-                                    if (target != null) { runCatching { target.requestFocus() }; true } else false
-                                } else false
-                            },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(Modifier.background(p.pink.copy(alpha = 0.18f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                            Text("联想词", color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                            items(suggestions.size) { i ->
-                                val sWord = suggestions[i]
-                                var sf by remember { mutableStateOf(false) }
-                                Box(
-                                    Modifier
-                                        .let { if (i == 0) it.focusRequester(firstSuggestFocus) else it }
-                                        .onFocusChanged { sf = it.isFocused }
-                                        .focusable()
-                                        .onPreviewKeyEvent { ev ->
-                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                                doSearch(sWord); true
-                                            } else false
-                                        }
-                                        .background(if (sf) p.pink else Color.Transparent, RoundedCornerShape(8.dp))
-                                        .border(1.dp, if (sf) p.pink else p.border, RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text("# $sWord", color = if (sf) Color.White else p.textPrimary, fontSize = 12.sp, maxLines = 1)
+                    if (suggestions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("搜索联想", color = p.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(suggestions.size) { i ->
+                                    val sg = suggestions[i]
+                                    BrioFocusPill(
+                                        sg,
+                                        modifier = if (i == 0) Modifier.focusRequester(firstSuggestFocus) else Modifier
+                                    ) { doSearch(sg, SearchFilterTab.VIDEO) }
                                 }
                             }
                         }
                     }
-                }
 
-                if (!hasAnyResults && !loading && err.isNullOrBlank()) {
                     if (settings.searchHistory.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("最近搜索", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text("搜索历史", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 BrioFocusPill("清空历史") { app.preferences.update { it.copy(searchHistory = emptyList()) } }
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(settings.searchHistory.size) { i ->
                                     val h = settings.searchHistory[i]
-                                    BrioFocusPill(h) { doSearch(h) }
+                                    BrioFocusPill(h) { doSearch(h, SearchFilterTab.VIDEO) }
                                 }
                             }
                         }
                     }
-                    if (hotWords.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                            Text("B 站热门搜索", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(hotWords.size) { i ->
-                                    val hw = hotWords[i]
-                                    BrioFocusPill("${i + 1}. $hw", active = (i < 3), modifier = Modifier.fillMaxWidth().let { if (i == 0) it.focusRequester(firstHotFocus) else it }) {
-                                        doSearch(hw)
+
+                    Text("哔哩哔哩热搜", color = p.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        itemsIndexed(hotWords) { i, hw ->
+                            var f by remember { mutableStateOf(false) }
+                            val mod = if (i == 0) Modifier.focusRequester(firstHotFocus) else Modifier
+                            Row(
+                                mod.fillMaxWidth()
+                                    .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(10.dp))
+                                    .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(10.dp))
+                                    .onFocusChanged { f = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            doSearch(hw, SearchFilterTab.VIDEO); true
+                                        } else false
                                     }
-                                }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    "${i + 1}",
+                                    color = if (f) Color.White else if (i < 3) p.pink else p.textMuted,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(hw, color = if (f) Color.White else p.textPrimary, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
-                } else {
-                    val count = if (filterTab == SearchFilterTab.VIDEO) videoResults.size else pgcResults.size
-                    Text(if (loading) "正在搜索..." else "${filterTab.label}结果 ($count)", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        } else {
+            // ================= STAGE 2: Dedicated Full-Screen 5-Tab Search Results Page (newBV Style) =================
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(p.surface, RoundedCornerShape(14.dp))
+                        .border(1.dp, p.border, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BrioFocusPill("← 修改搜索") {
+                        showResultScreen = false
+                        scope.launch { delay(60); runCatching { searchBtnFocus.requestFocus() } }
+                    }
+                    Text(
+                        "「$activeSearchKw」",
+                        color = p.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    SearchFilterTab.values().forEachIndexed { idx, tab ->
+                        BrioFocusPill(
+                            label = tab.label,
+                            active = (filterTab == tab),
+                            modifier = Modifier.focusRequester(resultTabRequesters[idx])
+                        ) {
+                            if (filterTab != tab) doSearch(activeSearchKw, tab)
+                        }
+                    }
+                }
+
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
-                        loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BrioTvLoadingIndicator("正在搜索${filterTab.label}...") }
-                        !err.isNullOrBlank() && !hasAnyResults -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textSecondary, fontSize = 14.sp) }
+                        loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BrioTvLoadingIndicator("正在搜索「$activeSearchKw」...") }
+                        err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textMuted, fontSize = 15.sp) }
                         filterTab == SearchFilterTab.VIDEO -> {
                             LazyVerticalGrid(
                                 state = searchGridState,
-                                columns = GridCells.Fixed(3),
+                                columns = GridCells.Fixed(4),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(4.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                itemsIndexed(videoResults, key = { i, v -> "${v.bvid}_$i" }) { idx, item ->
-                                    var f by remember { mutableStateOf(false) }
-                                    val sc by animateFloatAsState(if (f) 1.045f else 1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium), label = "sr_sc")
-                                    Column(
-                                        Modifier.fillMaxWidth()
-                                            .scale(sc)
-                                            .shadow(if (f) 10.dp else 2.dp, RoundedCornerShape(10.dp))
-                                            .let { if (idx == 0) it.focusRequester(firstResultFocus) else it }
-                                            .onFocusChanged { f = it.isFocused }
-                                            .focusable()
-                                            .onPreviewKeyEvent { ev ->
-                                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                                    onPlayQueue(videoResults, idx); true
-                                                } else false
-                                            }
-                                            .background(p.surface, RoundedCornerShape(10.dp))
-                                            .border(if (f) 2.5.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(10.dp))
-                                            .padding(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        AsyncImage(
-                                            model = remember(item.coverUrl) { ImageRequest.Builder(ctx).data(item.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() },
-                                            contentDescription = null, contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp))
-                                        )
-                                        Text(item.title, color = if (f) p.pink else p.textPrimary, fontSize = 12.5.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
-                                        val pt = formatPubDate(item.pubDate)
-                                        Text("UP · ${item.authorName}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                if (searchHasMore) {
-                                    item(span = { GridItemSpan(3) }) {
-                                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                            if (loadingMore) Text("正在加载更多搜索结果...", color = p.pink, fontSize = 12.sp)
-                                            else BrioFocusPill("加载更多视频结果") { loadMoreSearchVideos() }
-                                        }
+                                itemsIndexed(videoResults, key = { i, v -> "${v.bvid}_$i" }) { idx, card ->
+                                    SearchVideoResultCard(card, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
+                                        onPlayQueue(videoResults, idx)
                                     }
                                 }
                             }
                         }
-                        else -> {
+                        filterTab == SearchFilterTab.BANGUMI || filterTab == SearchFilterTab.CINEMA -> {
                             LazyVerticalGrid(
-                                columns = GridCells.Fixed(3),
+                                state = searchGridState,
+                                columns = GridCells.Fixed(6),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(4.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 itemsIndexed(pgcResults, key = { i, v -> "${v.seasonId}_$i" }) { idx, item ->
-                                    var f by remember { mutableStateOf(false) }
-                                    val sc by animateFloatAsState(if (f) 1.045f else 1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium), label = "pgc_sc")
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .scale(sc)
-                                            .shadow(if (f) 10.dp else 2.dp, RoundedCornerShape(10.dp))
-                                            .let { if (idx == 0) it.focusRequester(firstResultFocus) else it }
-                                            .onFocusChanged { f = it.isFocused }
-                                            .focusable()
-                                            .onPreviewKeyEvent { ev ->
-                                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                                    onOpenPgc(item.seasonId); true
-                                                } else false
-                                            }
-                                            .background(p.surface, RoundedCornerShape(10.dp))
-                                            .border(if (f) 2.5.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(10.dp))
-                                            .padding(8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        AsyncImage(
-                                            model = remember(item.coverUrl) { ImageRequest.Builder(ctx).data(item.coverUrl).size(180, 240).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() },
-                                            contentDescription = null, contentScale = ContentScale.Crop,
-                                            modifier = Modifier.width(68.dp).height(92.dp).clip(RoundedCornerShape(6.dp))
-                                        )
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(item.title, color = if (f) p.pink else p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                if (item.score.isNotBlank()) Text(item.score, color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                                if (item.badge.isNotBlank()) Text(item.badge, color = p.blue, fontSize = 10.sp)
-                                            }
-                                            Text(item.desc.ifBlank { item.seasonTypeName }, color = p.textSecondary, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        }
+                                    SearchPgcResultCard(item, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
+                                        onOpenPgc(item.seasonId)
+                                    }
+                                }
+                            }
+                        }
+                        filterTab == SearchFilterTab.USER -> {
+                            LazyVerticalGrid(
+                                state = searchGridState,
+                                columns = GridCells.Fixed(3),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(4.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                itemsIndexed(userResults, key = { i, u -> "${u.mid}_$i" }) { idx, user ->
+                                    SearchUserResultCard(user, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
+                                        onOpenUpSpace(user.mid, user.uname)
+                                    }
+                                }
+                            }
+                        }
+                        filterTab == SearchFilterTab.LIVE -> {
+                            LazyVerticalGrid(
+                                state = searchGridState,
+                                columns = GridCells.Fixed(4),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(4.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                itemsIndexed(liveResults, key = { i, v -> "${v.liveRoomId}_$i" }) { idx, card ->
+                                    SearchVideoResultCard(card, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
+                                        onPlayQueue(liveResults, idx)
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SearchVideoResultCard(card: BiliVideoCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalBrioPalette.current
+    val ctx = LocalContext.current
+    var f by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (f) 1.04f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "sv_sc")
+    val imgReq = remember(card.coverUrl) {
+        ImageRequest.Builder(ctx).data(card.coverUrl).size(360, 202).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
+    }
+    Column(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(if (f) p.cardFocused else p.cardBg, RoundedCornerShape(12.dp))
+            .border(if (f) 2.2.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(12.dp))
+            .onFocusChanged { f = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(p.surfaceElevated)) {
+            AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (card.isLive) {
+                Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xEEFB7299), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Text(card.title, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp)
+        Text(
+            if (card.isLive) "${card.authorName} · ${if (card.viewCount >= 10000L) "%.1f万人气".format(card.viewCount / 10000f) else "${card.viewCount}人气"}" else card.authorName,
+            color = p.textMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SearchPgcResultCard(item: BiliPgcSearchItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalBrioPalette.current
+    val ctx = LocalContext.current
+    var f by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (f) 1.05f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "sp_sc")
+    val imgReq = remember(item.coverUrl) {
+        ImageRequest.Builder(ctx).data(item.coverUrl).size(240, 320).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
+    }
+    Column(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(if (f) p.cardFocused else p.cardBg, RoundedCornerShape(10.dp))
+            .border(if (f) 2.2.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(10.dp))
+            .onFocusChanged { f = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .padding(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(7.dp)).background(p.surfaceElevated)) {
+            AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (item.badge.isNotBlank()) {
+                Box(Modifier.align(Alignment.TopEnd).padding(4.dp).background(p.pink, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)) {
+                    Text(item.badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Text(item.title, color = p.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item.desc.isNotBlank()) Text(item.desc, color = p.textMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SearchUserResultCard(user: BiliUserSearchItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalBrioPalette.current
+    val ctx = LocalContext.current
+    var f by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (f) 1.03f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "su_sc")
+    val imgReq = remember(user.faceUrl) {
+        ImageRequest.Builder(ctx).data(user.faceUrl).size(120, 120).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(if (f) p.cardFocused else p.cardBg, RoundedCornerShape(14.dp))
+            .border(if (f) 2.2.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(14.dp))
+            .onFocusChanged { f = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AsyncImage(
+            model = imgReq,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.surfaceElevated)
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(user.uname, color = p.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val fansStr = if (user.fans >= 10000L) "%.1f万粉丝".format(user.fans / 10000f) else "${user.fans}粉丝"
+            Text("$fansStr · ${user.videos}稿件", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            if (user.usign.isNotBlank()) {
+                Text(user.usign, color = p.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

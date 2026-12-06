@@ -4,8 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionName = (findProperty("BRIO_VERSION_NAME") as String?) ?: "1.1.1"
-val appVersionCode = (findProperty("BRIO_VERSION_CODE") as String?)?.toIntOrNull() ?: 17
+val appVersionName = (findProperty("BRIO_VERSION_NAME") as String?) ?: "1.2.0"
+val appVersionCode = (findProperty("BRIO_VERSION_CODE") as String?)?.toIntOrNull() ?: 18
 
 android {
     namespace = "com.poixtig.brio"
@@ -60,6 +60,7 @@ dependencies {
     implementation(libs.androidx.tv.foundation)
     implementation(libs.androidx.tv.material)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.ui)
     implementation(libs.okhttp)

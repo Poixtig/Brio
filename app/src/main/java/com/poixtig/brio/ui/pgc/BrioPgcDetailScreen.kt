@@ -65,24 +65,27 @@ fun BrioPgcDetailScreen(
     val firstEpFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
 
+    var activeSeasonId by remember(seasonId) { mutableLongStateOf(seasonId) }
     var detail by remember { mutableStateOf<BiliPgcSeasonDetail?>(null) }
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
+    var activeSectionIdx by remember { mutableIntStateOf(0) }
     var activeChunk by remember { mutableIntStateOf(0) }
 
     // Last watched episode & progress ratio persisted in BrioPrefs
-    var lastWatch by remember(seasonId) { mutableStateOf(app.preferences.getPgcProgress(seasonId)) }
+    var lastWatch by remember(activeSeasonId) { mutableStateOf(app.preferences.getPgcProgress(activeSeasonId)) }
 
     BackHandler(enabled = true) { onBack() }
 
-    LaunchedEffect(seasonId) {
-        loading = true; err = null
-        app.apiClient.fetchPgcSeason(seasonId)
+    LaunchedEffect(activeSeasonId) {
+        loading = true; err = null; activeSectionIdx = 0
+        app.apiClient.fetchPgcSeason(activeSeasonId)
             .onSuccess { d ->
                 detail = d
-                val lw = app.preferences.getPgcProgress(seasonId)
+                val lw = app.preferences.getPgcProgress(activeSeasonId)
                 lastWatch = lw
-                if (lw != null && lw.epIdx in d.episodes.indices) {
+                val mainEps = d.sections.firstOrNull()?.episodes ?: d.episodes
+                if (lw != null && lw.epIdx in mainEps.indices) {
                     activeChunk = lw.epIdx / 20
                 } else {
                     activeChunk = 0
@@ -126,52 +129,55 @@ fun BrioPgcDetailScreen(
             }
             else -> {
                 val d = detail!!
-                val playCards = remember(d) {
-                    d.episodes.map { ep ->
+                val allSections = remember(d) {
+                    d.sections.ifEmpty {
+                        if (d.episodes.isNotEmpty()) listOf(com.poixtig.brio.data.api.BiliPgcSection(0L, "正片", d.episodes))
+                        else emptyList()
+                    }
+                }
+                val safeSecIdx = activeSectionIdx.coerceIn(0, (allSections.size - 1).coerceAtLeast(0))
+                val curEpisodes = allSections.getOrNull(safeSecIdx)?.episodes ?: d.episodes
+                val curSecTitle = allSections.getOrNull(safeSecIdx)?.title ?: "正片"
+
+                val playCards = remember(d, safeSecIdx, curEpisodes) {
+                    curEpisodes.map { ep ->
                         BiliVideoCard(
                             bvid = ep.bvid.ifBlank { "ep${ep.epId}" },
                             aid = ep.aid,
                             cid = ep.cid,
-                            title = "${d.title} 第${ep.title}话 ${ep.longTitle}".trim(),
+                            title = "${d.title} ${ep.title} ${ep.longTitle}".trim(),
                             coverUrl = ep.coverUrl.ifBlank { d.coverUrl },
                             authorName = d.title,
                             epId = ep.epId,
-                            seasonId = seasonId,
+                            seasonId = activeSeasonId,
                             isPgc = true
                         )
                     }
                 }
-                val chunkCount = ((d.episodes.size + 19) / 20).coerceAtLeast(1)
+                val chunkCount = ((curEpisodes.size + 19) / 20).coerceAtLeast(1)
                 val safeChunk = activeChunk.coerceIn(0, chunkCount - 1)
                 val startIdx = safeChunk * 20
-                val endIdx = (startIdx + 20).coerceAtMost(d.episodes.size)
-                val pageEpisodes = remember(d, safeChunk) { d.episodes.subList(startIdx, endIdx) }
+                val endIdx = (startIdx + 20).coerceAtMost(curEpisodes.size)
+                val pageEpisodes = remember(curEpisodes, safeChunk) { curEpisodes.subList(startIdx, endIdx) }
 
-                val resumeEpIdx = (lastWatch?.epIdx ?: 0).coerceIn(0, (d.episodes.size - 1).coerceAtLeast(0))
-                val resumeLabel = if (lastWatch != null && d.episodes.isNotEmpty()) {
-                    "继续观看 · 第 ${d.episodes[resumeEpIdx].title} 集"
+                val resumeEpIdx = if (safeSecIdx == 0) (lastWatch?.epIdx ?: 0).coerceIn(0, (curEpisodes.size - 1).coerceAtLeast(0)) else 0
+                val resumeLabel = if (safeSecIdx == 0 && lastWatch != null && curEpisodes.isNotEmpty()) {
+                    "继续观看 · 第 ${curEpisodes[resumeEpIdx].title} 集"
                 } else {
                     "立即播放"
                 }
 
                 Column(
-                    Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // YunShiTing-style Hero Header Card
                     Row(
                         Modifier.fillMaxWidth()
                             .background(Color(0xB8181B24), RoundedCornerShape(18.dp))
                             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(18.dp))
-                            .padding(16.dp)
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                    val t = if (chunkCount > 1) rangeBarFocus else firstEpFocus
-                                    runCatching { t.requestFocus() }
-                                    true
-                                } else false
-                            },
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val posterReq = remember(d.coverUrl) {
@@ -181,24 +187,24 @@ fun BrioPgcDetailScreen(
                             model = posterReq,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(106.dp).height(142.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22FFFFFF))
+                            modifier = Modifier.width(98.dp).height(132.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22FFFFFF))
                         )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(d.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                Text(d.title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                 if (d.score.isNotBlank()) {
                                     Box(Modifier.background(Color(0x33FFB84D), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                                        Text("${d.score} 分", color = Color(0xFFFFC857), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(d.score, color = Color(0xFFFFC857), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (d.statusText.isNotBlank()) Text(d.statusText, color = p.pink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                Text("共 ${d.episodes.size} 集", color = Color(0xCCFFFFFF), fontSize = 12.5.sp)
+                                Text("$curSecTitle · 共 ${curEpisodes.size} 集", color = Color(0xCCFFFFFF), fontSize = 12.5.sp)
                             }
                             Text(
                                 d.evaluate.ifBlank { "暂无简介" },
-                                color = Color(0xAAFFFFFF), fontSize = 12.5.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                                color = Color(0xAAFFFFFF), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 BrioFocusPill(
@@ -207,9 +213,11 @@ fun BrioPgcDetailScreen(
                                     modifier = Modifier.focusRequester(playCtaFocus)
                                 ) {
                                     if (playCards.isNotEmpty()) {
-                                        val nr = lastWatch?.progressRatio ?: 0.05f
-                                        app.preferences.savePgcProgress(seasonId, d.episodes[resumeEpIdx].epId, resumeEpIdx, nr)
-                                        lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(d.episodes[resumeEpIdx].epId, resumeEpIdx, nr)
+                                        if (safeSecIdx == 0) {
+                                            val nr = lastWatch?.progressRatio ?: 0.05f
+                                            app.preferences.savePgcProgress(activeSeasonId, curEpisodes[resumeEpIdx].epId, resumeEpIdx, nr)
+                                            lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(curEpisodes[resumeEpIdx].epId, resumeEpIdx, nr)
+                                        }
                                         onPlayQueue(playCards, resumeEpIdx)
                                     }
                                 }
@@ -218,19 +226,55 @@ fun BrioPgcDetailScreen(
                         }
                     }
 
-                    // 20-episode segment range bar (1-20, 21-40, 41-60...)
+                    // Related Series / Versions Row (e.g., 2020版, 风起天南, 魔道争锋, 星海飞驰...)
+                    if (d.seasons.size > 1) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("系列", color = Color(0x99FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(d.seasons.size) { idx ->
+                                    val sItem = d.seasons[idx]
+                                    BrioFocusPill(
+                                        label = sItem.title,
+                                        active = (sItem.seasonId == activeSeasonId)
+                                    ) {
+                                        if (sItem.seasonId != activeSeasonId) activeSeasonId = sItem.seasonId
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Content Section Tabs (正片 / 预告 / 特别花絮 / 虚天战记 / 修仙之旅...) + 20-ep Range Bar
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.width(4.dp).height(16.dp).background(p.pink, RoundedCornerShape(2.dp)))
-                            Text("选集列表", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        if (allSections.size > 1) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(allSections.size) { sIdx ->
+                                    val sec = allSections[sIdx]
+                                    BrioFocusPill(
+                                        label = "${sec.title} (${sec.episodes.size})",
+                                        active = (sIdx == safeSecIdx)
+                                    ) {
+                                        if (activeSectionIdx != sIdx) {
+                                            activeSectionIdx = sIdx
+                                            activeChunk = 0
+                                            scope.launch { runCatching { gridState.scrollToItem(0) } }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.width(4.dp).height(16.dp).background(p.pink, RoundedCornerShape(2.dp)))
+                                Text("选集列表", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                         if (chunkCount > 1) {
                             LazyRow(
-                                Modifier.weight(1f).padding(start = 16.dp)
+                                Modifier.weight(1f)
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                                             runCatching { firstEpFocus.requestFocus() }; true
@@ -240,7 +284,7 @@ fun BrioPgcDetailScreen(
                             ) {
                                 items(chunkCount) { cIdx ->
                                     val s = cIdx * 20 + 1
-                                    val e = ((cIdx + 1) * 20).coerceAtMost(d.episodes.size)
+                                    val e = ((cIdx + 1) * 20).coerceAtMost(curEpisodes.size)
                                     val mod = if (cIdx == safeChunk) Modifier.focusRequester(rangeBarFocus) else Modifier
                                     BrioFocusPill("$s-$e", active = (cIdx == safeChunk), modifier = mod) {
                                         activeChunk = cIdx
@@ -277,7 +321,7 @@ fun BrioPgcDetailScreen(
                                 modifier = if (localIdx == 0) Modifier.focusRequester(firstEpFocus) else Modifier
                             ) {
                                 val nr = if (isCurrent) watchedRatio else 0.05f
-                                app.preferences.savePgcProgress(seasonId, ep.epId, globalIdx, nr)
+                                if (safeSecIdx == 0) app.preferences.savePgcProgress(activeSeasonId, ep.epId, globalIdx, nr)
                                 lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(ep.epId, globalIdx, nr)
                                 onPlayQueue(playCards, globalIdx)
                             }

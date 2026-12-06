@@ -17,8 +17,10 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.poixtig.brio.data.api.BiliApiClient
@@ -78,12 +80,21 @@ class BrioPlayerHost(
         .setDefaultRequestProperties(mapOf("Referer" to BiliApiClient.REFERER))
         .setTransferListener(realtimeTransferListener)
 
+    private val liveDataSourceFactory = OkHttpDataSource.Factory(httpClient)
+        .setUserAgent(BiliApiClient.USER_AGENT)
+        .setDefaultRequestProperties(mapOf("Referer" to "https://live.bilibili.com/"))
+        .setTransferListener(realtimeTransferListener)
+
     private val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(8_000, 24_000, 1_200, 2_500)
         .setTargetBufferBytes(14 * 1024 * 1024)
         .build()
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
+    private val renderersFactory = DefaultRenderersFactory(context)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        .setEnableDecoderFallback(true)
+
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
         .setLoadControl(loadControl)
         .setBandwidthMeter(bandwidthMeter)
         .build()
@@ -205,6 +216,26 @@ class BrioPlayerHost(
         } else vSrc
         exoPlayer.setMediaSource(source, startPosMs.coerceAtLeast(0L))
         exoPlayer.playbackParameters = PlaybackParameters(speed)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
+    fun playLiveStream(option: BiliStreamOption, backupIdx: Int = 0) {
+        _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = 1.0f, realtimeBytesPerSec = 0L, durationMs = 0L)
+        lastSampleBytes = transferredBytes.get()
+        lastSampleTimeMs = SystemClock.elapsedRealtime()
+        val url = if (backupIdx == 0) option.videoUrl else option.backupVideoUrls.getOrElse(backupIdx - 1) { option.videoUrl }
+        val isHls = url.contains(".m3u8", ignoreCase = true)
+        val hostName = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
+        BrioDiagnostics.log("Live", "Start hls=$isHls qn=${option.qn} host=$hostName bIdx=$backupIdx")
+        val mediaItem = MediaItem.fromUri(Uri.parse(url))
+        val source = if (isHls) {
+            HlsMediaSource.Factory(liveDataSourceFactory).createMediaSource(mediaItem)
+        } else {
+            ProgressiveMediaSource.Factory(liveDataSourceFactory).createMediaSource(mediaItem)
+        }
+        exoPlayer.setMediaSource(source)
+        exoPlayer.playbackParameters = PlaybackParameters(1.0f)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
     }

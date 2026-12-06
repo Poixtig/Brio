@@ -165,7 +165,8 @@ fun BrioPlayerScreen(
                 } else if (host != null && curOpt != null && activeBackupIdx < curOpt.backupVideoUrls.size.coerceAtMost(2)) {
                     activeBackupIdx++
                     showToast("切换备用线路重试中...")
-                    host.playStream(curOpt, host.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx, useAltCodec = false)
+                    if (queue.getOrNull(currentIdx)?.isLive == true) host.playLiveStream(curOpt, activeBackupIdx)
+                    else host.playStream(curOpt, host.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx, useAltCodec = false)
                 } else if (host != null && activeStreamIdx + 1 < streams.size) {
                     activeBackupIdx = 0
                     triedAltCodec = false
@@ -209,6 +210,20 @@ fun BrioPlayerScreen(
         relatedVideos = emptyList()
         liked = false; coinCount = 0; favoured = false
 
+        if (card.isLive && card.liveRoomId > 0L) {
+            detail = null
+            val liveStreams = app.apiClient.fetchLivePlayBundle(card.liveRoomId, settings.qualityPref)
+                .onFailure { loadingHint = "直播加载失败：${it.message}"; showToast("直播加载失败：${it.message}") }
+                .getOrNull() ?: return@LaunchedEffect
+            streams = liveStreams
+            activeStreamIdx = 0
+            activeBackupIdx = 0
+            loadingHint = null
+            playerHost.playLiveStream(liveStreams[0], 0)
+            showTitleBanner = true
+            scope.launch { delay(3_000L); showTitleBanner = false }
+            return@LaunchedEffect
+        }
         val d = if (card.isPgc) null else app.apiClient.fetchVideoDetail(card.bvid).getOrNull()
         detail = d
         if (d != null && d.dimWidth > 0 && d.dimHeight > 0) {

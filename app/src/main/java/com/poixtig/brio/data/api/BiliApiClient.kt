@@ -26,7 +26,10 @@ data class BiliVideoCard(
     val epId: Long = 0L,
     val seasonId: Long = 0L,
     val isPgc: Boolean = false,
-    val pubDate: Long = 0L
+    val pubDate: Long = 0L,
+    val isLive: Boolean = false,
+    val liveRoomId: Long = 0L,
+    val liveAreaName: String = ""
 )
 
 data class BiliPageEpisode(
@@ -165,6 +168,18 @@ data class BiliPgcEpisode(
     val coverUrl: String
 )
 
+data class BiliPgcSection(
+    val id: Long,
+    val title: String,
+    val episodes: List<BiliPgcEpisode>
+)
+
+data class BiliPgcRelatedSeason(
+    val seasonId: Long,
+    val title: String,
+    val badge: String = ""
+)
+
 data class BiliPgcSeasonDetail(
     val seasonId: Long,
     val title: String,
@@ -172,18 +187,52 @@ data class BiliPgcSeasonDetail(
     val evaluate: String,
     val score: String,
     val statusText: String,
-    val episodes: List<BiliPgcEpisode>
+    val episodes: List<BiliPgcEpisode>,
+    val sections: List<BiliPgcSection> = emptyList(),
+    val seasons: List<BiliPgcRelatedSeason> = emptyList()
 )
+
+data class BiliUserSearchItem(
+    val mid: Long,
+    val uname: String,
+    val faceUrl: String,
+    val fans: Long,
+    val videos: Int,
+    val usign: String
+)
+
+enum class BiliLiveArea(val label: String, val parentAreaId: Int) {
+    RECOMMEND("推荐直播", 0),
+    ONLINE_GAME("网游", 2),
+    MOBILE_GAME("手游", 3),
+    SINGLE_GAME("单机游戏", 6),
+    ENTERTAINMENT("娱乐", 1),
+    VIRTUAL("虚拟主播", 9),
+    RADIO("电台", 5),
+    LIFE("生活", 10),
+    KNOWLEDGE("知识", 11),
+    MATCH("赛事", 13)
+}
 
 enum class BiliPartition(val label: String, val rid: Int) {
     ANIME("动画", 1),
+    BANGUMI("番剧", 13),
+    GUOCHUANG("国创", 167),
+    MUSIC("音乐", 3),
+    DANCE("舞蹈", 129),
     GAME("游戏", 4),
     KNOWLEDGE("知识", 36),
     TECH("科技", 188),
-    MUSIC("音乐", 3),
+    SPORTS("运动", 234),
+    CAR("汽车", 223),
     LIFE("生活", 160),
     FOOD("美食", 211),
-    MOVIE("影视", 181)
+    ANIMAL("动物圈", 217),
+    KICHIKU("鬼畜", 119),
+    FASHION("时尚", 155),
+    ENT("娱乐", 5),
+    MOVIE("影视", 181),
+    DOC("纪录片", 177)
 }
 
 class BiliApiClient(
@@ -583,6 +632,19 @@ class BiliApiClient(
                             }
                         }
                     }
+                    // Prefer Dolby Atmos / Hi-Res FLAC audio tracks when available (with standard AAC as backup!)
+                    val dolbyArr = dash.optJSONObject("dolby")?.optJSONArray("audio")
+                    val flacObj = dash.optJSONObject("flac")?.optJSONObject("audio")
+                    val hiAudioObj = dolbyArr?.optJSONObject(0) ?: flacObj
+                    if (hiAudioObj != null) {
+                        val hiUrl = hiAudioObj.optString("baseUrl").ifBlank { hiAudioObj.optString("base_url") }
+                        if (hiUrl.isNotBlank()) {
+                            val rankedHi = rankCdnUrls(hiUrl, jsonStrList(hiAudioObj.optJSONArray("backupUrl") ?: hiAudioObj.optJSONArray("backup_url")))
+                            val prevBest = bestAudioUrl
+                            bestAudioUrl = rankedHi.first()
+                            bestAudioBackups = rankedHi.drop(1) + listOfNotNull(prevBest.takeIf { it.isNotBlank() }) + bestAudioBackups
+                        }
+                    }
                     val videos = dash.optJSONArray("video")
                     val grouped = LinkedHashMap<Int, MutableList<JSONObject>>()
                     if (videos != null) {
@@ -784,6 +846,208 @@ class BiliApiClient(
     }
 
     private fun String.cleanHtml(): String = this.replace(Regex("<[^>]+>"), "").replace("&amp;", "&").replace("&quot;", "\u0022").replace("&lt;", "<").replace("&gt;", ">").trim()
+
+    /** 个人追番 (type=1) / 追剧 (type=2) 列表 */
+    suspend fun fetchUserFollowPgc(type: Int = 1, page: Int = 1): Result<List<BiliPgcSearchItem>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val mid = prefs.settings.value.uid
+            if (mid <= 0L) error("请先扫码登录查看追番/追剧")
+            val url = "https://api.bilibili.com/x/space/bangumi/follow/list?type=$type&follow_status=0&pn=$page&ps=24&vmid=$mid"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val root = JSONObject(resp.body?.string().orEmpty())
+                if (root.optInt("code", -1) != 0) error(root.optString("message").ifBlank { "获取追番列表失败" })
+                val arr = root.optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()
+                val out = ArrayList<BiliPgcSearchItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val sid = o.optLong("season_id", 0L)
+                    if (sid <= 0L) continue
+                    val prog = o.optString("progress").ifBlank { o.optJSONObject("new_ep")?.optString("index_show").orEmpty() }
+                    out.add(BiliPgcSearchItem(
+                        seasonId = sid,
+                        title = o.optString("title"),
+                        coverUrl = o.optString("cover").fixHttps(),
+                        badge = o.optString("badge").ifBlank { o.optString("season_type_name") },
+                        score = "",
+                        desc = prog,
+                        seasonTypeName = o.optString("season_type_name")
+                    ))
+                }
+                out
+            }
+        }
+    }
+
+    /** 直播列表：parentAreaId==0 为推荐热门直播，否则按直播分区拉取 */
+    suspend fun fetchLiveList(parentAreaId: Int = 0, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = if (parentAreaId <= 0) {
+                "https://api.live.bilibili.com/xlive/web-interface/v1/second/getListByArea?platform=web&sort=online&parent_area_id=0&area_id=0&page_size=24&page=$page"
+            } else {
+                "https://api.live.bilibili.com/xlive/web-interface/v1/second/getListByArea?platform=web&sort=online&parent_area_id=$parentAreaId&area_id=0&page_size=24&page=$page"
+            }
+            val req = baseReq(url).header("Referer", "https://live.bilibili.com/").get().build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()
+                val out = ArrayList<BiliVideoCard>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val rid = o.optLong("roomid", 0L)
+                    if (rid <= 0L) continue
+                    out.add(BiliVideoCard(
+                        bvid = "live_$rid",
+                        title = o.optString("title"),
+                        coverUrl = o.optString("cover").ifBlank { o.optString("user_cover") }.ifBlank { o.optString("system_cover") }.fixHttps(),
+                        authorName = o.optString("uname"),
+                        authorMid = o.optLong("uid", 0L),
+                        viewCount = o.optLong("online", 0L),
+                        isLive = true,
+                        liveRoomId = rid,
+                        liveAreaName = o.optString("area_name").ifBlank { o.optString("parent_name") }
+                    ))
+                }
+                BrioDiagnostics.log("Live", "Area=$parentAreaId p=$page count=${out.size}")
+                out
+            }
+        }
+    }
+
+    /** 解析 B 站直播间实时播放流（优先 HLS fmp4/ts，其次 FLV 兜底） */
+    suspend fun fetchLivePlayBundle(roomId: Long, pref: QualityPref = QualityPref.AUTO): Result<List<BiliStreamOption>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val qn = when (pref) {
+                QualityPref.Q_8K, QualityPref.Q_DOLBY, QualityPref.Q_HDR, QualityPref.Q_4K, QualityPref.Q_1080P60, QualityPref.Q_1080P_PLUS -> 10000
+                QualityPref.Q_1080P -> 400
+                QualityPref.Q_720P -> 250
+                else -> 10000
+            }
+            val url = "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo?room_id=$roomId&protocol=0,1&format=0,1,2&codec=0,1&qn=$qn&platform=web&ptype=8"
+            val req = baseReq(url).header("Referer", "https://live.bilibili.com/$roomId").get().build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val root = JSONObject(resp.body?.string().orEmpty())
+                if (root.optInt("code", -1) != 0) error(root.optString("message").ifBlank { "获取直播流失败" })
+                val data = root.optJSONObject("data") ?: error("直播间数据为空")
+                if (data.optInt("live_status", 1) != 1) error("当前主播未开播")
+                val streams = data.optJSONObject("playurl_info")?.optJSONObject("playurl")?.optJSONArray("stream")
+                    ?: error("暂无可用直播流")
+                val out = ArrayList<BiliStreamOption>()
+                // Prefer http_hls (protocol_name == "http_hls") first, then http_stream (flv)
+                val protoOrder = listOf("http_hls", "http_stream")
+                for (targetProto in protoOrder) {
+                    for (si in 0 until streams.length()) {
+                        val sObj = streams.optJSONObject(si) ?: continue
+                        if (sObj.optString("protocol_name") != targetProto) continue
+                        val formats = sObj.optJSONArray("format") ?: continue
+                        for (fi in 0 until formats.length()) {
+                            val fObj = formats.optJSONObject(fi) ?: continue
+                            val fmtName = fObj.optString("format_name")
+                            val codecs = fObj.optJSONArray("codec") ?: continue
+                            for (ci in 0 until codecs.length()) {
+                                val cObj = codecs.optJSONObject(ci) ?: continue
+                                val baseUrl = cObj.optString("base_url")
+                                val urlInfos = cObj.optJSONArray("url_info") ?: continue
+                                val urls = ArrayList<String>(urlInfos.length())
+                                for (ui in 0 until urlInfos.length()) {
+                                    val uo = urlInfos.optJSONObject(ui) ?: continue
+                                    val host = uo.optString("host")
+                                    val extra = uo.optString("extra")
+                                    if (host.isNotBlank() && baseUrl.isNotBlank()) urls.add(host + baseUrl + extra)
+                                }
+                                if (urls.isNotEmpty()) {
+                                    val curQn = cObj.optInt("current_qn", 10000)
+                                    val lbl = when {
+                                        curQn >= 10000 -> "原画 (${fmtName.uppercase()})"
+                                        curQn >= 400 -> "蓝光 (${fmtName.uppercase()})"
+                                        curQn >= 250 -> "超清 (${fmtName.uppercase()})"
+                                        else -> "高清 (${fmtName.uppercase()})"
+                                    }
+                                    out.add(BiliStreamOption(
+                                        qn = curQn,
+                                        label = lbl,
+                                        videoUrl = urls.first(),
+                                        backupVideoUrls = urls.drop(1),
+                                        audioUrl = "",
+                                        backupAudioUrls = emptyList(),
+                                        codecId = if (cObj.optString("codec_name").contains("hevc", true)) 12 else 7,
+                                        isDurlFallback = true
+                                    ))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (out.isEmpty()) error("未解析到可用直播播放地址")
+                BrioDiagnostics.log("Live", "PlayUrl ok room=$roomId streams=${out.size}")
+                out
+            }
+        }
+    }
+
+    /** 搜索 UP 主 / 用户 */
+    suspend fun searchUsers(keyword: String, page: Int = 1): Result<List<BiliUserSearchItem>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val signed = signWbi(mapOf("search_type" to "bili_user", "keyword" to keyword, "page" to page.toString(), "page_size" to "20"))
+            val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$signed"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList()
+                val out = ArrayList<BiliUserSearchItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val mid = o.optLong("mid", 0L)
+                    if (mid <= 0L) continue
+                    out.add(BiliUserSearchItem(
+                        mid = mid,
+                        uname = o.optString("uname").stripHtml(),
+                        faceUrl = o.optString("upic").fixHttps(),
+                        fans = o.optLong("fans", 0L),
+                        videos = o.optInt("videos", 0),
+                        usign = o.optString("usign").stripHtml()
+                    ))
+                }
+                out
+            }
+        }
+    }
+
+    /** 搜索直播间 */
+    suspend fun searchLiveRooms(keyword: String, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val signed = signWbi(mapOf("search_type" to "live_room", "keyword" to keyword, "page" to page.toString(), "page_size" to "20"))
+            val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$signed"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList()
+                val out = ArrayList<BiliVideoCard>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val rid = o.optLong("roomid", 0L)
+                    if (rid <= 0L) continue
+                    out.add(BiliVideoCard(
+                        bvid = "live_$rid",
+                        title = o.optString("title").stripHtml(),
+                        coverUrl = o.optString("user_cover").ifBlank { o.optString("cover") }.fixHttps(),
+                        authorName = o.optString("uname").stripHtml(),
+                        authorMid = o.optLong("uid", 0L),
+                        viewCount = o.optLong("online", 0L),
+                        isLive = true,
+                        liveRoomId = rid,
+                        liveAreaName = o.optString("cate_name").stripHtml()
+                    ))
+                }
+                out
+            }
+        }
+    }
+
     private fun String.fixHttps(): String = when {
         startsWith("//") -> "https:$this"
         startsWith("http://") -> replaceFirst("http://", "https://")
@@ -953,6 +1217,27 @@ class BiliApiClient(
         }
     }
 
+    private fun parsePgcEpArray(arr: org.json.JSONArray?): List<BiliPgcEpisode> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<BiliPgcEpisode>(arr.length())
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i) ?: continue
+            val epId = e.optLong("id", 0L)
+            if (epId <= 0L) continue
+            out.add(BiliPgcEpisode(
+                epId = epId,
+                aid = e.optLong("aid", 0L),
+                cid = e.optLong("cid", 0L),
+                bvid = e.optString("bvid"),
+                title = e.optString("title").ifBlank { "${i + 1}" },
+                longTitle = e.optString("long_title"),
+                badge = e.optString("badge"),
+                coverUrl = e.optString("cover").fixHttps()
+            ))
+        }
+        return out
+    }
+
     suspend fun fetchPgcSeason(seasonId: Long): Result<BiliPgcSeasonDetail> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
@@ -960,23 +1245,32 @@ class BiliApiClient(
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val res = JSONObject(resp.body?.string().orEmpty()).optJSONObject("result") ?: error("未获取到番剧/影视详情")
-                val epsArr = res.optJSONArray("episodes")
-                val eps = ArrayList<BiliPgcEpisode>()
-                if (epsArr != null) {
-                    for (i in 0 until epsArr.length()) {
-                        val e = epsArr.optJSONObject(i) ?: continue
-                        val epId = e.optLong("id", 0L)
-                        if (epId <= 0L) continue
-                        eps.add(BiliPgcEpisode(
-                            epId = epId,
-                            aid = e.optLong("aid", 0L),
-                            cid = e.optLong("cid", 0L),
-                            bvid = e.optString("bvid"),
-                            title = e.optString("title").ifBlank { "${i + 1}" },
-                            longTitle = e.optString("long_title"),
-                            badge = e.optString("badge"),
-                            coverUrl = e.optString("cover").fixHttps()
-                        ))
+                val mainEps = parsePgcEpArray(res.optJSONArray("episodes"))
+                val sections = ArrayList<BiliPgcSection>()
+                if (mainEps.isNotEmpty()) {
+                    sections.add(BiliPgcSection(0L, "正片", mainEps))
+                }
+                val secArr = res.optJSONArray("section")
+                if (secArr != null) {
+                    for (i in 0 until secArr.length()) {
+                        val sObj = secArr.optJSONObject(i) ?: continue
+                        val sTitle = sObj.optString("title").trim()
+                        val sEps = parsePgcEpArray(sObj.optJSONArray("episodes"))
+                        if (sTitle.isNotBlank() && sEps.isNotEmpty()) {
+                            sections.add(BiliPgcSection(sObj.optLong("id", (i + 1).toLong()), sTitle, sEps))
+                        }
+                    }
+                }
+                val relatedSeasons = ArrayList<BiliPgcRelatedSeason>()
+                val seasonsArr = res.optJSONArray("seasons")
+                if (seasonsArr != null) {
+                    for (i in 0 until seasonsArr.length()) {
+                        val so = seasonsArr.optJSONObject(i) ?: continue
+                        val sid = so.optLong("season_id", 0L)
+                        val st = so.optString("season_title").ifBlank { so.optString("title") }.trim()
+                        if (sid > 0L && st.isNotBlank()) {
+                            relatedSeasons.add(BiliPgcRelatedSeason(sid, st, so.optString("badge")))
+                        }
                     }
                 }
                 val rating = res.optJSONObject("rating")?.optDouble("score", 0.0) ?: 0.0
@@ -988,7 +1282,9 @@ class BiliApiClient(
                     evaluate = res.optString("evaluate"),
                     score = if (rating > 0.1) "%.1f分".format(rating) else "",
                     statusText = newEpDesc,
-                    episodes = eps
+                    episodes = mainEps.ifEmpty { sections.firstOrNull()?.episodes.orEmpty() },
+                    sections = sections,
+                    seasons = relatedSeasons
                 )
             }
         }

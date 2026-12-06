@@ -12,6 +12,9 @@ import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.graphics.RenderNode
+import android.os.Build
+import android.view.View
 import android.view.Choreographer
 import android.view.Surface
 import android.view.TextureView
@@ -147,38 +150,42 @@ object BiliDanmakuRepo {
 }
 
 /**
- * Dedicated Render-Thread 60fps Hardware-Accelerated Danmaku TextureView.
- * Completely decoupled from Jetpack Compose & Main UI Thread:
- * - Runs Choreographer VSync loop on a dedicated Process.THREAD_PRIORITY_DISPLAY HandlerThread
- * - Composites directly via Surface.lockHardwareCanvas() onto a transparent TextureView (zero SurfaceView Z-order conflict!)
- * - Uses bounded LRU Bitmap texture cache (keyed by color|text) + ActiveItem object pool for zero per-frame GC
+ * Main-Window VSync Hardware RenderNode Danmaku View (Zero TextureView lag/ghosting!).
+ * - Locked 1:1 to main display VSync & ExoPlayer clock (eliminates frame-rate mismatch & trailing shadows)
+ * - Uses API 29+ hardware GPU RenderNode vector text (100% native display DPI crispness, zero bilinear blur)
+ * - Crisp 2-pass vector outline stroke (zero heavy Gaussian shadow shader) + whole-pixel snapped translation
+ * - Full Bilibili .webmask anti-blocking support via hardware saveLayer DST_IN when mask frame is active
  */
-class BrioDanmakuView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener {
+class BrioDanmakuView(context: Context) : View(context) {
     private class ActiveItem {
-        var cacheKey: String = ""
+        var text: String = ""
+        var colorInt: Int = Color.WHITE
         var track: Int = 0
         var widthPx: Float = 0f
-        var speedPxPerMs: Float = 0.25f
+        var heightPx: Float = 0f
+        var speedPxPerMs: Float = 0.24f
         var x: Float = 0f
-        var bitmap: Bitmap? = null
+        var renderNode: RenderNode? = null
     }
 
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val density = resources.displayMetrics.density
+    private val scaledDensity = resources.displayMetrics.scaledDensity
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         color = Color.WHITE
-        textSize = 21f * resources.displayMetrics.scaledDensity
+        textSize = 21f * scaledDensity
         isFakeBoldText = true
     }
-    private val strokePaint = Paint(textPaint).apply {
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.0f
+        strokeWidth = 2.6f * density
         strokeJoin = Paint.Join.ROUND
-        color = Color.argb(200, 0, 0, 0)
+        color = Color.argb(205, 0, 0, 0)
+        textSize = 21f * scaledDensity
+        isFakeBoldText = true
     }
-    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val textMetrics = textPaint.fontMetrics
-    private val rowBitmapHeight = (textMetrics.descent - textMetrics.ascent + 8f).toInt().coerceAtLeast(24)
-    private val textBaseline = -textMetrics.ascent + 3f
-    private val topPadPx = 18f * resources.displayMetrics.density
+    private val topPadPx = 18f * density
+    private val padXPx = (6f * density).toInt()
+    private val padYPx = (4f * density).toInt()
 
     private val maskVideoRect = RectF()
     private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -187,21 +194,9 @@ class BrioDanmakuView(context: Context) : TextureView(context), TextureView.Surf
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     }
 
-    // Dedicated high-priority render thread + Choreographer VSync callback
-    private var renderThread: HandlerThread? = null
-    private var renderHandler: Handler? = null
-    private val pendingLock = Any()
-    private val pendingActions = ArrayDeque<() -> Unit>(8)
-    private var renderChoreographer: Choreographer? = null
-    private var drawSurface: Surface? = null
-    @Volatile private var surfaceW = 0
-    @Volatile private var surfaceH = 0
-
-    // Render-thread-only state (zero locks inside 60fps loop!)
     private val itemPool = ArrayDeque<ActiveItem>(48)
     private val active = ArrayList<ActiveItem>(48)
     private val trackFreeAt = LongArray(11)
-    private val bitmapCache = LinkedHashMap<String, Bitmap>(128, 0.75f, true)
     private var timeline: List<BiliDanmakuElem> = emptyList()
     private var cursorIdx = 0
     private var playing = false
@@ -210,344 +205,272 @@ class BrioDanmakuView(context: Context) : TextureView(context), TextureView.Surf
     private var areaRatio = 0.50f
     private var antiBlockEnabled = true
     private var maskSession: BiliWebMaskSession? = null
+
+    private var anchorPlayerPosMs = -1L
+    private var anchorNanos = 0L
+    private var lastRawPlayerPosMs = -1L
     private var virtualPosMs = 0.0
     private var lastFrameNanos = 0L
     private var speed = 1.0f
     private var loopRunning = false
-    private var canvasCleared = true
-
     private var exoPlayer: ExoPlayer? = null
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!loopRunning) return
-            stepAndRender(frameTimeNanos)
-            renderChoreographer?.postFrameCallback(this)
+            stepFrame(frameTimeNanos)
+            if (loopRunning) Choreographer.getInstance().postFrameCallback(this)
         }
-    }
-
-    init {
-        isOpaque = false
-        surfaceTextureListener = this
     }
 
     fun bindPlayer(player: ExoPlayer) { exoPlayer = player }
 
-    private fun postRender(action: () -> Unit) {
-        val h = synchronized(pendingLock) {
-            val cur = renderHandler
-            if (cur == null) {
-                if (pendingActions.size < 32) pendingActions.addLast(action)
-                null
-            } else cur
-        }
-        h?.post(action)
-    }
-
-    fun setMaskSession(session: BiliWebMaskSession?) {
-        postRender { maskSession = session }
-    }
+    fun setMaskSession(session: BiliWebMaskSession?) { maskSession = session }
 
     fun setTimeline(items: List<BiliDanmakuElem>, currentPosMs: Long) {
-        postRender {
-            timeline = items
-            clearActiveItems()
-            trackFreeAt.fill(0L)
-            cursorIdx = items.indexOfFirst { it.progressMs >= currentPosMs }.let { if (it < 0) items.size else it }
-            virtualPosMs = currentPosMs.toDouble()
-            lastFrameNanos = 0L
-            canvasCleared = false
-        }
+        timeline = items
+        clearActiveItems()
+        trackFreeAt.fill(0L)
+        cursorIdx = items.indexOfFirst { it.progressMs >= currentPosMs }.let { if (it < 0) items.size else it }
+        virtualPosMs = currentPosMs.toDouble()
+        anchorPlayerPosMs = currentPosMs
+        anchorNanos = System.nanoTime()
+        lastRawPlayerPosMs = currentPosMs
+        lastFrameNanos = 0L
+        invalidate()
     }
 
     fun appendTimeline(more: List<BiliDanmakuElem>) {
         if (more.isEmpty()) return
-        postRender {
-            val seen = HashSet<Long>(timeline.size + more.size)
-            for (e in timeline) seen.add(e.id)
-            val fresh = more.filter { it.id == 0L || it.id !in seen }
-            if (fresh.isEmpty()) return@postRender
-            val merged = (timeline + fresh).sortedBy { it.progressMs }
-            val nowMs = virtualPosMs.toLong()
-            timeline = merged
-            cursorIdx = merged.indexOfFirst { it.progressMs >= nowMs }.let { if (it < 0) merged.size else it }
-        }
+        val seen = HashSet<Long>(timeline.size + more.size)
+        for (e in timeline) seen.add(e.id)
+        val fresh = more.filter { it.id == 0L || it.id !in seen }
+        if (fresh.isEmpty()) return
+        val merged = (timeline + fresh).sortedBy { it.progressMs }
+        val nowMs = virtualPosMs.toLong()
+        timeline = merged
+        cursorIdx = merged.indexOfFirst { it.progressMs >= nowMs }.let { if (it < 0) merged.size else it }
     }
 
     fun updateConfig(enabled: Boolean, isPlaying: Boolean, alpha: Float, playbackSpeed: Float, area: Float = 0.50f, antiBlock: Boolean = true) {
+        val alphaChanged = kotlin.math.abs(opacity - alpha.coerceIn(0.2f, 1.0f)) > 0.02f
+        enabledFlag = enabled
+        opacity = alpha.coerceIn(0.2f, 1.0f)
+        areaRatio = area.coerceIn(0.25f, 1.0f)
+        antiBlockEnabled = antiBlock
+        playing = isPlaying
+        speed = playbackSpeed
         val pos = exoPlayer?.currentPosition ?: -1L
-        postRender {
-            enabledFlag = enabled
-            opacity = alpha.coerceIn(0.2f, 1.0f)
-            areaRatio = area.coerceIn(0.25f, 1.0f)
-            antiBlockEnabled = antiBlock
-            if (pos >= 0L) virtualPosMs = pos.toDouble()
-            playing = isPlaying
-            speed = playbackSpeed
-            lastFrameNanos = 0L
-            if (!enabled) {
-                clearActiveItems()
-                clearSurfaceOnce()
-                stopLoopOnRenderThread()
-            } else if (isPlaying && drawSurface != null) {
-                startLoopOnRenderThread()
-            } else {
-                stopLoopOnRenderThread()
-            }
+        if (pos >= 0L) {
+            virtualPosMs = pos.toDouble()
+            anchorPlayerPosMs = pos
+            anchorNanos = System.nanoTime()
+        }
+        lastFrameNanos = 0L
+        if (alphaChanged && active.isNotEmpty()) {
+            for (i in 0 until active.size) recordSprite(active[i])
+        }
+        if (!enabled) {
+            clearActiveItems()
+            stopLoop()
+            visibility = GONE
+        } else {
+            visibility = VISIBLE
+            if (isPlaying) startLoop() else { stopLoop(); invalidate() }
         }
     }
 
     fun syncClock(posMs: Long, isPlaying: Boolean, playbackSpeed: Float) {
-        postRender {
-            virtualPosMs = posMs.toDouble()
-            lastFrameNanos = 0L
-            playing = isPlaying
-            speed = playbackSpeed
-            if (enabledFlag && isPlaying && drawSurface != null) startLoopOnRenderThread()
-            else if (!isPlaying) stopLoopOnRenderThread()
+        val jumped = kotlin.math.abs(posMs - virtualPosMs.toLong()) > 1_800L
+        virtualPosMs = posMs.toDouble()
+        anchorPlayerPosMs = posMs
+        anchorNanos = System.nanoTime()
+        lastRawPlayerPosMs = posMs
+        lastFrameNanos = 0L
+        playing = isPlaying
+        speed = playbackSpeed
+        if (jumped) {
+            clearActiveItems()
+            trackFreeAt.fill(0L)
+            cursorIdx = timeline.indexOfFirst { it.progressMs >= posMs }.let { if (it < 0) timeline.size else it }
         }
+        if (enabledFlag && isPlaying) startLoop() else { stopLoop(); invalidate() }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (renderThread == null) {
-            val ht = HandlerThread("BrioDanmakuRender", Process.THREAD_PRIORITY_DISPLAY)
-            ht.start()
-            renderThread = ht
-            val h = Handler(ht.looper)
-            val queued = synchronized(pendingLock) {
-                renderHandler = h
-                val copy = pendingActions.toList()
-                pendingActions.clear()
-                copy
-            }
-            h.post {
-                renderChoreographer = Choreographer.getInstance()
-                queued.forEach { it.invoke() }
-            }
-        }
+        if (enabledFlag && playing) startLoop()
     }
 
     override fun onDetachedFromWindow() {
-        val ht = renderThread
-        val h = synchronized(pendingLock) {
-            val cur = renderHandler
-            renderHandler = null
-            pendingActions.clear()
-            cur
-        }
-        renderThread = null
-        h?.post {
-            stopLoopOnRenderThread()
-            clearActiveItems()
-            clearBitmapCache()
-            drawSurface?.release()
-            drawSurface = null
-            renderChoreographer = null
-            ht?.quitSafely()
-        }
+        stopLoop()
+        clearActiveItems()
         super.onDetachedFromWindow()
     }
 
-    override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-        surfaceW = width
-        surfaceH = height
-        val s = Surface(st)
-        postRender {
-            drawSurface?.release()
-            drawSurface = s
-            canvasCleared = false
-            clearSurfaceOnce()
-            if (enabledFlag && playing) startLoopOnRenderThread()
-        }
-    }
-
-    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-        surfaceW = width
-        surfaceH = height
-    }
-
-    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-        val h = synchronized(pendingLock) { renderHandler }
-        if (h != null) {
-            val latch = CountDownLatch(1)
-            h.post {
-                stopLoopOnRenderThread()
-                drawSurface?.release()
-                drawSurface = null
-                latch.countDown()
-            }
-            runCatching { latch.await(50L, TimeUnit.MILLISECONDS) }
-        }
-        return true
-    }
-
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-
-    private fun startLoopOnRenderThread() {
-        if (!loopRunning && drawSurface != null) {
+    private fun startLoop() {
+        if (!loopRunning && isAttachedToWindow) {
             loopRunning = true
             lastFrameNanos = 0L
-            renderChoreographer?.postFrameCallback(frameCallback)
+            Choreographer.getInstance().postFrameCallback(frameCallback)
         }
     }
 
-    private fun stopLoopOnRenderThread() {
+    private fun stopLoop() {
         if (loopRunning) {
             loopRunning = false
             lastFrameNanos = 0L
-            renderChoreographer?.removeFrameCallback(frameCallback)
+            Choreographer.getInstance().removeFrameCallback(frameCallback)
         }
-    }
-
-    private fun getOrRenderBitmap(key: String, text: String, color: Int, textWidth: Float): Bitmap? {
-        bitmapCache[key]?.let { if (!it.isRecycled) return it }
-        val bw = (textWidth + 10f).toInt().coerceIn(8, 1280)
-        val bh = rowBitmapHeight
-        val bmp = runCatching {
-            val b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-            val c = Canvas(b)
-            textPaint.color = color
-            c.drawText(text, 4f, textBaseline, strokePaint)
-            c.drawText(text, 4f, textBaseline, textPaint)
-            b
-        }.getOrNull() ?: return null
-        bitmapCache[key] = bmp
-        // Keep cache bounded to 96 textures; never recycle a bitmap still referenced by an active item
-        while (bitmapCache.size > 96) {
-            val iter = bitmapCache.entries.iterator()
-            var evicted = false
-            while (iter.hasNext()) {
-                val entry = iter.next()
-                var inUse = false
-                for (i in 0 until active.size) {
-                    if (active[i].bitmap === entry.value) { inUse = true; break }
-                }
-                if (!inUse) {
-                    entry.value.recycle()
-                    iter.remove()
-                    evicted = true
-                    break
-                }
-            }
-            if (!evicted) break
-        }
-        return bmp
     }
 
     private fun clearActiveItems() {
         for (i in active.lastIndex downTo 0) {
             val a = active.removeAt(i)
-            a.bitmap = null
+            a.renderNode?.discardDisplayList()
             if (itemPool.size < 48) itemPool.addLast(a)
         }
     }
 
-    private fun clearBitmapCache() {
-        for (b in bitmapCache.values) {
-            if (!b.isRecycled) b.recycle()
+    private fun recordSprite(item: ActiveItem) {
+        val aInt = (opacity * 255).toInt().coerceIn(50, 255)
+        textPaint.color = (item.colorInt and 0x00FFFFFF) or (aInt shl 24)
+        strokePaint.color = Color.argb((aInt * 0.80f).toInt().coerceIn(40, 215), 0, 0, 0)
+        val rawW = kotlin.math.ceil(textPaint.measureText(item.text).toDouble()).toInt().coerceAtLeast(16)
+        val fm = textPaint.fontMetrics
+        val w = rawW + padXPx * 2
+        val h = (kotlin.math.ceil((fm.descent - fm.ascent).toDouble()).toInt() + padYPx * 2).coerceAtLeast(24)
+        val baseline = padYPx - fm.ascent
+        item.widthPx = w.toFloat()
+        item.heightPx = h.toFloat()
+        if (Build.VERSION.SDK_INT >= 29) {
+            val node = item.renderNode ?: RenderNode("brio_dm").also { item.renderNode = it }
+            node.setPosition(0, 0, w, h)
+            val rec = node.beginRecording(w, h)
+            rec.drawText(item.text, padXPx.toFloat(), baseline, strokePaint)
+            rec.drawText(item.text, padXPx.toFloat(), baseline, textPaint)
+            node.endRecording()
         }
-        bitmapCache.clear()
     }
 
-    private fun clearSurfaceOnce() {
-        if (canvasCleared) return
-        val s = drawSurface ?: return
-        if (!s.isValid) return
-        runCatching {
-            val c = s.lockHardwareCanvas()
-            try {
-                c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-            } finally {
-                s.unlockCanvasAndPost(c)
-            }
-            canvasCleared = true
-        }
-    }
-
-    private fun stepAndRender(frameTimeNanos: Long) {
-        val dtMs = if (lastFrameNanos == 0L) 16.67f else ((frameTimeNanos - lastFrameNanos) / 1_000_000f).coerceIn(0f, 40f)
+    private fun stepFrame(frameTimeNanos: Long) {
+        val dtMs = if (lastFrameNanos == 0L) 16.67f else ((frameTimeNanos - lastFrameNanos) / 1_000_000f).coerceIn(0f, 45f)
         lastFrameNanos = frameTimeNanos
-        val scaledDt = dtMs * speed
-        virtualPosMs += scaledDt.toDouble()
+
+        // Lock tightly to ExoPlayer clock with smooth monotonic interpolation between player ticks
+        val p = exoPlayer
+        if (p != null && p.isPlaying) {
+            val rawPos = p.currentPosition.coerceAtLeast(0L)
+            if (lastRawPlayerPosMs >= 0L && kotlin.math.abs(rawPos - lastRawPlayerPosMs) > 1_800L) {
+                clearActiveItems()
+                trackFreeAt.fill(0L)
+                anchorPlayerPosMs = rawPos
+                anchorNanos = frameTimeNanos
+                cursorIdx = timeline.indexOfFirst { it.progressMs >= rawPos }.let { if (it < 0) timeline.size else it }
+            } else if (anchorPlayerPosMs < 0L || rawPos != lastRawPlayerPosMs) {
+                anchorPlayerPosMs = rawPos
+                anchorNanos = frameTimeNanos
+            }
+            lastRawPlayerPosMs = rawPos
+            val interpMs = (((frameTimeNanos - anchorNanos) / 1_000_000.0) * speed).coerceIn(0.0, 500.0)
+            virtualPosMs = anchorPlayerPosMs + interpMs
+        } else {
+            virtualPosMs += dtMs * speed.toDouble()
+        }
+
         val nowMs = virtualPosMs.toLong()
-
-        val w = surfaceW.toFloat().coerceAtLeast(1f)
-        val h = surfaceH.toFloat().coerceAtLeast(1f)
-
-        // Spawn newly due danmaku (capped at 45 active)
-        if (enabledFlag && active.size < 45 && timeline.isNotEmpty()) {
+        val w = width.toFloat().coerceAtLeast(1f)
+        if (enabledFlag && active.size < 40 && timeline.isNotEmpty() && w > 10f) {
             val maxTracks = ((trackFreeAt.size * areaRatio).toInt()).coerceIn(2, trackFreeAt.size)
-            while (cursorIdx < timeline.size && timeline[cursorIdx].progressMs <= nowMs) {
+            var spawned = 0
+            while (cursorIdx < timeline.size && spawned < 3 && timeline[cursorIdx].progressMs <= nowMs) {
                 val e = timeline[cursorIdx++]
-                if (nowMs - e.progressMs > 1500L) continue
+                if (nowMs - e.progressMs > 1_500L) continue
                 val tw = textPaint.measureText(e.content)
-                val spd = (w + tw) / 7600f
-                var pickedTrack = -1
+                val spd = ((w + tw) / 7_200f) * speed
+                var picked = -1
                 for (t in 0 until maxTracks) {
-                    if (trackFreeAt[t] <= nowMs) { pickedTrack = t; break }
+                    if (trackFreeAt[t] <= nowMs) { picked = t; break }
                 }
-                if (pickedTrack < 0) continue
-                trackFreeAt[pickedTrack] = nowMs + ((tw + 56f) / spd).toLong()
-                val col = (0xFF000000.toInt()) or (e.colorInt and 0x00FFFFFF)
-                val key = "$col|${e.content}"
-                val bmp = getOrRenderBitmap(key, e.content, col, tw) ?: continue
+                if (picked < 0) continue
+                trackFreeAt[picked] = nowMs + ((tw + 56f) / spd).toLong()
                 val item = if (itemPool.isNotEmpty()) itemPool.removeFirst() else ActiveItem()
-                item.cacheKey = key
-                item.track = pickedTrack
-                item.widthPx = tw
+                item.text = e.content
+                item.colorInt = e.colorInt
+                item.track = picked
                 item.speedPxPerMs = spd
-                item.x = w
-                item.bitmap = bmp
+                item.x = w + 12f
+                recordSprite(item)
                 active.add(item)
+                spawned++
             }
         }
 
-        // Advance positions & recycle exited items (reverse loop = zero Iterator GC)
         for (i in active.lastIndex downTo 0) {
             val a = active[i]
-            a.x -= a.speedPxPerMs * scaledDt
+            a.x -= a.speedPxPerMs * dtMs
             if (a.x + a.widthPx < -24f) {
                 active.removeAt(i)
-                a.bitmap = null
+                a.renderNode?.discardDisplayList()
                 if (itemPool.size < 48) itemPool.addLast(a)
             }
         }
 
-        if (!enabledFlag || active.isEmpty()) {
-            clearSurfaceOnce()
-            return
+        if (active.isNotEmpty()) invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (!enabledFlag || active.isEmpty()) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val lineH = (textPaint.textSize * 1.48f).coerceAtLeast(32f)
+        val maskFrame = if (antiBlockEnabled) maskSession?.getFrameAt(virtualPosMs.toLong()) else null
+
+        val saveCount = if (maskFrame != null) {
+            canvas.saveLayer(0f, 0f, w, h, null)
+        } else -1
+
+        for (i in 0 until active.size) {
+            val a = active[i]
+            val drawX = kotlin.math.round(a.x)
+            val drawY = kotlin.math.round(topPadPx + a.track * lineH)
+            if (drawY + a.heightPx > h - 8f) continue
+            val node = a.renderNode
+            if (Build.VERSION.SDK_INT >= 29 && node != null && node.hasDisplayList()) {
+                canvas.save()
+                canvas.translate(drawX, drawY)
+                canvas.drawRenderNode(node)
+                canvas.restore()
+            } else {
+                val aInt = (opacity * 255).toInt().coerceIn(50, 255)
+                textPaint.color = (a.colorInt and 0x00FFFFFF) or (aInt shl 24)
+                strokePaint.color = Color.argb((aInt * 0.80f).toInt().coerceIn(40, 215), 0, 0, 0)
+                val baseY = drawY + padYPx - textPaint.fontMetrics.ascent
+                canvas.drawText(a.text, drawX + padXPx, baseY, strokePaint)
+                canvas.drawText(a.text, drawX + padXPx, baseY, textPaint)
+            }
         }
 
-        val s = drawSurface ?: return
-        if (!s.isValid) return
-        runCatching {
-            val canvas = s.lockHardwareCanvas()
-            try {
-                canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                val maskPath = if (antiBlockEnabled) maskSession?.getMaskForTime(nowMs, w, h, maskVideoRect) else null
-                val savedLayer = if (maskPath != null) canvas.saveLayer(0f, 0f, w, h, null) else -1
-
-                bmpPaint.alpha = (opacity * 255).toInt().coerceIn(40, 255)
-                val lineH = rowBitmapHeight * 1.15f
-                for (i in 0 until active.size) {
-                    val a = active[i]
-                    val bmp = a.bitmap ?: continue
-                    if (bmp.isRecycled) continue
-                    canvas.drawBitmap(bmp, a.x, topPadPx + a.track * lineH, bmpPaint)
-                }
-
-                if (maskPath != null && savedLayer >= 0) {
-                    canvas.save()
-                    canvas.clipRect(maskVideoRect)
-                    canvas.drawPath(maskPath, maskPaint)
-                    canvas.restore()
-                    canvas.restoreToCount(savedLayer)
-                }
-                canvasCleared = false
-            } finally {
-                s.unlockCanvasAndPost(canvas)
+        if (maskFrame != null && saveCount >= 0) {
+            val vw = maskFrame.width.toFloat().coerceAtLeast(1f)
+            val vh = maskFrame.height.toFloat().coerceAtLeast(1f)
+            val videoAspect = vw / vh
+            val viewAspect = w / h.coerceAtLeast(1f)
+            if (viewAspect > videoAspect) {
+                val scaledW = h * videoAspect
+                val left = (w - scaledW) * 0.5f
+                maskVideoRect.set(left, 0f, left + scaledW, h)
+            } else {
+                val scaledH = w / videoAspect
+                val top = (h - scaledH) * 0.5f
+                maskVideoRect.set(0f, top, w, top + scaledH)
             }
+            canvas.save()
+            canvas.translate(maskVideoRect.left, maskVideoRect.top)
+            canvas.scale(maskVideoRect.width() / vw, maskVideoRect.height() / vh)
+            canvas.drawPath(maskFrame.maskPath, maskPaint)
+            canvas.restore()
+            canvas.restoreToCount(saveCount)
         }
     }
 }

@@ -16,6 +16,8 @@ enum class DnsMode(val label: String) {
 enum class QualityPref(val label: String, val qn: Int) {
     AUTO("自动 (按网速)", 127),
     Q_8K("8K 超高清", 127),
+    Q_DOLBY("杜比视界", 126),
+    Q_HDR("HDR 真彩", 125),
     Q_4K("4K 超清", 120),
     Q_1080P60("1080P 60帧", 116),
     Q_1080P_PLUS("1080P 高码率", 112),

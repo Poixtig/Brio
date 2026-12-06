@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
                     app.apiClient.ensureBootstrap()
                     app.apiClient.fetchRecommend(1).onSuccess { list ->
                         if (list.isNotEmpty()) {
-                            val cKey = "${homeState.activeTab.name}|${homeState.activeAnimeSub.name}|${homeState.activeCinemaSub.name}||o=${homeState.pgcOrder}|fav=${homeState.activeFavId}|${homeState.activePartition.rid}|${homeState.activeMineSub.name}|${settings.isLoggedIn}"
+                            val cKey = homeState.buildCacheKey(settings.isLoggedIn)
                             homeState.items = list
                             homeState.loadedKey = "$cKey|${homeState.refreshNonce}"
                             homeState.loading = false
@@ -164,6 +164,7 @@ class MainActivity : ComponentActivity() {
                                 app = app,
                                 onPlayQueue = { list, idx -> pushRoute(BrioRoute.Player(list, idx)) },
                                 onOpenPgc = { sid -> pushRoute(BrioRoute.PgcDetail(sid)) },
+                                onOpenUpSpace = { mid, name -> pushRoute(BrioRoute.UpSpace(mid, name)) },
                                 onDismiss = { popRoute() }
                             )
                             is BrioRoute.UpSpace -> {
