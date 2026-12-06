@@ -124,6 +124,11 @@ data class BiliFavFolder(
     val mediaCount: Int
 )
 
+data class BiliCommentEmote(
+    val url: String,
+    val size: Int = 1
+)
+
 data class BiliCommentItem(
     val rpid: Long,
     val uname: String,
@@ -133,7 +138,8 @@ data class BiliCommentItem(
     val replyCount: Int,
     val ctimeSec: Long,
     val location: String,
-    val isUpLiked: Boolean
+    val isUpLiked: Boolean,
+    val emotes: Map<String, BiliCommentEmote> = emptyMap()
 )
 
 data class BiliPgcFilterGroup(val field: String, val name: String, val options: List<BiliPgcFilterOption>)
@@ -1267,6 +1273,22 @@ class BiliApiClient(
         }
     }
 
+    private fun parseCommentEmotes(contentObj: JSONObject?): Map<String, BiliCommentEmote> {
+        val emoteObj = contentObj?.optJSONObject("emote") ?: return emptyMap()
+        val out = LinkedHashMap<String, BiliCommentEmote>()
+        val keys = emoteObj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val item = emoteObj.optJSONObject(k) ?: continue
+            val u = item.optString("url").trim().fixHttps()
+            if (u.isNotBlank()) {
+                val sz = item.optJSONObject("meta")?.optInt("size", 1) ?: 1
+                out[k] = BiliCommentEmote(url = u, size = sz)
+            }
+        }
+        return out
+    }
+
     suspend fun fetchVideoComments(aid: Long, page: Int = 1): Result<List<BiliCommentItem>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
@@ -1289,7 +1311,8 @@ class BiliApiClient(
                         replyCount = o.optInt("rcount", 0),
                         ctimeSec = o.optLong("ctime", 0L),
                         location = loc,
-                        isUpLiked = o.optJSONObject("up_action")?.optBoolean("like", false) ?: false
+                        isUpLiked = o.optJSONObject("up_action")?.optBoolean("like", false) ?: false,
+                        emotes = parseCommentEmotes(c)
                     ))
                 }
                 BrioDiagnostics.log("Comment", "aid=$aid pn=$page count=${out.size}")
@@ -1319,7 +1342,8 @@ class BiliApiClient(
                         replyCount = 0,
                         ctimeSec = o.optLong("ctime", 0L),
                         location = "",
-                        isUpLiked = false
+                        isUpLiked = false,
+                        emotes = parseCommentEmotes(c)
                     ))
                 }
                 out

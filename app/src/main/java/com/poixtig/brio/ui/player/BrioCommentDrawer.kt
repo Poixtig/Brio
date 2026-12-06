@@ -24,7 +24,13 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +39,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.poixtig.brio.BrioApp
+import com.poixtig.brio.data.api.BiliCommentEmote
 import com.poixtig.brio.data.api.BiliCommentItem
 import com.poixtig.brio.ui.components.formatPubDate
 import com.poixtig.brio.ui.theme.LocalBrioPalette
@@ -261,7 +268,7 @@ fun BrioCommentDrawer(
                                                         }
                                                     }
                                                 }
-                                                Text(c.content.trim(), color = Color.White, fontSize = 13.sp, lineHeight = 18.5.sp)
+                                                BrioEmoteText(text = c.content.trim(), emotes = c.emotes, color = Color.White, fontSize = 13.sp, lineHeight = 18.5.sp)
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                                     val meta = remember(c.ctimeSec, c.location) {
                                                         buildString {
@@ -343,8 +350,9 @@ fun BrioCommentDrawer(
                                                         Text(subMeta, color = Color(0x80FFFFFF), fontSize = 10.sp, maxLines = 1)
                                                     }
                                                 }
-                                                Text(
-                                                    rep.content.trim(),
+                                                BrioEmoteText(
+                                                    text = rep.content.trim(),
+                                                    emotes = rep.emotes,
                                                     color = Color(0xF2FFFFFF),
                                                     fontSize = 12.5.sp,
                                                     lineHeight = 17.5.sp
@@ -388,4 +396,77 @@ fun BrioCommentDrawer(
             }
         }
     }
+}
+
+
+private val EmoteTokenRegex = Regex("\\[[^\\[\\]]+\\]")
+
+@Composable
+private fun BrioEmoteText(
+    text: String,
+    emotes: Map<String, BiliCommentEmote>,
+    color: Color,
+    fontSize: TextUnit,
+    lineHeight: TextUnit
+) {
+    if (emotes.isEmpty() || !text.contains('[')) {
+        androidx.compose.material3.Text(
+            text = text,
+            color = color,
+            fontSize = fontSize,
+            lineHeight = lineHeight
+        )
+        return
+    }
+    val ctx = LocalContext.current
+    val annotated = remember(text, emotes) {
+        buildAnnotatedString {
+            var last = 0
+            for (m in EmoteTokenRegex.findAll(text)) {
+                val tok = m.value
+                if (emotes.containsKey(tok)) {
+                    if (m.range.first > last) append(text.substring(last, m.range.first))
+                    appendInlineContent(tok, tok)
+                    last = m.range.last + 1
+                }
+            }
+            if (last < text.length) append(text.substring(last))
+        }
+    }
+    val inlineMap = remember(emotes, ctx) {
+        emotes.mapValues { (_, em) ->
+            val isLarge = em.size >= 2
+            val dimSp = if (isLarge) 38.sp else 19.sp
+            val px = if (isLarge) 96 else 48
+            InlineTextContent(
+                placeholder = Placeholder(
+                    width = dimSp,
+                    height = dimSp,
+                    placeholderVerticalAlign = if (isLarge) PlaceholderVerticalAlign.TextBottom else PlaceholderVerticalAlign.TextCenter
+                )
+            ) {
+                val req = remember(em.url) {
+                    ImageRequest.Builder(ctx)
+                        .data(em.url)
+                        .size(px, px)
+                        .bitmapConfig(Bitmap.Config.ARGB_8888)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = req,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(1.dp)
+                )
+            }
+        }
+    }
+    androidx.compose.material3.Text(
+        text = annotated,
+        inlineContent = inlineMap,
+        color = color,
+        fontSize = fontSize,
+        lineHeight = lineHeight
+    )
 }

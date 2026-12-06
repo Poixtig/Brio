@@ -64,6 +64,8 @@ import com.poixtig.brio.player.BiliWebMaskSession
 import com.poixtig.brio.player.BrioDanmakuView
 import com.poixtig.brio.player.BrioPlayerHost
 import com.poixtig.brio.ui.components.BrioFocusPill
+import com.poixtig.brio.ui.components.BrioInteractIconButton
+import com.poixtig.brio.ui.components.InteractIconType
 import com.poixtig.brio.ui.theme.LocalBrioPalette
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -318,13 +320,19 @@ fun BrioPlayerScreen(
         var tick = 0
         while (isActive) {
             delay(500L)
-            currentPosMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
-            bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L)
-            playerHost.sampleRealtimeSpeed()
+            val posNow = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
+            // Only mutate Compose state when progress bar or buffering HUD is visible -> ZERO recompositions during fullscreen playback!
+            if (pausedBarVisible || seekBarVisible) {
+                currentPosMs = posNow
+                bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L)
+            }
+            if (playerState.isBuffering || loadingHint != null) {
+                playerHost.sampleRealtimeSpeed()
+            }
             tick++
             val cidNow = activeCid
             if (cidNow > 0L) {
-                val curSeg = ((currentPosMs / 360_000L).toInt() + 1).coerceAtLeast(1)
+                val curSeg = ((posNow / 360_000L).toInt() + 1).coerceAtLeast(1)
                 for (sIdx in listOf(curSeg, curSeg + 1)) {
                     if (loadedDmSegs.add(sIdx)) {
                         scope.launch {
@@ -338,7 +346,7 @@ fun BrioPlayerScreen(
             }
             if (tick % 30 == 0 && playerState.isPlaying) {
                 val d = detail
-                if (d != null) app.apiClient.reportHeartbeat(d.aid, d.cid, currentPosMs / 1000L)
+                if (d != null) app.apiClient.reportHeartbeat(d.aid, d.cid, posNow / 1000L)
             }
         }
     }
@@ -483,7 +491,7 @@ fun BrioPlayerScreen(
                             showToast("松手已取消一键三连")
                         } else if (!okConsumedAsLongPress) {
                             val playing = playerHost.togglePlayPause()
-                            pausedBarVisible = !playing
+                            currentPosMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L); bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L); pausedBarVisible = !playing
                         }
                         return@onPreviewKeyEvent true
                     }
@@ -511,7 +519,7 @@ fun BrioPlayerScreen(
                         udHoldJob = null
                         if (!udConsumedAsLongPress) {
                             if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                pausedBarVisible = true
+                                currentPosMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L); bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L); pausedBarVisible = true
                             } else {
                                 showToast("长按上/下键切换视频，短按下键查看视频信息")
                             }
@@ -714,8 +722,12 @@ fun BrioPlayerScreen(
                         }
                         if (curCard?.isPgc != true) {
                             Box(Modifier.width(1.dp).height(18.dp).background(Color(0x30FFFFFF)))
-                            BrioFocusPill(if (liked) "👍 已赞" else "👍 点赞", active = liked) {
-                                val bvid = curCard?.bvid ?: return@BrioFocusPill
+                            BrioInteractIconButton(
+                                type = InteractIconType.LIKE,
+                                label = if (liked) "已赞" else "点赞",
+                                active = liked
+                            ) {
+                                val bvid = curCard?.bvid ?: return@BrioInteractIconButton
                                 val nextLike = !liked
                                 scope.launch {
                                     app.apiClient.likeVideo(bvid, nextLike)
@@ -726,11 +738,19 @@ fun BrioPlayerScreen(
                                         .onFailure { showToast(it.message ?: "操作失败") }
                                 }
                             }
-                            BrioFocusPill(if (coinCount > 0) "🪙 已投${coinCount}币" else "🪙 投币", active = coinCount > 0) {
+                            BrioInteractIconButton(
+                                type = InteractIconType.COIN,
+                                label = if (coinCount > 0) "已投${coinCount}币" else "投币",
+                                active = coinCount > 0
+                            ) {
                                 if (coinCount >= 2) showToast("该视频已投满 2 枚硬币")
                                 else coinDialogOpen = true
                             }
-                            BrioFocusPill(if (favoured) "⭐ 已收藏" else "⭐ 收藏", active = favoured) {
+                            BrioInteractIconButton(
+                                type = InteractIconType.FAV,
+                                label = if (favoured) "已收藏" else "收藏",
+                                active = favoured
+                            ) {
                                 favDialogOpen = true
                             }
                         }

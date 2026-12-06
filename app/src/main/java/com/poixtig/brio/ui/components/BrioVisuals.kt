@@ -4,7 +4,13 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import android.view.KeyEvent
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -489,5 +495,125 @@ fun BrioSkeletonGrid(modifier: Modifier = Modifier) {
                 Box(Modifier.fillMaxWidth(0.52f).height(11.dp).clip(RoundedCornerShape(5.dp)).background(p.surfaceElevated.copy(alpha = alpha)))
             }
         }
+    }
+}
+
+
+enum class InteractIconType { LIKE, COIN, FAV }
+
+/** Vector-drawn Like / Coin / Favorite TV button with Default, Focused (1.05x + pink border), and Activated (#FB7299 fill) states */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun BrioInteractIconButton(
+    type: InteractIconType,
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val pink = Color(0xFFFB7299)
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.05f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "ib_sc"
+    )
+    val bg = when {
+        focused -> pink
+        active -> pink.copy(alpha = 0.22f)
+        else -> Color(0x1EFFFFFF)
+    }
+    val borderCol = when {
+        focused -> Color.White
+        active -> pink.copy(alpha = 0.72f)
+        else -> Color(0x30FFFFFF)
+    }
+    val contentCol = when {
+        focused -> Color.White
+        active -> pink
+        else -> Color(0xEEFFFFFF)
+    }
+
+    Row(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .background(bg, RoundedCornerShape(999.dp))
+            .border(if (focused) 1.8.dp else 1.dp, borderCol, RoundedCornerShape(999.dp))
+            .padding(horizontal = 13.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Canvas(Modifier.size(16.dp)) {
+            val s = size.minDimension / 24f
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val fillStyle = if (active || focused) androidx.compose.ui.graphics.drawscope.Fill else Stroke(width = 1.9f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            when (type) {
+                InteractIconType.LIKE -> {
+                    val thumb = Path().apply {
+                        moveTo(8.5f * s, 10.5f * s)
+                        lineTo(12.2f * s, 4.5f * s)
+                        quadraticTo(13.2f * s, 3f * s, 14.8f * s, 3.8f * s)
+                        quadraticTo(16f * s, 4.5f * s, 15.2f * s, 9.2f * s)
+                        lineTo(19.2f * s, 9.2f * s)
+                        quadraticTo(21.4f * s, 9.2f * s, 20.8f * s, 12f * s)
+                        lineTo(19.4f * s, 18.2f * s)
+                        quadraticTo(18.8f * s, 20.2f * s, 16.6f * s, 20.2f * s)
+                        lineTo(8.5f * s, 20.2f * s)
+                        close()
+                    }
+                    drawPath(thumb, color = contentCol, style = fillStyle)
+                    drawRoundRect(
+                        color = contentCol,
+                        topLeft = Offset(3.2f * s, 10.5f * s),
+                        size = Size(3.6f * s, 9.7f * s),
+                        cornerRadius = CornerRadius(1.4f * s, 1.4f * s),
+                        style = fillStyle
+                    )
+                }
+                InteractIconType.COIN -> {
+                    if (active && !focused) {
+                        drawCircle(color = contentCol, radius = 9.8f * s, center = Offset(cx, cy))
+                        val inner = Color(0xFF16181E)
+                        drawLine(inner, Offset(cx - 4f * s, cy - 3.6f * s), Offset(cx + 4f * s, cy - 3.6f * s), strokeWidth = 2.0f * s, cap = StrokeCap.Round)
+                        drawLine(inner, Offset(cx, cy - 3.6f * s), Offset(cx, cy + 5.2f * s), strokeWidth = 2.0f * s, cap = StrokeCap.Round)
+                        drawLine(inner, Offset(cx - 3.6f * s, cy + 0.8f * s), Offset(cx + 3.6f * s, cy + 0.8f * s), strokeWidth = 1.8f * s, cap = StrokeCap.Round)
+                    } else {
+                        drawCircle(color = contentCol, radius = 9.4f * s, center = Offset(cx, cy), style = Stroke(width = 1.9f * s))
+                        drawLine(contentCol, Offset(cx - 3.8f * s, cy - 3.4f * s), Offset(cx + 3.8f * s, cy - 3.4f * s), strokeWidth = 1.8f * s, cap = StrokeCap.Round)
+                        drawLine(contentCol, Offset(cx, cy - 3.4f * s), Offset(cx, cy + 4.8f * s), strokeWidth = 1.8f * s, cap = StrokeCap.Round)
+                        drawLine(contentCol, Offset(cx - 3.4f * s, cy + 0.8f * s), Offset(cx + 3.4f * s, cy + 0.8f * s), strokeWidth = 1.7f * s, cap = StrokeCap.Round)
+                    }
+                }
+                InteractIconType.FAV -> {
+                    val star = Path()
+                    val outerR = 10.0f * s
+                    val innerR = 4.5f * s
+                    for (k in 0 until 10) {
+                        val rad = if (k % 2 == 0) outerR else innerR
+                        val a = (-90.0 + k * 36.0) * kotlin.math.PI / 180.0
+                        val sx = cx + (kotlin.math.cos(a) * rad).toFloat()
+                        val sy = cy + (kotlin.math.sin(a) * rad).toFloat()
+                        if (k == 0) star.moveTo(sx, sy) else star.lineTo(sx, sy)
+                    }
+                    star.close()
+                    drawPath(star, color = contentCol, style = fillStyle)
+                }
+            }
+        }
+        Text(
+            label,
+            color = contentCol,
+            fontSize = 12.5.sp,
+            fontWeight = if (focused || active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }

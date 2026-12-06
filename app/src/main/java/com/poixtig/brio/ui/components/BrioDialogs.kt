@@ -620,7 +620,7 @@ fun BrioSearchOverlay(
                                         verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         AsyncImage(
-                                            model = ImageRequest.Builder(ctx).data(item.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build(),
+                                            model = remember(item.coverUrl) { ImageRequest.Builder(ctx).data(item.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() },
                                             contentDescription = null, contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(8.dp))
                                         )
