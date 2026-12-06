@@ -56,14 +56,15 @@ object BrioUpdater {
         coroutineScope {
             for ((label, prefix) in MIRROR_PREFIXES) {
                 launch {
-                    val url = if (prefix.isEmpty()) RAW_URL else "$prefix$RAW_URL"
+                    val busted = "$RAW_URL?t=${System.currentTimeMillis()}"
+                    val url = if (prefix.isEmpty()) busted else "$prefix$busted"
                     val res = runCatching {
                         val req = Request.Builder().url(url).get().header("User-Agent", "Brio-TV/${BuildConfig.VERSION_NAME}").build()
                         quick.newCall(req).execute().use { resp ->
                             if (!resp.isSuccessful) error("HTTP ${resp.code}")
                             val obj = JSONObject(resp.body?.string().orEmpty())
                             val code = obj.optInt("versionCode", 0)
-                            val ver = obj.optString("versionName").orEmpty()
+                            val ver = obj.optString("versionName").ifBlank { obj.optString("version") }.trim()
                             if (code <= 0 || ver.isBlank()) error("invalid latest.json")
                             val notes = obj.optString("notes").ifBlank { "包含体验优化与问题修复" }
                             val apkUrl = obj.optString("apkUrl").orEmpty()
