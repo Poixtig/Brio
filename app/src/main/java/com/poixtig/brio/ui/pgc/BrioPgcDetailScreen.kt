@@ -262,10 +262,11 @@ fun BrioPgcDetailScreen(
                     ) {
                         itemsIndexed(pageEpisodes, key = { i, ep -> "${ep.epId}_${startIdx + i}" }, contentType = { _, _ -> "pgc_ep" }) { localIdx, ep ->
                             val globalIdx = startIdx + localIdx
-                            val isCurrent = (lastWatch != null && (lastWatch.epId == ep.epId || lastWatch.epIdx == globalIdx))
+                            val lwCur = lastWatch
+                            val isCurrent = (lwCur != null && (lwCur.epId == ep.epId || lwCur.epIdx == globalIdx))
                             val watchedRatio = when {
-                                isCurrent -> lastWatch!!.progressRatio.coerceIn(0.05f, 1f)
-                                lastWatch != null && globalIdx < lastWatch.epIdx -> 1f
+                                isCurrent && lwCur != null -> lwCur.progressRatio.coerceIn(0.05f, 1f)
+                                lwCur != null && globalIdx < lwCur.epIdx -> 1f
                                 else -> 0f
                             }
                             PgcEpisodeCard(

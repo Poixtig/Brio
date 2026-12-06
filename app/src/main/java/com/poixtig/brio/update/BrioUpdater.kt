@@ -47,6 +47,7 @@ object BrioUpdater {
 
     /** True parallel race across all mirrors: first HTTP 200 wins immediately! */
     suspend fun checkLatest(httpClient: OkHttpClient): Result<BrioUpdateInfo?> = withContext(Dispatchers.IO) {
+        val wonOnce = java.util.concurrent.atomic.AtomicBoolean(false)
         val quick = httpClient.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
