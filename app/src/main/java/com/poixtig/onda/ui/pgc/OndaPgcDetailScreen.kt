@@ -287,7 +287,7 @@ fun OndaPgcDetailScreen(
                                             val raw = mainEpisodes.getOrNull(idx)?.title?.trim().orEmpty()
                                             if (raw.isEmpty()) return "${idx + 1}"
                                             if (raw.length <= 6 && raw.all { it.isDigit() || it == '.' }) return raw
-                                            val m = Regex("第\s*(\d+(?:\.\d+)?)").find(raw)
+                                            val m = Regex("""第\s*(\d+(?:\.\d+)?)""").find(raw)
                                             if (m != null) return m.groupValues[1]
                                             return if (raw.length <= 6) raw else "${idx + 1}"
                                         }
