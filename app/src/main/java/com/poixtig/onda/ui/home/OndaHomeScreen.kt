@@ -52,6 +52,7 @@ import com.poixtig.onda.data.prefs.OndaSettings
 import com.poixtig.onda.ui.components.OndaFocusPill
 import com.poixtig.onda.ui.components.OndaSkeletonGrid
 import com.poixtig.onda.ui.components.formatPubDate
+import com.poixtig.onda.ui.components.tvOsGlassSurface
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -393,9 +394,12 @@ fun OndaHomeScreen(
             .padding(horizontal = 24.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // ==================== TOP NAV BAR (Left Avatar + 5 Clean Tabs + Right Search & Settings) ====================
+        // ==================== TOP NAV BAR (Apple tvOS Frosted Glass Floating Capsule) ====================
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .tvOsGlassSurface(RoundedCornerShape(999.dp), dark = p.isDark)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {

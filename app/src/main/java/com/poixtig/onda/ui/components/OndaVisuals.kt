@@ -21,7 +21,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -499,7 +501,7 @@ fun OndaSkeletonGrid(modifier: Modifier = Modifier) {
 }
 
 
-enum class InteractIconType { LIKE, COIN, FAV }
+enum class InteractIconType { LIKE, DISLIKE, COIN, FAV }
 
 /** Vector-drawn Like / Coin / Favorite TV button with Default, Focused (1.05x + pink border), and Activated (#FB7299 fill) states */
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -578,6 +580,28 @@ fun OndaInteractIconButton(
                         style = fillStyle
                     )
                 }
+                InteractIconType.DISLIKE -> {
+                    val thumbDown = Path().apply {
+                        moveTo(8.5f * s, 13.5f * s)
+                        lineTo(12.2f * s, 19.5f * s)
+                        quadraticTo(13.2f * s, 21f * s, 14.8f * s, 20.2f * s)
+                        quadraticTo(16f * s, 19.5f * s, 15.2f * s, 14.8f * s)
+                        lineTo(19.2f * s, 14.8f * s)
+                        quadraticTo(21.4f * s, 14.8f * s, 20.8f * s, 12f * s)
+                        lineTo(19.4f * s, 5.8f * s)
+                        quadraticTo(19f * s, 4f * s, 17f * s, 4f * s)
+                        lineTo(8.5f * s, 4f * s)
+                        close()
+                    }
+                    drawPath(thumbDown, color = contentCol, style = fillStyle)
+                    drawRoundRect(
+                        color = contentCol,
+                        topLeft = Offset(3f * s, 4f * s),
+                        size = Size(3.6f * s, 10.5f * s),
+                        cornerRadius = CornerRadius(1.5f * s, 1.5f * s),
+                        style = fillStyle
+                    )
+                }
                 InteractIconType.COIN -> {
                     if (active && !focused) {
                         drawCircle(color = contentCol, radius = 9.8f * s, center = Offset(cx, cy))
@@ -616,4 +640,57 @@ fun OndaInteractIconButton(
             maxLines = 1
         )
     }
+}
+
+
+/**
+ * Apple tvOS Liquid / Frosted Glass surface tuned for zero-OOM 60fps Android TV rendering:
+ * layered translucent smoked-glass depth + crisp top-to-bottom specular perimeter rim.
+ */
+fun Modifier.tvOsGlassSurface(
+    shape: Shape = RoundedCornerShape(22.dp),
+    dark: Boolean = true,
+    focused: Boolean = false
+): Modifier {
+    val bgBrush = if (dark) {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xDE1F2430),
+                Color(0xEA12151D)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xEEFFFFFF),
+                Color(0xDEF0F3F8)
+            )
+        )
+    }
+    val rimBrush = if (focused) {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xEEFFFFFF),
+                Color(0x88FFFFFF)
+            )
+        )
+    } else if (dark) {
+        Brush.verticalGradient(
+            listOf(
+                Color(0x40FFFFFF),
+                Color(0x10FFFFFF)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color(0x38000000),
+                Color(0x12000000)
+            )
+        )
+    }
+    return this
+        .clip(shape)
+        .background(bgBrush, shape)
+        .border(if (focused) 1.5.dp else 1.dp, rimBrush, shape)
 }

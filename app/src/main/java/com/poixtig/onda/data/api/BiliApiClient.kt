@@ -468,14 +468,38 @@ class BiliApiClient(
         }
     }
 
+    private fun avToBv(aid: Long): String {
+        if (aid <= 0L) return ""
+        val table = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf"
+        val xorCode = 23442827791579L
+        val maxAid = 1L shl 51
+        val chars = charArrayOf('B', 'V', '1', '0', '0', '0', '0', '0', '0', '0', '0', '0')
+        var tmp = (maxAid or aid) xor xorCode
+        var idx = 11
+        while (tmp > 0L && idx >= 3) {
+            chars[idx] = table[(tmp % 58L).toInt()]
+            tmp /= 58L
+            idx--
+        }
+        val t1 = chars[3]; chars[3] = chars[9]; chars[9] = t1
+        val t2 = chars[4]; chars[4] = chars[7]; chars[7] = t2
+        return String(chars)
+    }
+
     suspend fun searchVideos(keyword: String, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val searchRef = "https://search.bilibili.com/all?keyword=${URLEncoder.encode(keyword, "UTF-8")}"
+            val encKw = URLEncoder.encode(keyword, "UTF-8")
+            val searchRef = "https://search.bilibili.com/all?keyword=$encKw"
             val q = BiliWbiSigner.signQuery(mapOf("search_type" to "video", "keyword" to keyword, "page" to page.toString(), "page_size" to "24"))
             val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$q"
             val primary = runCatching {
-                httpClient.newCall(baseReq(url).header("Referer", searchRef).get().build()).execute().use { resp ->
+                httpClient.newCall(
+                    baseReq(url)
+                        .header("Referer", searchRef)
+                        .header("Origin", "https://search.bilibili.com")
+                        .get().build()
+                ).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
                     val root = JSONObject(resp.body?.string().orEmpty())
                     if (root.optInt("code", -1) != 0) error("code=${root.optInt("code")}")
@@ -487,9 +511,52 @@ class BiliApiClient(
                 OndaDiagnostics.log("Search", "Video kw=${keyword.take(10)} p=$page count=${primary.size} via=wbi_type")
                 return@runCatching primary
             }
-            // Fallback: /x/web-interface/search/all/v2 (works even when wbi/search/type returns 412)
-            val fbUrl = "https://api.bilibili.com/x/web-interface/search/all/v2?keyword=${URLEncoder.encode(keyword, "UTF-8")}&page=$page"
-            httpClient.newCall(baseReq(fbUrl).header("Referer", searchRef).get().build()).execute().use { resp ->
+            // Tier 2: Bilibili Android App v2 search (immune to Web 412 risk control)
+            val appRes = runCatching {
+                val appUrl = "https://app.bilibili.com/x/v2/search?keyword=$encKw&pn=$page&ps=24&build=7800300&mobi_app=android&platform=android&highlight=0"
+                val appReq = okhttp3.Request.Builder()
+                    .url(appUrl)
+                    .header("User-Agent", "Mozilla/5.0 BiliDroid/7.80.0 (bbcallen@gmail.com) os/android model/TV mobi_app/android build/7800300 channel/bili innerVer/7800310 osVer/11 network/2")
+                    .get().build()
+                httpClient.newCall(appReq).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val items = root.optJSONObject("data")?.optJSONArray("item") ?: return@use emptyList<BiliVideoCard>()
+                    val out = ArrayList<BiliVideoCard>(items.length())
+                    for (i in 0 until items.length()) {
+                        val o = items.optJSONObject(i) ?: continue
+                        if (o.optString("goto") != "av") continue
+                        val aid = o.optString("param").toLongOrNull() ?: o.optLong("id", 0L)
+                        val bvid = o.optString("bvid").ifBlank { avToBv(aid) }
+                        if (bvid.isBlank()) continue
+                        out.add(BiliVideoCard(
+                            bvid = bvid,
+                            aid = aid,
+                            title = o.optString("title").cleanHtml(),
+                            coverUrl = o.optString("cover").fixHttps(),
+                            authorName = o.optString("author").cleanHtml(),
+                            authorMid = o.optLong("mid", 0L),
+                            durationSec = parseDurationStr(o.optString("duration")),
+                            viewCount = o.optLong("play", 0L),
+                            danmakuCount = o.optLong("danmaku", 0L),
+                            pubDate = o.optLong("ptime", 0L)
+                        ))
+                    }
+                    out
+                }
+            }.getOrNull()
+            if (!appRes.isNullOrEmpty()) {
+                OndaDiagnostics.log("Search", "Video kw=${keyword.take(10)} p=$page count=${appRes.size} via=app_v2")
+                return@runCatching appRes
+            }
+            // Tier 3: /x/web-interface/search/all/v2
+            val fbUrl = "https://api.bilibili.com/x/web-interface/search/all/v2?keyword=$encKw&page=$page"
+            httpClient.newCall(
+                baseReq(fbUrl)
+                    .header("Referer", searchRef)
+                    .header("Origin", "https://search.bilibili.com")
+                    .get().build()
+            ).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val resArr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList()
                 for (i in 0 until resArr.length()) {
@@ -825,6 +892,25 @@ class BiliApiClient(
                 val code = obj.optInt("code", -1)
                 if (code == 0 || code == 65006) true
                 else error(obj.optString("message").ifBlank { "点赞失败 (code=$code)" })
+            }
+        }
+    }
+
+    suspend fun dislikeVideo(bvid: String, dislike: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        val st = prefs.settings.value
+        if (!st.isLoggedIn || st.biliJct.isBlank()) return@withContext Result.failure(IllegalStateException("请先扫码登录后再点踩"))
+        runCatching {
+            val form = FormBody.Builder()
+                .add("bvid", bvid)
+                .add("like", if (dislike) "3" else "4")
+                .add("csrf", st.biliJct)
+                .build()
+            val req = baseReq("https://api.bilibili.com/x/web-interface/archive/like").post(form).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                val code = obj.optInt("code", -1)
+                if (code == 0 || code == 65006) true
+                else error(obj.optString("message").ifBlank { "点踩失败 (code=$code)" })
             }
         }
     }

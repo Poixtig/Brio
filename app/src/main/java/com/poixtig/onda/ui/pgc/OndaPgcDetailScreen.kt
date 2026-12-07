@@ -159,9 +159,9 @@ fun OndaPgcDetailScreen(
                 val chunkSize = if (mainEpisodes.size <= 60) 10 else 20
                 val chunkCount = ((mainEpisodes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
                 val safeChunk = activeChunk.coerceIn(0, chunkCount - 1)
-                val startIdx = safeChunk * 20
-                val endIdx = (startIdx + 20).coerceAtMost(mainEpisodes.size)
-                val pageEpisodes = remember(mainEpisodes, safeChunk) { mainEpisodes.subList(startIdx, endIdx) }
+                val startIdx = (safeChunk * chunkSize).coerceIn(0, mainEpisodes.size)
+                val endIdx = (startIdx + chunkSize).coerceIn(startIdx, mainEpisodes.size)
+                val pageEpisodes = remember(mainEpisodes, safeChunk, chunkSize) { mainEpisodes.subList(startIdx, endIdx) }
 
                 val resumeEpIdx = (lastWatch?.epIdx ?: 0).coerceIn(0, (mainEpisodes.size - 1).coerceAtLeast(0))
                 val resumeEpTitle = mainEpisodes.getOrNull(resumeEpIdx)?.title.orEmpty()

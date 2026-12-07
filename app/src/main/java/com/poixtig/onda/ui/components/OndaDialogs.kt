@@ -443,7 +443,7 @@ fun OndaSearchOverlay(
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(
                     Modifier.fillMaxHeight().fillMaxWidth(0.38f)
-                        .background(p.surface, RoundedCornerShape(16.dp)).border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(16.dp),
+                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = p.isDark).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

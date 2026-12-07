@@ -42,6 +42,7 @@ import com.poixtig.onda.OndaApp
 import com.poixtig.onda.data.api.BiliCommentEmote
 import com.poixtig.onda.data.api.BiliCommentItem
 import com.poixtig.onda.ui.components.formatPubDate
+import com.poixtig.onda.ui.components.tvOsGlassSurface
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -142,7 +143,8 @@ fun OndaCommentDrawer(
             val targetReply = subs[pendingExpandPrevCount]
             val rowIdx = flatRows.indexOfFirst { it is CommentRow.SubReply && it.reply.rpid == targetReply.rpid }
             if (rowIdx >= 0) {
-                runCatching { listState.scrollToItem(rowIdx) }
+                val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == rowIdx }
+                if (!visible) runCatching { listState.animateScrollToItem((rowIdx - 1).coerceAtLeast(0)) }
                 delay(50)
                 val ok = runCatching { subReplyFocusMap[targetReply.rpid]?.requestFocus() }.isSuccess && subReplyFocusMap[targetReply.rpid] != null
                 if (!ok) {
@@ -217,9 +219,10 @@ fun OndaCommentDrawer(
             }
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.44f)
-                .background(Color(0xF012141A)).border(1.dp, Color(0x24FFFFFF))
-                .padding(16.dp),
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.43f)
+                .padding(top = 14.dp, bottom = 14.dp, end = 14.dp)
+                .tvOsGlassSurface(RoundedCornerShape(24.dp), dark = true)
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
