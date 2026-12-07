@@ -849,7 +849,8 @@ fun OndaSearchOverlay(
                     if (query.isNotBlank() && liveList.isNotEmpty()) {
                         Text("首字母 / 实时联想（点选直接搜索）", color = p.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
-                            itemsIndexed(liveList) { i, sg ->
+                            items(liveList.size) { i ->
+                                val sg = liveList[i]
                                 var f by remember { mutableStateOf(false) }
                                 Row(
                                     Modifier.fillMaxWidth()
@@ -889,7 +890,8 @@ fun OndaSearchOverlay(
                         }
                         Text("B 站热搜榜", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                            itemsIndexed(hotWords) { i, hw ->
+                            items(hotWords.size) { i ->
+                                val hw = hotWords[i]
                                 var f by remember { mutableStateOf(false) }
                                 Row(
                                     Modifier.fillMaxWidth()
