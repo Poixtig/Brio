@@ -225,6 +225,13 @@ enum class SearchFilterTab(val label: String) {
     LIVE("直播")
 }
 
+enum class SearchSortOrder(val label: String, val apiOrder: String) {
+    DEFAULT("综合排序", "totalrank"),
+    PUBDATE("新发布", "pubdate"),
+    CLICK("播放多", "click"),
+    DM("弹幕多", "dm")
+}
+
 
 private val T9_PINYIN_SYLLABLES = listOf(
     "a","ai","an","ang","ao","ba","bai","ban","bang","bao","bei","ben","beng","bi","bian","biao","bie","bin","bing","bo","bu",
