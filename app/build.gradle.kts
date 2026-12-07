@@ -4,8 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionName = (findProperty("BRIO_VERSION_NAME") as String?) ?: "1.6.0"
-val appVersionCode = (findProperty("BRIO_VERSION_CODE") as String?)?.toIntOrNull() ?: 26
+val appVersionName = (findProperty("BRIO_VERSION_NAME") as String?) ?: "1.7.0"
+val appVersionCode = (findProperty("BRIO_VERSION_CODE") as String?)?.toIntOrNull() ?: 27
 
 android {
     namespace = "com.poixtig.brio"

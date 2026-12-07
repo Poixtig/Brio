@@ -4,6 +4,7 @@ import com.poixtig.brio.data.api.BiliPlayerExtras
 import com.poixtig.brio.data.api.BiliSubtitleCue
 import com.poixtig.brio.data.api.BiliWbiSigner
 import com.poixtig.brio.diag.BrioDiagnostics
+import com.poixtig.brio.player.BiliLiveDanmakuClient
 import com.poixtig.brio.player.BrioCdnHealthTracker
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
@@ -78,5 +79,30 @@ class BrioCoreUnitTest {
         assertFalse(BrioCdnHealthTracker.isDecodeError("ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT"))
         assertFalse(BrioCdnHealthTracker.isDecodeError("ERROR_CODE_IO_BAD_HTTP_STATUS"))
         BrioCdnHealthTracker.reset()
+    }
+
+    @Test
+    fun liveDanmakuParserDecodesRawAndZlibCompressedDanmuPackets() {
+        val json = """{"cmd":"DANMU_MSG","info":[[0,1,25,16777215],"666666",[123,"测试观众"]]}"""
+        val rawPkt = BiliLiveDanmakuClient.buildPacket(5, json.toByteArray(Charsets.UTF_8), protoVer = 0)
+        val parsedRaw = BiliLiveDanmakuClient.parseLivePackets(rawPkt)
+        assertEquals(1, parsedRaw.size)
+        assertEquals("测试观众", parsedRaw[0].user)
+        assertEquals("666666", parsedRaw[0].text)
+
+        val deflater = java.util.zip.Deflater()
+        deflater.setInput(rawPkt)
+        deflater.finish()
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(1024)
+        while (!deflater.finished()) {
+            val n = deflater.deflate(buf)
+            if (n > 0) out.write(buf, 0, n)
+        }
+        deflater.end()
+        val zlibPkt = BiliLiveDanmakuClient.buildPacket(5, out.toByteArray(), protoVer = 2)
+        val parsedZlib = BiliLiveDanmakuClient.parseLivePackets(zlibPkt)
+        assertEquals(1, parsedZlib.size)
+        assertEquals("666666", parsedZlib[0].text)
     }
 }

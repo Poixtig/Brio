@@ -84,6 +84,9 @@ fun BrioCommentDrawer(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val firstFocus = remember { FocusRequester() }
+    val subReplyFocusMap = remember { mutableMapOf<Long, FocusRequester>() }
+    var pendingExpandParentRpid by remember { mutableLongStateOf(0L) }
+    var pendingExpandPrevCount by remember { mutableIntStateOf(0) }
 
     var comments by remember { mutableStateOf<List<BiliCommentItem>>(emptyList()) }
     var page by remember { mutableIntStateOf(1) }
@@ -129,6 +132,26 @@ fun BrioCommentDrawer(
             }
             out
         }
+    }
+
+    LaunchedEffect(pendingExpandParentRpid, expandedReplies, loadingReplyId, flatRows.size) {
+        val parentId = pendingExpandParentRpid
+        if (parentId == 0L || loadingReplyId == parentId) return@LaunchedEffect
+        val subs = expandedReplies[parentId].orEmpty()
+        if (subs.size > pendingExpandPrevCount) {
+            val targetReply = subs[pendingExpandPrevCount]
+            val rowIdx = flatRows.indexOfFirst { it is CommentRow.SubReply && it.reply.rpid == targetReply.rpid }
+            if (rowIdx >= 0) {
+                runCatching { listState.scrollToItem(rowIdx) }
+                delay(50)
+                val ok = runCatching { subReplyFocusMap[targetReply.rpid]?.requestFocus() }.isSuccess && subReplyFocusMap[targetReply.rpid] != null
+                if (!ok) {
+                    delay(70)
+                    runCatching { subReplyFocusMap[targetReply.rpid]?.requestFocus() }
+                }
+            }
+        }
+        pendingExpandParentRpid = 0L
     }
 
     val nearBottom by remember {
@@ -310,8 +333,10 @@ fun BrioCommentDrawer(
                                                 .height(34.dp)
                                                 .background(if (focused) p.pink else Color(0x2EFFFFFF), RoundedCornerShape(1.dp))
                                         )
+                                        val subFocus = remember(rep.rpid) { subReplyFocusMap.getOrPut(rep.rpid) { FocusRequester() } }
                                         Row(
                                             Modifier.weight(1f)
+                                                .focusRequester(subFocus)
                                                 .onFocusChanged { focused = it.isFocused }
                                                 .focusable()
                                                 .background(if (focused) Color(0x2AFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(10.dp))
@@ -370,6 +395,8 @@ fun BrioCommentDrawer(
                                             .focusable()
                                             .onPreviewKeyEvent { ev ->
                                                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                                    pendingExpandParentRpid = row.parentRpid
+                                                    pendingExpandPrevCount = row.loadedCount
                                                     loadMoreSubReplies(row.parentRpid); true
                                                 } else false
                                             }

@@ -5,6 +5,11 @@ import android.view.KeyEvent
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import com.poixtig.brio.player.BiliLiveDanmakuMsg
+import com.poixtig.brio.player.BiliLiveDanmakuClient
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -164,6 +169,32 @@ fun BrioPlayerScreen(
     var aiSummaryLoading by remember { mutableStateOf(false) }
     var aiSummaryOpen by remember { mutableStateOf(false) }
     val loadedDmSegs = remember { mutableSetOf<Int>() }
+    var liveDanmakuList by remember { mutableStateOf<List<BiliLiveDanmakuMsg>>(emptyList()) }
+    val liveDanmakuEnabledRef = remember { arrayOf(true, true) } // [0]=enabled, [1]=waterfall
+    liveDanmakuEnabledRef[0] = settings.danmakuEnabled
+    liveDanmakuEnabledRef[1] = settings.liveDanmakuWaterfall
+    val liveDanmakuClient = remember {
+        BiliLiveDanmakuClient(
+            httpClient = app.httpClient,
+            scope = scope,
+            cookieProvider = { app.preferences.settings.value.buildCookieHeader() },
+            onMessage = { msg ->
+                if (!liveDanmakuEnabledRef[0]) return@BiliLiveDanmakuClient
+                if (liveDanmakuEnabledRef[1]) {
+                    scope.launch {
+                        liveDanmakuList = (liveDanmakuList + msg).takeLast(6)
+                    }
+                } else {
+                    scope.launch {
+                        danmakuViewRef?.enqueueLiveText(msg.text, msg.colorRgb)
+                    }
+                }
+            }
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose { liveDanmakuClient.stop() }
+    }
 
     fun showToast(m: String) {
         toastMsg = m
@@ -293,7 +324,9 @@ fun BrioPlayerScreen(
         relatedVideos = emptyList()
         liked = false; coinCount = 0; favoured = false
 
+        liveDanmakuList = emptyList()
         if (card.isLive && card.liveRoomId > 0L) {
+            liveDanmakuClient.start(card.liveRoomId)
             detail = null
             val liveStreams = app.apiClient.fetchLivePlayBundle(card.liveRoomId, settings.qualityPref)
                 .onFailure { loadingHint = "直播加载失败：${it.message}"; showToast("直播加载失败：${it.message}") }
@@ -363,6 +396,7 @@ fun BrioPlayerScreen(
         aiSummaryCid = 0L
         aiSummaryOpen = false
         if (!card.isLive) {
+            liveDanmakuClient.stop()
             val eBvid = d?.bvid?.ifBlank { card.bvid } ?: card.bvid
             val eAid = d?.aid ?: card.aid
             scope.launch {
@@ -520,13 +554,14 @@ fun BrioPlayerScreen(
         }
     }
 
-    LaunchedEffect(pausedBarVisible, menuDrawerOpen, detailSheetOpen, coinDialogOpen, favDialogOpen) {
+    LaunchedEffect(pausedBarVisible, menuDrawerOpen, detailSheetOpen, commentDrawerOpen, coinDialogOpen, favDialogOpen, collectionSheetOpen, aiSummaryOpen, pagePickerOpen, chapterSheetOpen) {
         if (coinDialogOpen || favDialogOpen) return@LaunchedEffect
         delay(50)
         when {
             detailSheetOpen -> runCatching { detailFirstFocus.requestFocus() }
             menuDrawerOpen -> runCatching { drawerFirstFocus.requestFocus() }
             pausedBarVisible -> runCatching { pauseFirstFocus.requestFocus() }
+            collectionSheetOpen || aiSummaryOpen || pagePickerOpen || chapterSheetOpen || commentDrawerOpen -> Unit
             else -> runCatching { rootFocus.requestFocus() }
         }
     }
@@ -558,7 +593,9 @@ fun BrioPlayerScreen(
             seekOriginMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
         }
         val base = if (seekPreviewMs >= 0L) seekPreviewMs else seekOriginMs
-        val next = (base + if (forward) 5_000L else -5_000L).coerceIn(0L, dur)
+        val deltaNow = kotlin.math.abs(base - seekOriginMs)
+        val stepMs = if (deltaNow >= 25_000L) 15_000L else 5_000L
+        val next = (base + if (forward) stepMs else -stepMs).coerceIn(0L, dur)
         playerHost.setScrubbingMode(true)
         seekIsForward = forward
         seekPreviewMs = next
@@ -616,7 +653,7 @@ fun BrioPlayerScreen(
                     }
                 }
                 if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen) {
+                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen || collectionSheetOpen || aiSummaryOpen || pagePickerOpen || chapterSheetOpen) {
                         if (ev.type == KeyEventType.KeyUp) okDownOnRoot = false
                         return@onPreviewKeyEvent false
                     }
@@ -670,7 +707,7 @@ fun BrioPlayerScreen(
                 }
 
                 if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen) return@onPreviewKeyEvent false
+                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen || collectionSheetOpen || aiSummaryOpen || pagePickerOpen || chapterSheetOpen) return@onPreviewKeyEvent false
                     if (ev.type == KeyEventType.KeyDown) {
                         if (ev.nativeKeyEvent.repeatCount == 0) {
                             udConsumedAsLongPress = false
@@ -706,7 +743,7 @@ fun BrioPlayerScreen(
                     if (menuDrawerOpen) { pausedBarVisible = false; detailSheetOpen = false }
                     return@onPreviewKeyEvent true
                 }
-                if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen) return@onPreviewKeyEvent false
+                if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen || collectionSheetOpen || aiSummaryOpen || pagePickerOpen || chapterSheetOpen) return@onPreviewKeyEvent false
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_RIGHT -> { stepSeek(true); true }
                     KeyEvent.KEYCODE_DPAD_LEFT -> { stepSeek(false); true }
@@ -806,7 +843,7 @@ fun BrioPlayerScreen(
 
         // Full-width Bilibili-style bottom seek progress bar while seeking
         AnimatedVisibility(
-            visible = seekBarVisible && !pausedBarVisible && !menuDrawerOpen && !detailSheetOpen,
+            visible = seekBarVisible && seekPreviewMs < 0L && !pausedBarVisible && !menuDrawerOpen && !detailSheetOpen,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -842,33 +879,50 @@ fun BrioPlayerScreen(
             }
         }
 
-        // Centered Amber-Gold Seek Timestamp + Active Chapter Preview (non-live)
+        // Live Waterfall Danmaku Overlay (bottom-left frosted stream, shifts up when pause bar opens)
+        val showLiveWaterfall = curCard?.isLive == true && settings.danmakuEnabled && settings.liveDanmakuWaterfall && liveDanmakuList.isNotEmpty() && !menuDrawerOpen && !detailSheetOpen
         AnimatedVisibility(
-            visible = seekBarVisible && !pausedBarVisible && !menuDrawerOpen && !detailSheetOpen && curCard?.isLive != true,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 58.dp)
+            visible = showLiveWaterfall,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.BottomStart)
+                .padding(start = 28.dp, bottom = if (pausedBarVisible) 132.dp else 28.dp)
+                .widthIn(max = 420.dp)
         ) {
-            val dispPos = if (seekPreviewMs >= 0L) seekPreviewMs else currentPosMs
-            val durNow = playerState.durationMs.coerceAtLeast(1L)
-            val dispSec = dispPos / 1000L
-            val curChap = chapters.lastOrNull { dispSec >= it.fromSec }?.title.orEmpty()
-            val tsShadow = androidx.compose.ui.graphics.Shadow(Color(0xD9000000), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (curChap.isNotBlank()) {
-                    Text(
-                        curChap,
-                        color = Color(0xF0FFFFFF),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        style = androidx.compose.ui.text.TextStyle(shadow = tsShadow),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(formatTime(dispPos), color = Color(0xFFFFD166), fontSize = 26.sp, fontWeight = FontWeight.Bold, style = androidx.compose.ui.text.TextStyle(shadow = tsShadow))
-                    Text("/ ${formatTime(durNow)}", color = Color(0xD9FFFFFF), fontSize = 19.sp, fontWeight = FontWeight.Medium, style = androidx.compose.ui.text.TextStyle(shadow = tsShadow), modifier = Modifier.padding(bottom = 2.dp))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val totalCnt = liveDanmakuList.size
+                liveDanmakuList.forEachIndexed { idx, dm ->
+                    val alpha = if (idx == 0 && totalCnt >= 5) 0.55f else if (idx == 1 && totalCnt >= 6) 0.78f else 0.96f
+                    Row(
+                        Modifier
+                            .background(Color(0x880B0E14), RoundedCornerShape(10.dp))
+                            .border(0.6.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (dm.user.isNotBlank()) {
+                            Text(
+                                "${dm.user}：",
+                                color = Color(0xFF7CE8FF).copy(alpha = alpha),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 120.dp)
+                            )
+                        }
+                        Text(
+                            dm.text,
+                            color = Color.White.copy(alpha = alpha),
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -950,6 +1004,7 @@ fun BrioPlayerScreen(
                     }
                     Text(formatTime(dur), color = Color(0xCCFFFFFF), fontSize = 12.sp)
                 }
+                val isLiveNow = curCard?.isLive == true
                 androidx.compose.foundation.lazy.LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -962,111 +1017,82 @@ fun BrioPlayerScreen(
                             scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }
                         }
                     }
-                    val pagesList = detail?.pages.orEmpty()
-                    if (pagesList.size > 1) {
+                    if (isLiveNow) {
                         item {
-                            BrioFocusPill("选集 P${activeEpIdx + 1}/${pagesList.size}", active = true) {
+                            BrioFocusPill("清晰度：${curStream?.displayLabel ?: "原画"}") {
                                 pausedBarVisible = false
-                                pagePickerOpen = true
-                            }
-                        }
-                    }
-                    if (detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
-                        item {
-                            BrioFocusPill("合集 (${detail!!.ugcSeasonEpisodes.size})") {
-                                pausedBarVisible = false
-                                collectionSheetOpen = true
-                            }
-                        }
-                    }
-                    if (chapters.isNotEmpty() && curCard?.isLive != true) {
-                        item {
-                            BrioFocusPill("章节 (${chapters.size})") {
-                                pausedBarVisible = false
-                                chapterSheetOpen = true
-                            }
-                        }
-                    }
-                    if (curCard?.isPgc != true && curCard?.isLive != true) {
-                        item {
-                            BrioInteractIconButton(
-                                type = InteractIconType.LIKE,
-                                label = if (liked) "已赞" else "点赞",
-                                active = liked
-                            ) {
-                                val bvid = curCard?.bvid ?: return@BrioInteractIconButton
-                                val nextLike = !liked
-                                scope.launch {
-                                    app.apiClient.likeVideo(bvid, nextLike)
-                                        .onSuccess {
-                                            liked = nextLike
-                                            showToast(if (nextLike) "已点赞" else "已取消点赞")
-                                        }
-                                        .onFailure { showToast(it.message ?: "操作失败") }
-                                }
+                                menuDrawerOpen = true
                             }
                         }
                         item {
-                            BrioInteractIconButton(
-                                type = InteractIconType.COIN,
-                                label = if (coinCount > 0) "已投${coinCount}币" else "投币",
-                                active = coinCount > 0
-                            ) {
-                                if (coinCount >= 2) showToast("该视频已投满 2 枚硬币")
-                                else coinDialogOpen = true
+                            BrioFocusPill(if (settings.danmakuEnabled) "直播弹幕：开" else "直播弹幕：关", active = settings.danmakuEnabled) {
+                                app.preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
                             }
                         }
                         item {
-                            BrioInteractIconButton(
-                                type = InteractIconType.FAV,
-                                label = if (favoured) "已收藏" else "收藏",
-                                active = favoured
-                            ) {
-                                favDialogOpen = true
+                            BrioFocusPill(if (settings.liveDanmakuWaterfall) "弹幕样式：瀑布流" else "弹幕样式：滚屏") {
+                                val nextWf = !settings.liveDanmakuWaterfall
+                                app.preferences.update { it.copy(liveDanmakuWaterfall = nextWf) }
+                                showToast(if (nextWf) "已切换为左下角瀑布流弹幕" else "已切换为传统滚动弹幕")
                             }
                         }
-                    }
-                    if (curCard?.isLive != true) {
-                        item { BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true } }
-                        if (curCard?.isPgc != true) {
-                            item {
-                                BrioFocusPill("AI 总结") {
+                        item {
+                            BrioFocusPill("刷新直播") {
+                                val opt = streams.getOrNull(activeStreamIdx)
+                                if (opt != null) {
                                     pausedBarVisible = false
-                                    aiSummaryOpen = true
-                                    val cBvid = detail?.bvid?.ifBlank { curCard?.bvid.orEmpty() } ?: curCard?.bvid.orEmpty()
-                                    val cCid = activeCid
-                                    val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
-                                    if (aiSummaryCid != cCid || aiSummary == null) {
-                                        aiSummaryLoading = true
-                                        aiSummaryCid = cCid
-                                        scope.launch {
-                                            val ck = app.preferences.settings.value.buildCookieHeader()
-                                            aiSummary = BiliPlayerExtras.fetchAiSummary(app.httpClient, cBvid, cCid, upMid, ck)
-                                            aiSummaryLoading = false
-                                        }
-                                    }
+                                    playerHost.playLiveStream(opt, activeBackupIdx)
+                                    showToast("正在重新拉取直播流...")
                                 }
                             }
                         }
-                        item { BrioFocusPill("详情") { pausedBarVisible = false; detailSheetOpen = true } }
-                    }
-                    item { BrioFocusPill("上一条") { if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } } }
-                    item { BrioFocusPill("下一条") { if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } } }
-                    if (subtitleTrackLabel.isNotBlank() && curCard?.isLive != true) {
-                        item {
-                            BrioFocusPill(if (settings.subtitleEnabled) "字幕：开" else "字幕：关", active = settings.subtitleEnabled) {
-                                app.preferences.update { it.copy(subtitleEnabled = !it.subtitleEnabled) }
+                        val liveUpMid = curCard?.authorMid ?: 0L
+                        if (liveUpMid > 0L) {
+                            item {
+                                BrioFocusPill("主播空间") {
+                                    pausedBarVisible = false
+                                    onOpenUpSpace(liveUpMid, curCard?.authorName.orEmpty())
+                                }
                             }
                         }
-                    }
-                    if (curCard?.isLive != true) {
+                        if (currentIdx > 0) item { BrioFocusPill("上一台") { activeEpIdx = 0; currentIdx-- } }
+                        if (currentIdx + 1 < queue.size) item { BrioFocusPill("下一台") { activeEpIdx = 0; currentIdx++ } }
+                        item { BrioFocusPill("直播设置") { pausedBarVisible = false; menuDrawerOpen = true } }
+                    } else {
+                        val pagesList = detail?.pages.orEmpty()
+                        if (pagesList.size > 1) {
+                            item {
+                                BrioFocusPill("选集 P${activeEpIdx + 1}/${pagesList.size}", active = true) {
+                                    pausedBarVisible = false
+                                    pagePickerOpen = true
+                                }
+                            }
+                        }
+                        if (detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
+                            item {
+                                BrioFocusPill("合集 (${detail!!.ugcSeasonEpisodes.size})") {
+                                    pausedBarVisible = false
+                                    collectionSheetOpen = true
+                                }
+                            }
+                        }
+                        if (chapters.isNotEmpty()) {
+                            item {
+                                BrioFocusPill("看点 (${chapters.size})") {
+                                    pausedBarVisible = false
+                                    chapterSheetOpen = true
+                                }
+                            }
+                        }
                         item {
                             BrioFocusPill(if (settings.danmakuEnabled) "弹幕：开" else "弹幕：关", active = settings.danmakuEnabled) {
                                 app.preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
                             }
                         }
+                        item { BrioFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true } }
+                        item { BrioFocusPill("详情") { pausedBarVisible = false; detailSheetOpen = true } }
+                        item { BrioFocusPill("更多设置") { pausedBarVisible = false; menuDrawerOpen = true } }
                     }
-                    item { BrioFocusPill("设置") { pausedBarVisible = false; menuDrawerOpen = true } }
                 }
             }
         }
@@ -1249,7 +1275,7 @@ fun BrioPlayerScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("播放设置", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(if (curCard?.isLive == true) "直播设置" else "播放设置", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     val mbps = playerHost.estimatedBandwidthBps() / 1_000_000.0
                     if (mbps > 0.1) {
                         Text("估算网速 %.1f Mbps".format(mbps), color = Color(0xAAFFFFFF), fontSize = 11.sp)
@@ -1274,13 +1300,88 @@ fun BrioPlayerScreen(
                             showToast("画面比例：${next.label}")
                         }
                     }
-                    item {
-                        BrioFocusPill("查看视频评论", active = false, modifier = Modifier.fillMaxWidth()) { menuDrawerOpen = false; commentDrawerOpen = true }
-                    }
-                    item {
-                        BrioFocusPill("查看视频详情 / 简介", active = false, modifier = Modifier.fillMaxWidth().focusRequester(drawerFirstFocus)) {
-                            menuDrawerOpen = false
-                            detailSheetOpen = true
+                    if (curCard?.isLive == true) {
+                        item {
+                            BrioFocusPill(
+                                if (settings.liveDanmakuWaterfall) "直播弹幕样式：瀑布流 (点击切滚屏)" else "直播弹幕样式：传统滚屏 (点击切瀑布流)",
+                                active = true,
+                                modifier = Modifier.fillMaxWidth().focusRequester(drawerFirstFocus)
+                            ) {
+                                val nextWf = !settings.liveDanmakuWaterfall
+                                app.preferences.update { it.copy(liveDanmakuWaterfall = nextWf) }
+                                showToast(if (nextWf) "已切换为左下角瀑布流弹幕" else "已切换为传统滚动弹幕")
+                            }
+                        }
+                        item {
+                            BrioFocusPill("刷新直播流", modifier = Modifier.fillMaxWidth()) {
+                                val opt = streams.getOrNull(activeStreamIdx)
+                                if (opt != null) {
+                                    menuDrawerOpen = false
+                                    playerHost.playLiveStream(opt, activeBackupIdx)
+                                    showToast("正在重新拉取直播流...")
+                                }
+                            }
+                        }
+                    } else {
+                        item {
+                            BrioFocusPill("查看视频详情 / 简介", active = false, modifier = Modifier.fillMaxWidth().focusRequester(drawerFirstFocus)) {
+                                menuDrawerOpen = false
+                                detailSheetOpen = true
+                            }
+                        }
+                        if (curCard?.isPgc != true) {
+                            item {
+                                BrioFocusPill("B 站官方 AI 视频解读", modifier = Modifier.fillMaxWidth()) {
+                                    menuDrawerOpen = false
+                                    aiSummaryOpen = true
+                                    val cBvid = detail?.bvid?.ifBlank { curCard?.bvid.orEmpty() } ?: curCard?.bvid.orEmpty()
+                                    val cCid = activeCid
+                                    val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
+                                    if (aiSummaryCid != cCid || aiSummary == null) {
+                                        aiSummaryLoading = true
+                                        aiSummaryCid = cCid
+                                        scope.launch {
+                                            val ck = app.preferences.settings.value.buildCookieHeader()
+                                            aiSummary = BiliPlayerExtras.fetchAiSummary(app.httpClient, cBvid, cCid, upMid, ck)
+                                            aiSummaryLoading = false
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    BrioFocusPill(if (liked) "已赞" else "点赞", active = liked, modifier = Modifier.weight(1f)) {
+                                        val bvid = curCard?.bvid ?: return@BrioFocusPill
+                                        val nextLike = !liked
+                                        scope.launch {
+                                            app.apiClient.likeVideo(bvid, nextLike)
+                                                .onSuccess { liked = nextLike; showToast(if (nextLike) "已点赞" else "已取消点赞") }
+                                                .onFailure { showToast(it.message ?: "操作失败") }
+                                        }
+                                    }
+                                    BrioFocusPill(if (coinCount > 0) "已投${coinCount}币" else "投币", active = coinCount > 0, modifier = Modifier.weight(1f)) {
+                                        menuDrawerOpen = false
+                                        if (coinCount >= 2) showToast("该视频已投满 2 枚硬币") else coinDialogOpen = true
+                                    }
+                                    BrioFocusPill(if (favoured) "已收藏" else "收藏", active = favoured, modifier = Modifier.weight(1f)) {
+                                        menuDrawerOpen = false
+                                        favDialogOpen = true
+                                    }
+                                }
+                            }
+                        }
+                        if (subtitleTrackLabel.isNotBlank()) {
+                            item {
+                                BrioFocusPill("官方字幕：${if (settings.subtitleEnabled) "开" else "关"}", active = settings.subtitleEnabled, modifier = Modifier.fillMaxWidth()) {
+                                    app.preferences.update { it.copy(subtitleEnabled = !it.subtitleEnabled) }
+                                }
+                            }
+                        }
+                        item {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                BrioFocusPill("上一条", modifier = Modifier.weight(1f)) { if (currentIdx > 0) { menuDrawerOpen = false; activeEpIdx = 0; currentIdx-- } }
+                                BrioFocusPill("下一条", modifier = Modifier.weight(1f)) { if (currentIdx + 1 < queue.size) { menuDrawerOpen = false; activeEpIdx = 0; currentIdx++ } }
+                            }
                         }
                     }
                     item { Text("清晰度切换（当前视频可用源）", color = Color(0xBBFFFFFF), fontSize = 12.sp) }
@@ -1296,7 +1397,7 @@ fun BrioPlayerScreen(
                                 activeStreamIdx = best
                                 activeBackupIdx = 0
                                 triedAltCodec = false
-                                playerHost.playStream(streams[best], playerHost.exoPlayer.currentPosition, settings.playbackSpeed)
+                                if (curCard?.isLive == true) playerHost.playLiveStream(streams[best], 0) else playerHost.playStream(streams[best], playerHost.exoPlayer.currentPosition, settings.playbackSpeed)
                                 showToast("已开启自动清晰度（当前 ${streams[best].displayLabel}）")
                             }
                         }
@@ -1314,7 +1415,7 @@ fun BrioPlayerScreen(
                             activeStreamIdx = idx
                             activeBackupIdx = 0
                             triedAltCodec = false
-                            playerHost.playStream(opt, playerHost.exoPlayer.currentPosition, settings.playbackSpeed)
+                            if (curCard?.isLive == true) playerHost.playLiveStream(opt, 0) else playerHost.playStream(opt, playerHost.exoPlayer.currentPosition, settings.playbackSpeed)
                             showToast("已切换至 ${opt.displayLabel}")
                         }
                     }
@@ -1327,12 +1428,14 @@ fun BrioPlayerScreen(
                             showToast("编码已切换：${next.label}")
                         }
                     }
-                    item {
-                        BrioFocusPill("倍速：${settings.playbackSpeed}x", modifier = Modifier.fillMaxWidth()) {
-                            val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                            val next = speeds[(speeds.indexOf(settings.playbackSpeed).coerceAtLeast(0) + 1) % speeds.size]
-                            app.preferences.update { it.copy(playbackSpeed = next) }
-                            playerHost.setSpeed(next)
+                    if (curCard?.isLive != true) {
+                        item {
+                            BrioFocusPill("倍速：${settings.playbackSpeed}x", modifier = Modifier.fillMaxWidth()) {
+                                val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                                val next = speeds[(speeds.indexOf(settings.playbackSpeed).coerceAtLeast(0) + 1) % speeds.size]
+                                app.preferences.update { it.copy(playbackSpeed = next) }
+                                playerHost.setSpeed(next)
+                            }
                         }
                     }
                     item {
@@ -1498,9 +1601,14 @@ fun BrioPlayerScreen(
                 }
             }
         }
-        if (collectionSheetOpen && detail?.ugcSeasonEpisodes?.isNotEmpty() == true) {
-            val eps = detail!!.ugcSeasonEpisodes
-            val colTitle = detail!!.ugcSeasonTitle.ifBlank { "视频合集" }
+        AnimatedVisibility(
+            visible = collectionSheetOpen && detail?.ugcSeasonEpisodes?.isNotEmpty() == true,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = spring(0.84f, 440f)),
+            exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.94f, animationSpec = tween(130)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val eps = detail?.ugcSeasonEpisodes.orEmpty(); if (eps.isEmpty()) return@AnimatedVisibility
+            val colTitle = detail?.ugcSeasonTitle.orEmpty().ifBlank { "视频合集" }
             val curBvidNow = queue.getOrNull(currentIdx)?.bvid.orEmpty()
             val curEpIdx = eps.indexOfFirst { it.bvid == curBvidNow }.coerceAtLeast(0)
             val colListState = androidx.compose.foundation.lazy.rememberLazyListState(
@@ -1509,8 +1617,11 @@ fun BrioPlayerScreen(
             val colFocus = remember(curEpIdx) { FocusRequester() }
             LaunchedEffect(collectionSheetOpen, curEpIdx) {
                 runCatching { colListState.scrollToItem((curEpIdx - 1).coerceAtLeast(0)) }
-                delay(60)
-                runCatching { colFocus.requestFocus() }
+                delay(70)
+                if (runCatching { colFocus.requestFocus() }.isFailure) {
+                    delay(90)
+                    runCatching { colFocus.requestFocus() }
+                }
             }
             BackHandler(enabled = true) { collectionSheetOpen = false; runCatching { rootFocus.requestFocus() } }
             Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
@@ -1615,7 +1726,12 @@ fun BrioPlayerScreen(
                 }
             }
         }
-        if (commentDrawerOpen) {
+        AnimatedVisibility(
+            visible = commentDrawerOpen,
+            enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = spring(0.88f, 460f)) { it / 2 } + scaleIn(initialScale = 0.96f, animationSpec = spring(0.88f, 460f)),
+            exit = fadeOut(tween(140)) + slideOutHorizontally(animationSpec = tween(150)) { it / 2 } + scaleOut(targetScale = 0.97f, animationSpec = tween(150)),
+            modifier = Modifier.fillMaxSize()
+        ) {
             val aidNow = detail?.aid ?: curCard?.aid ?: 0L
             BrioCommentDrawer(app = app, aid = aidNow, onDismiss = {
                 commentDrawerOpen = false
@@ -1669,7 +1785,7 @@ fun BrioPlayerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(formatTime(ch.fromSec * 1000L), color = if (f) Color.White else Color(0xFFFFD166), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Text(formatTime(ch.fromSec * 1000L), color = if (f) Color.White else Color(0xFF7CE8FF), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                 Text(ch.title, color = Color.White, fontSize = 14.sp, fontWeight = if (isCur || f) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             }
                         }
@@ -1678,9 +1794,26 @@ fun BrioPlayerScreen(
             }
         }
 
-        if (aiSummaryOpen) {
-            val aiFocus = remember { FocusRequester() }
-            LaunchedEffect(aiSummaryOpen, aiSummaryLoading) { delay(50); runCatching { aiFocus.requestFocus() } }
+        AnimatedVisibility(
+            visible = aiSummaryOpen,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = spring(0.84f, 440f)),
+            exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.94f, animationSpec = tween(130)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val aiCloseFocus = remember { FocusRequester() }
+            val aiContentFocus = remember { FocusRequester() }
+            val hasAiContent = !aiSummaryLoading && aiSummary != null && aiSummary?.errorHint == null && (aiSummary!!.summary.isNotBlank() || aiSummary!!.points.isNotEmpty())
+            LaunchedEffect(aiSummaryOpen, aiSummaryLoading, hasAiContent) {
+                delay(70)
+                if (hasAiContent) {
+                    if (runCatching { aiContentFocus.requestFocus() }.isFailure) {
+                        delay(80)
+                        runCatching { aiContentFocus.requestFocus() }
+                    }
+                } else {
+                    runCatching { aiCloseFocus.requestFocus() }
+                }
+            }
             BackHandler(enabled = !isBackgrounded) { aiSummaryOpen = false; runCatching { rootFocus.requestFocus() } }
             Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
                 Column(
@@ -1691,13 +1824,13 @@ fun BrioPlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("B 站官方 AI 视频总结", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        BrioFocusPill("关闭", modifier = Modifier.focusRequester(aiFocus)) { aiSummaryOpen = false; runCatching { rootFocus.requestFocus() } }
+                        Text("B 站官方 AI 视频解读", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        BrioFocusPill("关闭", modifier = Modifier.focusRequester(aiCloseFocus)) { aiSummaryOpen = false; runCatching { rootFocus.requestFocus() } }
                     }
                     when {
                         aiSummaryLoading -> {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("正在获取官方 AI 总结...", color = Color(0xCCFFFFFF), fontSize = 14.sp)
+                                Text("正在获取官方 AI 解读...", color = Color(0xCCFFFFFF), fontSize = 14.sp)
                             }
                         }
                         aiSummary?.errorHint != null -> {
@@ -1710,15 +1843,27 @@ fun BrioPlayerScreen(
                             androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
                                 if (sum.summary.isNotBlank()) {
                                     item {
-                                        Text(sum.summary, color = Color(0xF0FFFFFF), fontSize = 14.sp, lineHeight = 21.sp,
-                                            modifier = Modifier.fillMaxWidth().background(Color(0xFF1C202B), RoundedCornerShape(10.dp)).padding(14.dp))
+                                        var sumF by remember { mutableStateOf(false) }
+                                        Text(
+                                            sum.summary,
+                                            color = Color(0xF5FFFFFF),
+                                            fontSize = 14.sp,
+                                            lineHeight = 21.sp,
+                                            modifier = Modifier.fillMaxWidth()
+                                                .focusRequester(aiContentFocus)
+                                                .onFocusChanged { sumF = it.isFocused }
+                                                .focusable()
+                                                .background(if (sumF) Color(0xFF262C3D) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                                .border(if (sumF) 1.5.dp else 1.dp, if (sumF) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                                .padding(14.dp)
+                                        )
                                     }
                                 }
                                 items(sum.points.size) { idx ->
                                     val pt = sum.points[idx]
                                     var f by remember { mutableStateOf(false) }
                                     Row(
-                                        Modifier.fillMaxWidth()
+                                        (if (idx == 0 && sum.summary.isBlank()) Modifier.focusRequester(aiContentFocus) else Modifier).fillMaxWidth()
                                             .background(if (f) p.pink else Color(0xFF1C202B), RoundedCornerShape(10.dp))
                                             .border(1.dp, if (f) Color.White else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
                                             .onFocusChanged { f = it.isFocused }
@@ -1739,7 +1884,7 @@ fun BrioPlayerScreen(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.Top
                                     ) {
-                                        Text(formatTime(pt.timestampSec * 1000L), color = if (f) Color.White else Color(0xFFFFD166), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(formatTime(pt.timestampSec * 1000L), color = if (f) Color.White else Color(0xFF7CE8FF), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                         Text(pt.content, color = Color.White, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
                                     }
                                 }

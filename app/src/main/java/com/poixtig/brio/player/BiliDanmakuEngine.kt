@@ -240,6 +240,12 @@ class BrioDanmakuView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun enqueueLiveText(text: String, colorRgb: Int = 0xFFFFFF) {
+        if (!enabledFlag || text.isBlank()) return
+        val nowMs = (exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: lastClockMs) + 60L
+        appendTimeline(listOf(BiliDanmakuElem(id = System.nanoTime(), progressMs = nowMs, mode = 1, fontSize = 25, colorRgb = colorRgb, text = text, weight = 10)))
+    }
+
     fun appendTimeline(more: List<BiliDanmakuElem>) {
         if (more.isEmpty()) return
         val seen = HashSet<Long>(timeline.size + more.size)
