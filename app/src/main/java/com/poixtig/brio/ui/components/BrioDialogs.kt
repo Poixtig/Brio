@@ -931,6 +931,9 @@ fun BrioSettingsDialog(
                     }
                 }
                 item {
+                    SettingRow("开屏直接播放推荐流", if (settings.startupAutoPlayRecommend) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(startupAutoPlayRecommend = !it.startupAutoPlayRecommend) }
+                    }
                     SettingRow("空降助手 (自动跳过恰饭)", if (settings.sponsorBlockEnabled) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(sponsorBlockEnabled = !it.sponsorBlockEnabled) }
                     }

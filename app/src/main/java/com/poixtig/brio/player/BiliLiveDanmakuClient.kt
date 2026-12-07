@@ -1,6 +1,7 @@
 package com.poixtig.brio.player
 
 import com.poixtig.brio.data.api.BiliApiClient
+import com.poixtig.brio.data.api.BiliWbiSigner
 import com.poixtig.brio.diag.BrioDiagnostics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,8 @@ class BiliLiveDanmakuClient(
     private val httpClient: OkHttpClient,
     private val scope: CoroutineScope,
     private val cookieProvider: () -> String,
+    private val uidProvider: () -> Long = { 0L },
+    private val buvidProvider: () -> String = { "" },
     private val onMessage: (BiliLiveDanmakuMsg) -> Unit
 ) {
     private var ws: WebSocket? = null
@@ -113,7 +116,9 @@ class BiliLiveDanmakuClient(
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return
                 val root = JSONObject(resp.body?.string().orEmpty())
-                val arr = root.optJSONObject("data")?.optJSONArray("room") ?: return
+                val arr = root.optJSONObject("data")?.optJSONArray("room")
+                BrioDiagnostics.log("LiveDM", "History room=$roomId http=${resp.code} count=${arr?.length() ?: -1}")
+                if (arr == null) return
                 val startIdx = (arr.length() - 10).coerceAtLeast(0)
                 for (i in startIdx until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
@@ -136,8 +141,13 @@ class BiliLiveDanmakuClient(
     }
 
     private fun fetchDanmuInfo(roomId: Long): Pair<String, String>? = runCatching {
+        val q = if (BiliWbiSigner.hasValidKey()) {
+            BiliWbiSigner.signQuery(mapOf("id" to roomId.toString(), "type" to "0"))
+        } else {
+            "id=$roomId&type=0"
+        }
         val req = Request.Builder()
-            .url("https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?id=$roomId&type=0")
+            .url("https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?$q")
             .header("User-Agent", BiliApiClient.USER_AGENT)
             .header("Referer", "https://live.bilibili.com/$roomId")
             .apply {
@@ -146,13 +156,20 @@ class BiliLiveDanmakuClient(
             }
             .build()
         httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching null
-            val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: return@runCatching null
+            val raw = resp.body?.string().orEmpty()
+            val root = JSONObject(raw)
+            val code = root.optInt("code", -1)
+            val data = root.optJSONObject("data")
+            if (!resp.isSuccessful || data == null) {
+                BrioDiagnostics.log("LiveDM", "getDanmuInfo fail room=$roomId http=${resp.code} code=$code")
+                return@runCatching null
+            }
             val token = data.optString("token")
             val hosts = data.optJSONArray("host_list")
             val hostObj = hosts?.optJSONObject(0)
             val host = hostObj?.optString("host").orEmpty().ifBlank { "broadcastlv.chat.bilibili.com" }
             val wssPort = hostObj?.optInt("wss_port", 443) ?: 443
+            BrioDiagnostics.log("LiveDM", "getDanmuInfo ok room=$roomId host=$host:$wssPort hasToken=${token.isNotBlank()}")
             "wss://$host:$wssPort/sub" to token
         }
     }.getOrNull()
@@ -167,12 +184,15 @@ class BiliLiveDanmakuClient(
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 wsConnected = true
                 BrioDiagnostics.log("LiveDM", "WS connected room=$roomId")
+                val realUid = uidProvider().coerceAtLeast(0L)
+                val realBuvid = buvidProvider()
                 val authJson = JSONObject().apply {
-                    put("uid", 0)
+                    put("uid", realUid)
                     put("roomid", roomId)
                     put("protover", 2)
                     put("platform", "web")
                     put("type", 2)
+                    if (realBuvid.isNotBlank()) put("buvid", realBuvid)
                     if (token.isNotBlank()) put("key", token)
                 }.toString()
                 webSocket.send(buildPacket(7, authJson.toByteArray(Charsets.UTF_8)).toByteString())

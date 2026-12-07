@@ -68,7 +68,8 @@ data class BrioSettings(
     val dlnaCastEnabled: Boolean = true,
     val subtitleEnabled: Boolean = true,
     val sponsorBlockEnabled: Boolean = true,
-    val liveDanmakuWaterfall: Boolean = true
+    val liveDanmakuWaterfall: Boolean = true,
+    val startupAutoPlayRecommend: Boolean = true
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
     val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
@@ -116,7 +117,8 @@ class BrioPreferences(context: Context) {
         dlnaCastEnabled = sp.getBoolean("dlnaCastEnabled", true),
         subtitleEnabled = sp.getBoolean("subtitleEnabled", true),
         sponsorBlockEnabled = sp.getBoolean("sponsorBlockEnabled", true),
-        liveDanmakuWaterfall = sp.getBoolean("liveDanmakuWaterfall", true)
+        liveDanmakuWaterfall = sp.getBoolean("liveDanmakuWaterfall", true),
+        startupAutoPlayRecommend = sp.getBoolean("startupAutoPlayRecommend", true)
     )
 
     fun update(transform: (BrioSettings) -> BrioSettings) {
@@ -150,6 +152,7 @@ class BrioPreferences(context: Context) {
             .putBoolean("subtitleEnabled", next.subtitleEnabled)
             .putBoolean("sponsorBlockEnabled", next.sponsorBlockEnabled)
             .putBoolean("liveDanmakuWaterfall", next.liveDanmakuWaterfall)
+            .putBoolean("startupAutoPlayRecommend", next.startupAutoPlayRecommend)
             .apply()
     }
 

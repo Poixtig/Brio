@@ -179,6 +179,8 @@ fun BrioPlayerScreen(
             httpClient = app.httpClient,
             scope = scope,
             cookieProvider = { app.preferences.settings.value.buildCookieHeader() },
+            uidProvider = { app.preferences.settings.value.dedeUserId.toLongOrNull() ?: 0L },
+            buvidProvider = { app.preferences.settings.value.buvid3 },
             onMessage = { msg ->
                 if (!liveDanmakuEnabledRef[0]) return@BiliLiveDanmakuClient
                 if (liveDanmakuEnabledRef[1]) {
@@ -316,6 +318,21 @@ fun BrioPlayerScreen(
     }
 
     // Load video detail + playurl + danmaku + related videos
+    var autoAppendPage by remember { mutableIntStateOf(2) }
+    var autoAppending by remember { mutableStateOf(false) }
+    LaunchedEffect(currentIdx, queue.size) {
+        val c = queue.getOrNull(currentIdx)
+        if (!autoAppending && c != null && !c.isLive && !c.isPgc && detail?.ugcSeasonEpisodes.isNullOrEmpty() && queue.size - currentIdx <= 3) {
+            autoAppending = true
+            app.apiClient.fetchRecommend(autoAppendPage++).onSuccess { more ->
+                val seen = queue.map { it.bvid }.toHashSet()
+                val fresh = more.filter { it.bvid.isNotBlank() && seen.add(it.bvid) }
+                if (fresh.isNotEmpty()) queue = queue + fresh
+            }
+            autoAppending = false
+        }
+    }
+
     LaunchedEffect(currentIdx, activeEpIdx, settings.effectiveCodecPref) {
         val card = queue.getOrNull(currentIdx) ?: return@LaunchedEffect
         loadingHint = "正在加载：${card.title.take(18)}"
@@ -709,33 +726,14 @@ fun BrioPlayerScreen(
 
                 if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen || collectionSheetOpen || aiSummaryOpen || pagePickerOpen || chapterSheetOpen) return@onPreviewKeyEvent false
-                    if (ev.type == KeyEventType.KeyDown) {
-                        if (ev.nativeKeyEvent.repeatCount == 0) {
-                            udConsumedAsLongPress = false
-                            udHoldJob?.cancel()
-                            udHoldJob = scope.launch {
-                                delay(450L)
-                                udConsumedAsLongPress = true
-                                if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                    if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } else showToast("已是最后一条")
-                                } else {
-                                    if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } else showToast("已是第一条")
-                                }
-                            }
+                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
+                        if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                            if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } else showToast("正在加载更多推荐...")
+                        } else {
+                            if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } else showToast("已是第一条")
                         }
-                        return@onPreviewKeyEvent true
-                    } else if (ev.type == KeyEventType.KeyUp) {
-                        udHoldJob?.cancel()
-                        udHoldJob = null
-                        if (!udConsumedAsLongPress) {
-                            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                currentPosMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L); bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L); pausedBarVisible = true
-                            } else {
-                                showToast("长按上/下键切换视频，短按下键查看视频信息")
-                            }
-                        }
-                        return@onPreviewKeyEvent true
                     }
+                    return@onPreviewKeyEvent true
                 }
 
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

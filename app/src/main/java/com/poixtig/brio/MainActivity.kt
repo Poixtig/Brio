@@ -156,6 +156,9 @@ class MainActivity : ComponentActivity() {
                             homeState.loadedKey = "$cKey|${homeState.refreshNonce}"
                             homeState.loading = false
                             homeState.tabCache[cKey] = CachedFeed(items = list, pageNum = 1, hasMore = true)
+                            if (app.preferences.settings.value.startupAutoPlayRecommend && routeStack.size == 1 && routeStack.first() == BrioRoute.Home) {
+                                pushRoute(BrioRoute.Player(list, 0))
+                            }
                         }
                     }
                 }

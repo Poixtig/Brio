@@ -156,7 +156,8 @@ fun BrioPgcDetailScreen(
                 }
 
                 val mainPlayCards = remember(d, mainEpisodes) { toPlayCards(mainEpisodes) }
-                val chunkCount = ((mainEpisodes.size + 19) / 20).coerceAtLeast(1)
+                val chunkSize = if (mainEpisodes.size <= 60) 10 else 20
+                val chunkCount = ((mainEpisodes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
                 val safeChunk = activeChunk.coerceIn(0, chunkCount - 1)
                 val startIdx = safeChunk * 20
                 val endIdx = (startIdx + 20).coerceAtMost(mainEpisodes.size)
@@ -231,7 +232,7 @@ fun BrioPgcDetailScreen(
 
                     // 2. Optional Series / Version Switcher (e.g. 2020版, 风起天南...)
                     if (d.seasons.size > 1) {
-                        item(span = { GridItemSpan(5) }, key = "series_row") {
+                        item(key = "series_row") {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("系列版本", color = Color(0x99FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -246,8 +247,8 @@ fun BrioPgcDetailScreen(
                         }
                     }
 
-                    // 3. 正片 Section Header + 20-ep Range Bar (1-20, 21-40...)
-                    item(span = { GridItemSpan(5) }, key = "main_ep_header") {
+                    // 3. 云视听小电视风格 正片区：自适应 10/20 集区间定位栏 + 横版单行流式选集 (双向联动)
+                    item(key = "main_ep_header") {
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(Modifier.width(4.dp).height(16.dp).background(p.pink, RoundedCornerShape(2.dp)))
@@ -256,11 +257,12 @@ fun BrioPgcDetailScreen(
                             if (chunkCount > 1) {
                                 LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(chunkCount) { cIdx ->
-                                        val s = cIdx * 20 + 1
-                                        val e = ((cIdx + 1) * 20).coerceAtMost(mainEpisodes.size)
+                                        val s = cIdx * chunkSize + 1
+                                        val e = ((cIdx + 1) * chunkSize).coerceAtMost(mainEpisodes.size)
                                         val mod = if (cIdx == safeChunk) Modifier.focusRequester(rangeBarFocus) else Modifier
                                         BrioFocusPill("$s-$e", active = (cIdx == safeChunk), modifier = mod) {
                                             activeChunk = cIdx
+                                            scope.launch { runCatching { mainEpRowState.animateScrollToItem(cIdx * chunkSize) } }
                                         }
                                     }
                                 }
@@ -268,64 +270,65 @@ fun BrioPgcDetailScreen(
                         }
                     }
 
-                    // 4. 正片 Episode Cards (spacious 4-col grid!)
-                    itemsIndexed(pageEpisodes, key = { i, ep -> "main_${ep.epId}_${startIdx + i}" }, contentType = { _, _ -> "pgc_ep" }) { localIdx, ep ->
-                        val globalIdx = startIdx + localIdx
-                        val lwCur = lastWatch
-                        val isCurrent = (lwCur != null && (lwCur.epId == ep.epId || lwCur.epIdx == globalIdx))
-                        val watchedRatio = when {
-                            isCurrent && lwCur != null -> lwCur.progressRatio.coerceIn(0.05f, 1f)
-                            lwCur != null && globalIdx < lwCur.epIdx -> 1f
-                            else -> 0f
-                        }
-                        PgcEpisodeCard(
-                            ep = ep,
-                            fallbackCover = d.coverUrl,
-                            isCurrent = isCurrent,
-                            watchedRatio = watchedRatio,
-                            modifier = if (localIdx == 0) Modifier.focusRequester(firstEpFocus) else Modifier
+                    item(key = "main_ep_rail") {
+                        LazyRow(
+                            state = mainEpRowState,
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            val nr = if (isCurrent) watchedRatio else 0.05f
-                            app.preferences.savePgcProgress(activeSeasonId, ep.epId, globalIdx, nr)
-                            lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(ep.epId, globalIdx, nr)
-                            onPlayQueue(mainPlayCards, globalIdx)
+                            items(mainEpisodes.size, key = { i -> "main_${mainEpisodes[i].epId}_$i" }) { globalIdx ->
+                                val ep = mainEpisodes[globalIdx]
+                                val lwCur = lastWatch
+                                val isCurrent = (lwCur != null && (lwCur.epId == ep.epId || lwCur.epIdx == globalIdx))
+                                val watchedRatio = when {
+                                    isCurrent && lwCur != null -> lwCur.progressRatio.coerceIn(0.05f, 1f)
+                                    lwCur != null && globalIdx < lwCur.epIdx -> 1f
+                                    else -> 0f
+                                }
+                                PgcEpisodeCard(
+                                    ep = ep,
+                                    fallbackCover = d.coverUrl,
+                                    isCurrent = isCurrent,
+                                    watchedRatio = watchedRatio,
+                                    isMainFeature = true,
+                                    modifier = Modifier.width(216.dp).then(if (globalIdx == resumeEpIdx) Modifier.focusRequester(firstEpFocus) else Modifier)
+                                ) {
+                                    val nr = if (isCurrent) watchedRatio else 0.05f
+                                    app.preferences.savePgcProgress(activeSeasonId, ep.epId, globalIdx, nr)
+                                    lastWatch = com.poixtig.brio.data.prefs.PgcWatchProgress(ep.epId, globalIdx, nr)
+                                    onPlayQueue(mainPlayCards, globalIdx)
+                                }
+                            }
                         }
                     }
 
-                    // 5. Extra Sections below (预告 / 特别花絮 / 专题...) — max 2 rows (10 items) by default + Load More toggle!
+                    // 4. 花絮 / 预告 / 番外：严格贴合云视听小电视，每栏一条干净的横版单行流式 LazyRow
                     extraSections.forEach { sec ->
-                        val isSecExpanded = sec.id in expandedExtraIds
-                        val hasOverflow = sec.episodes.size > 10
-                        val visibleEps = if (isSecExpanded || !hasOverflow) sec.episodes else sec.episodes.take(10)
-                        item(span = { GridItemSpan(5) }, key = "sec_hdr_${sec.id}_${sec.title}") {
-                            Row(
-                                Modifier.fillMaxWidth().padding(top = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        item(key = "sec_rail_${sec.id}_${sec.title}") {
+                            Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Box(Modifier.width(4.dp).height(16.dp).background(Color(0xFF00AEEC), RoundedCornerShape(2.dp)))
                                     Text("${sec.title} (${sec.episodes.size})", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 }
-                                if (hasOverflow) {
-                                    BrioFocusPill(
-                                        label = if (isSecExpanded) "收起 ▲" else "加载更多 (余 ${sec.episodes.size - 10} 个) ▾",
-                                        active = isSecExpanded
-                                    ) {
-                                        expandedExtraIds = if (isSecExpanded) expandedExtraIds - sec.id else expandedExtraIds + sec.id
+                                val secPlayCards = remember(sec.id, sec.episodes.size) { toPlayCards(sec.episodes) }
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(sec.episodes.size, key = { i -> "sec_${sec.id}_${sec.episodes[i].epId}_$i" }) { eIdx ->
+                                        val ep = sec.episodes[eIdx]
+                                        PgcEpisodeCard(
+                                            ep = ep,
+                                            fallbackCover = d.coverUrl,
+                                            isCurrent = false,
+                                            watchedRatio = 0f,
+                                            isMainFeature = false,
+                                            modifier = Modifier.width(216.dp)
+                                        ) {
+                                            onPlayQueue(secPlayCards, eIdx)
+                                        }
                                     }
                                 }
-                            }
-                        }
-                        val secPlayCards = toPlayCards(sec.episodes)
-                        itemsIndexed(visibleEps, key = { i, ep -> "sec_${sec.id}_${ep.epId}_$i" }, contentType = { _, _ -> "pgc_ep" }) { eIdx, ep ->
-                            PgcEpisodeCard(
-                                ep = ep,
-                                fallbackCover = d.coverUrl,
-                                isCurrent = false,
-                                watchedRatio = 0f
-                            ) {
-                                onPlayQueue(secPlayCards, eIdx)
                             }
                         }
                     }
@@ -342,6 +345,7 @@ private fun PgcEpisodeCard(
     fallbackCover: String,
     isCurrent: Boolean,
     watchedRatio: Float,
+    isMainFeature: Boolean = true,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -420,7 +424,7 @@ private fun PgcEpisodeCard(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "第 ${ep.title} 集",
+                    if (ep.title.isNotBlank() && ep.title.all { it.isDigit() }) "第 ${ep.title} 集" else ep.title.ifBlank { "视频" },
                     color = if (focused || isCurrent) p.pink else Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -436,7 +440,7 @@ private fun PgcEpisodeCard(
                 }
             }
             Text(
-                ep.longTitle.ifBlank { "正片" },
+                ep.longTitle.ifBlank { if (isMainFeature) "正片" else "" },
                 color = Color(0xBBFFFFFF),
                 fontSize = 11.5.sp,
                 maxLines = 1,

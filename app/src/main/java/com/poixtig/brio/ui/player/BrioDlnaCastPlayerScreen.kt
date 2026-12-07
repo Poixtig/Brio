@@ -105,6 +105,16 @@ fun BrioDlnaCastPlayerScreen(
         else win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
+    val dlnaLifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(dlnaLifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_PAUSE || ev == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                playerHost.setPlaying(false)
+            }
+        }
+        dlnaLifecycle.lifecycle.addObserver(obs)
+        onDispose { dlnaLifecycle.lifecycle.removeObserver(obs) }
+    }
     DisposableEffect(Unit) {
         controller.host = host
         onDispose {
