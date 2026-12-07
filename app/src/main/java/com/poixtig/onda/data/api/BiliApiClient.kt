@@ -334,7 +334,7 @@ class BiliApiClient(
     suspend fun fetchPopular(page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val url = "https://api.bilibili.com/x/web-interface/popular?pn=$page&ps=20"
+            val url = "https://api.bilibili.com/x/web-interface/popular?pn=$page&ps=30"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val list = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()
@@ -346,14 +346,26 @@ class BiliApiClient(
     suspend fun fetchPartition(rid: Int, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
-            val url = "https://api.bilibili.com/x/web-interface/newlist?rid=$rid&pn=$page&ps=20"
-            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+            val url = "https://api.bilibili.com/x/web-interface/newlist?rid=$rid&pn=$page&ps=30"
+            val primary = runCatching {
+                httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val list = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("archives") ?: return@use emptyList()
+                    parseStandardVideoArray(list)
+                }
+            }.getOrDefault(emptyList())
+            if (primary.size >= 10) {
+                OndaDiagnostics.log("Feed", "Partition rid=$rid pn=$page count=${primary.size} via=newlist")
+                return@runCatching primary
+            }
+            val fbUrl = "https://api.bilibili.com/x/web-interface/dynamic/region?rid=$rid&pn=$page&ps=30"
+            val fb = httpClient.newCall(baseReq(fbUrl).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val list = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("archives") ?: return@use emptyList()
-                val res = parseStandardVideoArray(list)
-                OndaDiagnostics.log("Feed", "Partition rid=$rid pn=$page count=${res.size}")
-                res
+                parseStandardVideoArray(list)
             }
+            OndaDiagnostics.log("Feed", "Partition rid=$rid pn=$page count=${fb.size} via=dynamic_region")
+            if (fb.isNotEmpty()) fb else primary
         }
     }
 
@@ -506,7 +518,7 @@ class BiliApiClient(
                     val arr = root.optJSONObject("data")?.optJSONArray("result") ?: return@use emptyList<BiliVideoCard>()
                     parseSearchVideoArray(arr)
                 }
-            }.getOrNull()
+            }.onFailure { OndaDiagnostics.log("Search", "wbi_type err=${it.message?.take(40)}") }.getOrNull()
             if (!primary.isNullOrEmpty()) {
                 OndaDiagnostics.log("Search", "Video kw=${keyword.take(10)} p=$page count=${primary.size} via=wbi_type")
                 return@runCatching primary
@@ -527,7 +539,8 @@ class BiliApiClient(
                         val o = items.optJSONObject(i) ?: continue
                         if (o.optString("goto") != "av") continue
                         val aid = o.optString("param").toLongOrNull() ?: o.optLong("id", 0L)
-                        val bvid = o.optString("bvid").ifBlank { avToBv(aid) }
+                        val rawBv = o.optString("bvid").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                        val bvid = rawBv.ifBlank { avToBv(aid) }
                         if (bvid.isBlank()) continue
                         out.add(BiliVideoCard(
                             bvid = bvid,
@@ -544,7 +557,7 @@ class BiliApiClient(
                     }
                     out
                 }
-            }.getOrNull()
+            }.onFailure { OndaDiagnostics.log("Search", "app_v2 err=${it.message?.take(40)}") }.getOrNull()
             if (!appRes.isNullOrEmpty()) {
                 OndaDiagnostics.log("Search", "Video kw=${keyword.take(10)} p=$page count=${appRes.size} via=app_v2")
                 return@runCatching appRes

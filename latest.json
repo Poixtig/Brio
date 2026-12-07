@@ -1,7 +1,7 @@
 {
-  "versionName": "1.1.0",
-  "versionCode": 37,
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.0/Onda-v1.1.0-armeabi-v7a-release.apk",
-  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.0",
-  "notes": "Onda v1.1.0：全新原研哉 n=3 超椭圆无倒角图标与横版封面；Apple tvOS 毛玻璃视觉与底部悬浮播控栏重设计；修复番剧选集越界闪退；新增 B 站三层容错搜索彻底修复搜索不可用。"
+  "versionName": "1.1.1",
+  "versionCode": 38,
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.1/Onda-v1.1.1-armeabi-v7a-release.apk",
+  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.1",
+  "notes": "Onda v1.1.1：根治搜索页因未挂载列表调用 scrollToItem(0) 导致的永久加载卡死 Bug，并升级原生 EditText 中文输入与三层搜索容错；修正版权视频选集区间显示；新增“推荐/热门/分区”再按 OK 清缓存刷新；修复热门与分区仅加载两页的分页停滞并扩容至每页 30 条。"
 }

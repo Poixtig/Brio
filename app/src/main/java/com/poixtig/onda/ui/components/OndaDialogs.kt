@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
@@ -300,7 +301,6 @@ fun OndaSearchOverlay(
         app.preferences.update { st -> st.copy(searchHistory = (listOf(kw) + st.searchHistory.filter { it != kw }).take(10)) }
         loading = true; loadingMore = false; err = null; searchPage = 1; searchHasMore = true; activeSearchKw = kw
         scope.launch {
-            runCatching { searchGridState.scrollToItem(0) }
             when (tab) {
                 SearchFilterTab.VIDEO -> {
                     app.apiClient.searchVideos(kw, 1)
@@ -452,28 +452,61 @@ fun OndaSearchOverlay(
                     }
 
                     if (imeMode) {
+                        val isDarkTheme = p.isDark
                         Box(
                             Modifier.fillMaxWidth()
                                 .background(p.surfaceElevated, RoundedCornerShape(10.dp))
                                 .border(2.dp, p.pink, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            BasicTextField(
-                                value = query,
-                                onValueChange = { if (it.length <= 32) query = it },
-                                singleLine = true,
-                                textStyle = TextStyle(color = p.textPrimary, fontSize = 14.sp),
-                                cursorBrush = SolidColor(p.pink),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { doSearch() }),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(imeFieldFocus)
-                                    .onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                            exitImeMode(); true
-                                        } else false
+                            AndroidView(
+                                factory = { c ->
+                                    android.widget.EditText(c).apply {
+                                        setText(query)
+                                        setSelection(text?.length ?: 0)
+                                        hint = "请输入关键词，按搜索/回车开始"
+                                        setSingleLine(true)
+                                        textSize = 14f
+                                        setTextColor(if (isDarkTheme) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#141518"))
+                                        setHintTextColor(android.graphics.Color.parseColor("#8892A4"))
+                                        background = null
+                                        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                                        addTextChangedListener(object : android.text.TextWatcher {
+                                            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                                            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                                                val v = s?.toString().orEmpty().take(32)
+                                                if (v != query) query = v
+                                            }
+                                            override fun afterTextChanged(s: android.text.Editable?) {}
+                                        })
+                                        setOnEditorActionListener { _, actionId, event ->
+                                            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
+                                                actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                                                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+                                            ) {
+                                                doSearch(text?.toString())
+                                                true
+                                            } else false
+                                        }
+                                        setOnKeyListener { _, keyCode, event ->
+                                            if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                                exitImeMode(); true
+                                            } else false
+                                        }
+                                        post {
+                                            requestFocus()
+                                            val imm = c.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                            imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                                        }
                                     }
+                                },
+                                update = { et ->
+                                    if (et.text?.toString() != query) {
+                                        et.setText(query)
+                                        et.setSelection(query.length)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().height(34.dp)
                             )
                         }
                     } else {
@@ -502,7 +535,7 @@ fun OndaSearchOverlay(
                     }
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OndaFocusPill("搜索", active = true, modifier = Modifier.weight(1f).focusRequester(searchBtnFocus)) { doSearch() }
+                        OndaFocusPill("搜索", active = true, modifier = Modifier.weight(1f).focusRequester(searchBtnFocus)) { if (query.isBlank()) enterImeMode() else doSearch() }
                         OndaFocusPill("中文输入", modifier = Modifier.weight(1f)) { enterImeMode() }
                         OndaFocusPill("退格", modifier = Modifier.weight(0.75f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
                         OndaFocusPill("清空", modifier = Modifier.weight(0.75f)) { query = "" }

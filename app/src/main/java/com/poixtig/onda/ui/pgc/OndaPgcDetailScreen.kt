@@ -159,9 +159,7 @@ fun OndaPgcDetailScreen(
                 val chunkSize = if (mainEpisodes.size <= 60) 10 else 20
                 val chunkCount = ((mainEpisodes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
                 val safeChunk = activeChunk.coerceIn(0, chunkCount - 1)
-                val startIdx = (safeChunk * chunkSize).coerceIn(0, mainEpisodes.size)
-                val endIdx = (startIdx + chunkSize).coerceIn(startIdx, mainEpisodes.size)
-                val pageEpisodes = remember(mainEpisodes, safeChunk, chunkSize) { mainEpisodes.subList(startIdx, endIdx) }
+
 
                 val resumeEpIdx = (lastWatch?.epIdx ?: 0).coerceIn(0, (mainEpisodes.size - 1).coerceAtLeast(0))
                 val resumeEpTitle = mainEpisodes.getOrNull(resumeEpIdx)?.title.orEmpty()
@@ -283,10 +281,8 @@ fun OndaPgcDetailScreen(
                                     items(chunkCount) { cIdx ->
                                         val startIdxChunk = cIdx * chunkSize
                                         val endIdxChunk = ((cIdx + 1) * chunkSize - 1).coerceAtMost(mainEpisodes.size - 1)
-                                        val firstNum = mainEpisodes.getOrNull(startIdxChunk)?.title?.trim().orEmpty()
-                                        val lastNum = mainEpisodes.getOrNull(endIdxChunk)?.title?.trim().orEmpty()
-                                        val rangeLabel = if (firstNum.isNotEmpty() && lastNum.isNotEmpty() && firstNum.all { it.isDigit() || it == '.' } && lastNum.all { it.isDigit() || it == '.' }) {
-                                            "$firstNum-$lastNum"
+                                        val rangeLabel = if (startIdxChunk >= endIdxChunk) {
+                                            "第 ${startIdxChunk + 1} 集"
                                         } else {
                                             "${startIdxChunk + 1}-${endIdxChunk + 1}"
                                         }

@@ -109,6 +109,7 @@ class OndaHomeState {
     var activeMineSub by mutableStateOf(MineSubTab.HISTORY)
 
     var refreshNonce by mutableIntStateOf(1)
+    var recommendRefreshOffset by mutableIntStateOf(0)
     var pageNum by mutableIntStateOf(1)
     var items by mutableStateOf<List<BiliVideoCard>>(emptyList())
     var pgcItems by mutableStateOf<List<BiliPgcSearchItem>>(emptyList())
@@ -295,7 +296,7 @@ fun OndaHomeScreen(
                 } else {
                     val res: Result<List<BiliVideoCard>> = when (homeState.activeTab) {
                         HomeTab.HOME -> when (homeState.activeHomeSub) {
-                            HomeSubTab.RECOMMEND -> app.apiClient.fetchRecommend(page)
+                            HomeSubTab.RECOMMEND -> app.apiClient.fetchRecommend(page + homeState.recommendRefreshOffset * 4)
                             HomeSubTab.POPULAR -> app.apiClient.fetchPopular(page)
                             HomeSubTab.DYNAMIC -> app.apiClient.fetchDynamic()
                         }
@@ -321,7 +322,7 @@ fun OndaHomeScreen(
                         } else list
                         homeState.items = merged
                         homeState.pageNum = page
-                        homeState.hasMore = supportsPaging() && list.size >= 12
+                        homeState.hasMore = supportsPaging() && list.size >= 6
                         homeState.loadedKey = targetKey
                         homeState.tabCache[targetCacheKey] = CachedFeed(items = merged, pageNum = page, hasMore = homeState.hasMore)
                         if (merged.isEmpty()) homeState.errorMsg = if (!settings.isLoggedIn && (homeState.activeTab == HomeTab.MINE || (homeState.activeTab == HomeTab.HOME && homeState.activeHomeSub == HomeSubTab.DYNAMIC))) "请先扫码登录查看此栏目" else "暂无内容"
@@ -361,10 +362,10 @@ fun OndaHomeScreen(
         derivedStateOf {
             val last = homeState.gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             val total = homeState.gridState.layoutInfo.totalItemsCount
-            total > 0 && last >= total - 8
+            total > 0 && last >= total - 12
         }
     }
-    LaunchedEffect(nearBottom, homeState.items.size, homeState.pgcItems.size) {
+    LaunchedEffect(nearBottom, homeState.items.size, homeState.pgcItems.size, homeState.loadingMore, homeState.loading, homeState.hasMore) {
         if (nearBottom && supportsPaging() && homeState.hasMore && !homeState.loading && !homeState.loadingMore) {
             fetchPage(homeState.pageNum + 1, isLoadMore = true)
         }
@@ -487,8 +488,14 @@ fun OndaHomeScreen(
                             active = (homeState.activeHomeSub == sub),
                             modifier = if (i == 0) Modifier.focusRequester(subBarFirstFocus) else Modifier
                         ) {
-                            if (homeState.activeHomeSub == sub) homeState.refreshNonce++
-                            else homeState.activeHomeSub = sub
+                            if (homeState.activeHomeSub == sub) {
+                                homeState.tabCache.remove(cacheKey)
+                                if (sub == HomeSubTab.RECOMMEND) homeState.recommendRefreshOffset++
+                                homeState.refreshNonce++
+                                onToast("正在刷新${sub.label}...")
+                            } else {
+                                homeState.activeHomeSub = sub
+                            }
                         }
                     }
                 }
@@ -502,8 +509,13 @@ fun OndaHomeScreen(
                             active = (homeState.activePartition == part),
                             modifier = if (i == 0) Modifier.focusRequester(subBarFirstFocus) else Modifier
                         ) {
-                            if (homeState.activePartition == part) homeState.refreshNonce++
-                            else homeState.activePartition = part
+                            if (homeState.activePartition == part) {
+                                homeState.tabCache.remove(cacheKey)
+                                homeState.refreshNonce++
+                                onToast("正在刷新${part.label}...")
+                            } else {
+                                homeState.activePartition = part
+                            }
                         }
                     }
                 }
