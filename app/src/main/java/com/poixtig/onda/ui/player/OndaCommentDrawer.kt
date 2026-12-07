@@ -142,7 +142,8 @@ fun OndaCommentDrawer(
             val targetReply = subs[pendingExpandPrevCount]
             val rowIdx = flatRows.indexOfFirst { it is CommentRow.SubReply && it.reply.rpid == targetReply.rpid }
             if (rowIdx >= 0) {
-                runCatching { listState.scrollToItem(rowIdx) }
+                val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == rowIdx }
+                if (!visible) runCatching { listState.animateScrollToItem((rowIdx - 1).coerceAtLeast(0)) }
                 delay(50)
                 val ok = runCatching { subReplyFocusMap[targetReply.rpid]?.requestFocus() }.isSuccess && subReplyFocusMap[targetReply.rpid] != null
                 if (!ok) {

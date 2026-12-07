@@ -327,8 +327,9 @@ fun OndaPlayerScreen(
     LaunchedEffect(isBackgrounded) {
         if (isBackgrounded) {
             wasPlayingBeforeBg = playerHost.exoPlayer.playWhenReady
-            playerHost.exoPlayer.playWhenReady = false
+            playerHost.pauseForBackground()
         } else {
+            playerHost.resumeForeground()
             if (wasPlayingBeforeBg) playerHost.exoPlayer.playWhenReady = true
             delay(50)
             if (pausedBarVisible) runCatching { pauseFirstFocus.requestFocus() }
@@ -1581,6 +1582,14 @@ fun OndaPlayerScreen(
                             val next = opts[(opts.indexOf(settings.sleepTimerMinutes).coerceAtLeast(0) + 1) % opts.size]
                             app.preferences.update { it.copy(sleepTimerMinutes = next) }
                             showToast("定时休眠：${when (next) { -1 -> "播完本集停播"; 0 -> "已关闭"; else -> "${next}分钟后停播" }}")
+                        }
+                    }
+                    if (curCard?.isLive != true) {
+                        item {
+                            OndaFocusPill("查看评论（边播边看）", active = true, modifier = Modifier.fillMaxWidth()) {
+                                settingsDrawerOpen = false
+                                commentDrawerOpen = true
+                            }
                         }
                     }
                     item {

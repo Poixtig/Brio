@@ -150,7 +150,18 @@ class OndaPlayerHost(
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         .setEnableDecoderFallback(true)
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
+    val exoPlayer: ExoPlayer
+    @Volatile var isAppForeground: Boolean = true
+    fun pauseForBackground() {
+        isAppForeground = false
+        exoPlayer.volume = 0f
+        exoPlayer.playWhenReady = false
+        exoPlayer.pause()
+    }
+    fun resumeForeground() {
+        isAppForeground = true
+        exoPlayer.volume = 1f
+    } = ExoPlayer.Builder(context, renderersFactory)
         .setLoadControl(loadControl)
         .setBandwidthMeter(bandwidthMeter)
         .experimentalSetDynamicSchedulingEnabled(true)
@@ -312,7 +323,7 @@ class OndaPlayerHost(
         exoPlayer.setMediaSource(source, startPosMs.coerceAtLeast(0L))
         exoPlayer.playbackParameters = PlaybackParameters(speed)
         exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        exoPlayer.volume = if (isAppForeground) 1f else 0f; exoPlayer.playWhenReady = isAppForeground
     }
 
     fun playLiveStream(option: BiliStreamOption, backupIdx: Int = 0) {
@@ -346,7 +357,7 @@ class OndaPlayerHost(
         exoPlayer.setMediaSource(source)
         exoPlayer.playbackParameters = PlaybackParameters(1.0f)
         exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        exoPlayer.volume = if (isAppForeground) 1f else 0f; exoPlayer.playWhenReady = isAppForeground
     }
 
     fun playExternalUrl(url: String, startPosMs: Long = 0L) {
@@ -364,7 +375,7 @@ class OndaPlayerHost(
         exoPlayer.setMediaSource(source, startPosMs.coerceAtLeast(0L))
         exoPlayer.playbackParameters = PlaybackParameters(1.0f)
         exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        exoPlayer.volume = if (isAppForeground) 1f else 0f; exoPlayer.playWhenReady = isAppForeground
     }
 
     fun setScrubbingMode(enabled: Boolean) {
