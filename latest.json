@@ -1,8 +1,8 @@
 {
-  "versionName": "1.2.1",
-  "versionCode": 48,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.1/Onda-v1.2.1-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.1/Onda-v1.2.1-armeabi-v7a-release.apk",
-  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.2.1",
-  "notes": "Onda v1.2.1：全面升级首页与 UP 主页快捷键回顶动效——采用两段式零卡顿丝滑减速滑动，配合顶栏毛玻璃胶囊呼吸微缩放与高光着陆脉冲；同时修复 UP 主页回顶焦点错位，精准落焦至当前激活的排序项。"
+  "versionName": "1.2.2",
+  "versionCode": 49,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.2/Onda-v1.2.2-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.2/Onda-v1.2.2-armeabi-v7a-release.apk",
+  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.2.2",
+  "notes": "Onda v1.2.2：彻底重构三栏极速搜索页——左栏升级为云视听同款「原地十字轮盘九宫格 + 全键切换」（方向键精准选字母、零折返跑），中栏紧贴键盘实时融合首字母词库与 B 站联想（输 FRXXZ 一步右键直搜），右栏常驻「手机微信扫码秒输」二维码，支持用手机输入法/语音直传电视搜索。"
 }

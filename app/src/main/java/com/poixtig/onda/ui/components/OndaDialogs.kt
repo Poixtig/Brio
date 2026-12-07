@@ -507,39 +507,53 @@ fun OndaSearchOverlay(
         hotWords = app.apiClient.fetchHotSearch().getOrDefault(emptyList())
     }
 
-    val t9Pinyins = remember(t9Digits, useNineKey) {
-        if (useNineKey && t9Digits.isNotBlank()) decodeT9PinyinCandidates(t9Digits, limit = 4) else emptyList()
-    }
-    var imeCandidates by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(t9Digits, pinyinBuffer, useNineKey) {
-        val raw = if (useNineKey) t9Digits else pinyinBuffer
-        if (raw.isBlank()) {
-            imeCandidates = emptyList()
-            return@LaunchedEffect
-        }
-        val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            OndaPinyinEngine.lookupCandidates(ctx, raw, isT9 = useNineKey, limit = 24)
-        }
-        imeCandidates = if (!useNineKey && pinyinBuffer.isNotBlank() && pinyinBuffer !in list) {
-            list + pinyinBuffer
-        } else {
-            list
-        }
-    }
-
-    LaunchedEffect(query, t9Digits, pinyinBuffer, useNineKey) {
-        val clean = when {
-            query.isNotBlank() -> query.trim()
-            useNineKey && t9Pinyins.isNotEmpty() -> t9Pinyins.first()
-            !useNineKey && pinyinBuffer.isNotBlank() -> pinyinBuffer
-            else -> ""
-        }
+    var localMatches by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(query) {
+        val clean = query.trim()
         if (clean.isBlank()) {
+            localMatches = emptyList()
             suggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(160L)
-        suggestions = app.apiClient.fetchSearchSuggest(clean).getOrDefault(emptyList())
+        val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            OndaPinyinEngine.lookupCandidates(ctx, clean, isT9 = false, limit = 10)
+        }
+        localMatches = local
+        delay(150L)
+        val online = app.apiClient.fetchSearchSuggest(clean).getOrDefault(emptyList())
+        suggestions = (online + local).distinct().take(12)
+    }
+
+    var lanSearchUrl by remember { mutableStateOf<String?>(null) }
+    var lanSearchQr by remember { mutableStateOf<ImageBitmap?>(null) }
+    var crossWheelKey by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val crossWheelFocus = remember { FocusRequester() }
+    val nineKeyFocusMap = remember { mutableMapOf<String, FocusRequester>() }
+    var lastWheelDigit by remember { mutableStateOf("") }
+
+    DisposableEffect(Unit) {
+        val base = app.lanLogServer.start(scope) { remoteKw ->
+            scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                if (remoteKw.isNotBlank()) doSearch(remoteKw, SearchFilterTab.VIDEO)
+            }
+        }
+        if (base != null) {
+            val sUrl = "${base.trimEnd('/')}/search"
+            lanSearchUrl = sUrl
+            lanSearchQr = generateQrBitmap(sUrl, 280)
+        }
+        onDispose { app.lanLogServer.stop() }
+    }
+
+    LaunchedEffect(crossWheelKey) {
+        if (crossWheelKey != null) {
+            delay(40)
+            runCatching { crossWheelFocus.requestFocus() }
+        } else if (lastWheelDigit.isNotEmpty()) {
+            delay(40)
+            runCatching { nineKeyFocusMap[lastWheelDigit]?.requestFocus() }
+            lastWheelDigit = ""
+        }
     }
 
     Box(
@@ -547,6 +561,7 @@ fun OndaSearchOverlay(
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
                     when {
+                        crossWheelKey != null -> { crossWheelKey = null; true }
                         imeMode -> { exitImeMode(); true }
                         showResultScreen -> {
                             showResultScreen = false
@@ -560,334 +575,366 @@ fun OndaSearchOverlay(
             .padding(24.dp)
     ) {
         if (!showResultScreen) {
-            // ================= STAGE 1: Clean Search Input + Suggestions + Hot & History =================
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Column(
-                    Modifier.fillMaxHeight().fillMaxWidth(0.46f)
-                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = p.isDark).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            // ================= STAGE 1: 3-Column Zero-Roundtrip TV Search (Cross-Wheel 9-Key | Instant Initialism/Online Suggest | Phone WeChat QR) =================
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(0.37f)
+                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = p.isDark)
+                        .padding(14.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OndaLittleTvLogo(size = 22.dp, tint = p.pink)
-                        Text("搜索 B 站内容", color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    }
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OndaLittleTvLogo(size = 20.dp, tint = p.pink)
+                            Text("搜索 B 站内容", color = p.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
 
-                    if (imeMode) {
-                        val isDarkTheme = p.isDark
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .background(p.surfaceElevated, RoundedCornerShape(10.dp))
-                                .border(2.dp, p.pink, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            AndroidView(
-                                factory = { c ->
-                                    android.widget.EditText(c).apply {
-                                        setText(query)
-                                        setSelection(text?.length ?: 0)
-                                        hint = "请输入关键词，按搜索/回车开始"
-                                        setSingleLine(true)
-                                        textSize = 14f
-                                        setTextColor(if (isDarkTheme) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#141518"))
-                                        setHintTextColor(android.graphics.Color.parseColor("#8892A4"))
-                                        background = null
-                                        includeFontPadding = false
-                                        setPadding(4, 0, 4, 0)
-                                        gravity = android.view.Gravity.CENTER_VERTICAL
-                                        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
-                                        addTextChangedListener(object : android.text.TextWatcher {
-                                            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                                            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                                                val v = s?.toString().orEmpty().take(32)
-                                                if (v != query) query = v
-                                            }
-                                            override fun afterTextChanged(s: android.text.Editable?) {}
-                                        })
-                                        setOnEditorActionListener { _, actionId, event ->
-                                            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
-                                                actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
-                                                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-                                            ) {
-                                                doSearch(text?.toString())
-                                                true
-                                            } else false
-                                        }
-                                        setOnKeyListener { _, keyCode, event ->
-                                            if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                                                exitImeMode(); true
-                                            } else false
-                                        }
-                                        post {
-                                            requestFocus()
-                                            val imm = c.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                            imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
-                                        }
-                                    }
-                                },
-                                update = { et ->
-                                    if (et.text?.toString() != query) {
-                                        et.setText(query)
-                                        et.setSelection(query.length)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(42.dp)
-                            )
-                        }
-                    } else {
-                        var boxFocused by remember { mutableStateOf(false) }
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .background(if (boxFocused) p.pink.copy(alpha = 0.14f) else p.surfaceElevated, RoundedCornerShape(10.dp))
-                                .border(if (boxFocused) 2.dp else 1.dp, if (boxFocused) p.pink else p.border, RoundedCornerShape(10.dp))
-                                .onFocusChanged { boxFocused = it.isFocused }
-                                .focusable()
-                                .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                        enterImeMode(); true
-                                    } else false
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = when {
-                                    query.isNotBlank() && useNineKey && t9Digits.isNotBlank() -> "$query ${t9Pinyins.firstOrNull().orEmpty()}($t9Digits)"
-                                    query.isNotBlank() && !useNineKey && pinyinBuffer.isNotBlank() -> "$query $pinyinBuffer"
-                                    query.isNotBlank() -> query
-                                    useNineKey && t9Digits.isNotBlank() -> "${t9Pinyins.firstOrNull().orEmpty()} ($t9Digits)"
-                                    !useNineKey && pinyinBuffer.isNotBlank() -> pinyinBuffer
-                                    useNineKey -> "九宫格打拼音选词上屏，或点此呼出输入法"
-                                    else -> "全键打拼音选词上屏 / 英文，或点此呼出输入法"
-                                },
-                                color = if (query.isBlank()) p.textSecondary else p.textPrimary,
-                                fontSize = 13.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OndaFocusPill("搜索", active = true, modifier = Modifier.weight(1f).focusRequester(searchBtnFocus)) {
-                            val kw = (query + if (!useNineKey) pinyinBuffer else "").trim().ifBlank { t9Pinyins.firstOrNull().orEmpty() }
-                            if (kw.isBlank()) enterImeMode() else doSearch(kw)
-                        }
-                        OndaFocusPill(if (useNineKey) "全键拼音" else "九宫格", modifier = Modifier.weight(1.1f)) {
-                            useNineKey = !useNineKey
-                            t9Digits = ""; pinyinBuffer = ""
-                        }
-                        OndaFocusPill("退格", modifier = Modifier.weight(0.75f)) {
-                            when {
-                                useNineKey && t9Digits.isNotEmpty() -> t9Digits = t9Digits.dropLast(1)
-                                !useNineKey && pinyinBuffer.isNotEmpty() -> pinyinBuffer = pinyinBuffer.dropLast(1)
-                                query.isNotEmpty() -> query = query.dropLast(1)
-                            }
-                        }
-                        OndaFocusPill("清空", modifier = Modifier.weight(0.75f)) {
-                            query = ""; t9Digits = ""; pinyinBuffer = ""
-                        }
-                    }
-
-                    // Built-in Offline Pinyin Candidate Bar directly above the keyboard (click word -> commit to search box!)
-                    if (imeCandidates.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("候选词（点选上屏 · 向右翻看更多）", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(imeCandidates.size) { i ->
-                                    val cand = imeCandidates[i]
-                                    OndaFocusPill(
-                                        cand,
-                                        active = (i == 0),
-                                        modifier = if (i == 0) Modifier.focusRequester(firstSuggestFocus) else Modifier
-                                    ) {
-                                        if (query.length + cand.length <= 32) query += cand
-                                        t9Digits = ""; pinyinBuffer = ""
-                                    }
-                                }
-                            }
-                        }
-                    } else if (suggestions.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("联想候选（点选即搜）", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(suggestions.size) { i ->
-                                    val sg = suggestions[i]
-                                    OndaFocusPill(
-                                        sg,
-                                        active = (i == 0),
-                                        modifier = if (i == 0) Modifier.focusRequester(firstSuggestFocus) else Modifier
-                                    ) { doSearch(sg, SearchFilterTab.VIDEO) }
-                                }
-                            }
-                        }
-                    }
-
-                    if (useNineKey) {
-                        val t9Rows = remember {
-                            listOf(
-                                listOf("1" to "数字1", "2" to "ABC", "3" to "DEF"),
-                                listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
-                                listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
-                                listOf("0" to "数字0", "退格" to "DEL", "清空" to "CLR")
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            t9Rows.forEach { rowKeys ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                ) {
-                                    rowKeys.forEach { (digit, letters) ->
-                                        Surface(
-                                            onClick = {
-                                                when (digit) {
-                                                    "退格" -> if (t9Digits.isNotEmpty()) t9Digits = t9Digits.dropLast(1) else if (query.isNotEmpty()) query = query.dropLast(1)
-                                                    "清空" -> { t9Digits = ""; pinyinBuffer = ""; query = "" }
-                                                    "1", "0" -> { t9Digits = ""; if (query.length < 32) query += digit }
-                                                    else -> if (t9Digits.length < 18) t9Digits += digit
+                        if (imeMode) {
+                            val isDarkTheme = p.isDark
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .background(p.surfaceElevated, RoundedCornerShape(10.dp))
+                                    .border(2.dp, p.pink, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                AndroidView(
+                                    factory = { c ->
+                                        android.widget.EditText(c).apply {
+                                            setText(query)
+                                            setSelection(text?.length ?: 0)
+                                            hint = "输入关键词，按搜索/回车开始"
+                                            setSingleLine(true)
+                                            textSize = 14f
+                                            setTextColor(if (isDarkTheme) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#141518"))
+                                            setHintTextColor(android.graphics.Color.parseColor("#8892A4"))
+                                            background = null
+                                            includeFontPadding = false
+                                            setPadding(4, 0, 4, 0)
+                                            gravity = android.view.Gravity.CENTER_VERTICAL
+                                            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                                            addTextChangedListener(object : android.text.TextWatcher {
+                                                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                                                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                                                    val v = s?.toString().orEmpty().take(32)
+                                                    if (v != query) query = v
                                                 }
-                                            },
-                                            modifier = Modifier.weight(1f).height(46.dp),
-                                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                                            colors = ClickableSurfaceDefaults.colors(
-                                                containerColor = p.surfaceElevated,
-                                                focusedContainerColor = p.pink,
-                                                pressedContainerColor = p.pink,
-                                                contentColor = p.textPrimary,
-                                                focusedContentColor = Color.White
-                                            ),
-                                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)
-                                        ) {
-                                            Column(
-                                                Modifier.fillMaxSize(),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center
-                                            ) {
-                                                Text(digit, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                                Text(letters, fontSize = 10.sp)
+                                                override fun afterTextChanged(s: android.text.Editable?) {}
+                                            })
+                                            setOnEditorActionListener { _, actionId, event ->
+                                                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
+                                                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                                                    (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+                                                ) {
+                                                    doSearch(text?.toString()); true
+                                                } else false
+                                            }
+                                            setOnKeyListener { _, keyCode, event ->
+                                                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                                    exitImeMode(); true
+                                                } else false
+                                            }
+                                            post {
+                                                requestFocus()
+                                                val imm = c.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                                imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
                                             }
                                         }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        val qwertyRows = remember {
-                            listOf(
-                                listOf("A", "B", "C", "D", "E", "F"),
-                                listOf("G", "H", "I", "J", "K", "L"),
-                                listOf("M", "N", "O", "P", "Q", "R"),
-                                listOf("S", "T", "U", "V", "W", "X"),
-                                listOf("Y", "Z", "1", "2", "3", "4"),
-                                listOf("5", "6", "7", "8", "9", "0")
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            qwertyRows.forEach { rowKeys ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    rowKeys.forEach { k ->
-                                        Surface(
-                                            onClick = { if (k[0].isLetter()) { if (pinyinBuffer.length < 18) pinyinBuffer += k.lowercase() } else { if (pinyinBuffer.isNotEmpty()) { query = (query + pinyinBuffer).take(32); pinyinBuffer = "" }; if (query.length < 32) query += k } },
-                                            modifier = Modifier.weight(1f).height(34.dp),
-                                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(7.dp)),
-                                            colors = ClickableSurfaceDefaults.colors(
-                                                containerColor = p.surfaceElevated,
-                                                focusedContainerColor = p.pink,
-                                                pressedContainerColor = p.pink,
-                                                contentColor = p.textPrimary,
-                                                focusedContentColor = Color.White
-                                            ),
-                                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
-                                        ) {
-                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                Text(k, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                            }
+                                    },
+                                    update = { et ->
+                                        if (et.text?.toString() != query) {
+                                            et.setText(query); et.setSelection(query.length)
                                         }
-                                    }
-                                }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                                )
                             }
-                        }
-                    }
-                    OndaFocusPill("返回首页", modifier = Modifier.fillMaxWidth()) { onDismiss() }
-                }
-
-                // Right column: Instant Suggestions + Search History + Bilibili Hot Searches
-                Column(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .background(p.surface, RoundedCornerShape(16.dp)).border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-
-
-                    if (suggestions.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("B 站实时联想（点击直接搜索）", color = p.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(suggestions.size) { i ->
-                                    val sg = suggestions[i]
-                                    OndaFocusPill(sg) { doSearch(sg, SearchFilterTab.VIDEO) }
-                                }
-                            }
-                        }
-                    }
-
-                    if (settings.searchHistory.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("搜索历史", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                OndaFocusPill("清空历史") { app.preferences.update { it.copy(searchHistory = emptyList()) } }
-                            }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(settings.searchHistory.size) { i ->
-                                    val h = settings.searchHistory[i]
-                                    OndaFocusPill(h) { doSearch(h, SearchFilterTab.VIDEO) }
-                                }
-                            }
-                        }
-                    }
-
-                    Text("哔哩哔哩热搜", color = p.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        itemsIndexed(hotWords) { i, hw ->
-                            var f by remember { mutableStateOf(false) }
-                            val mod = if (i == 0) Modifier.focusRequester(firstHotFocus) else Modifier
-                            Row(
-                                mod.fillMaxWidth()
-                                    .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(10.dp))
-                                    .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(10.dp))
-                                    .onFocusChanged { f = it.isFocused }
+                        } else {
+                            var boxFocused by remember { mutableStateOf(false) }
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .background(if (boxFocused) p.pink.copy(alpha = 0.14f) else p.surfaceElevated, RoundedCornerShape(10.dp))
+                                    .border(if (boxFocused) 2.dp else 1.dp, if (boxFocused) p.pink else p.border, RoundedCornerShape(10.dp))
+                                    .onFocusChanged { boxFocused = it.isFocused }
                                     .focusable()
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                            doSearch(hw, SearchFilterTab.VIDEO); true
+                                            enterImeMode(); true
                                         } else false
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
                                 Text(
-                                    "${i + 1}",
-                                    color = if (f) Color.White else if (i < 3) p.pink else p.textSecondary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                    text = if (query.isBlank()) "输首字母如 FRXXZ 或右侧扫码" else query,
+                                    color = if (query.isBlank()) p.textSecondary else p.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Text(hw, color = if (f) Color.White else p.textPrimary, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OndaFocusPill("搜索", active = true, modifier = Modifier.weight(1f).focusRequester(searchBtnFocus)) {
+                                if (query.isBlank()) enterImeMode() else doSearch(query)
+                            }
+                            OndaFocusPill(if (useNineKey) "全键" else "九宫格", modifier = Modifier.weight(0.95f)) {
+                                useNineKey = !useNineKey
+                                crossWheelKey = null
+                            }
+                            OndaFocusPill("退格", modifier = Modifier.weight(0.75f)) {
+                                if (query.isNotEmpty()) query = query.dropLast(1)
+                            }
+                            OndaFocusPill("清空", modifier = Modifier.weight(0.75f)) {
+                                query = ""
+                            }
+                        }
+
+                        if (useNineKey) {
+                            val wheelRows = remember {
+                                listOf(
+                                    listOf("1" to "", "2" to "ABC", "3" to "DEF"),
+                                    listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
+                                    listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
+                                    listOf("0" to "", "退格" to "DEL", "清空" to "CLR")
+                                )
+                            }
+                            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                wheelRows.forEach { rKeys ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        rKeys.forEach { (digit, letters) ->
+                                            val req = remember(digit) { nineKeyFocusMap.getOrPut(digit) { FocusRequester() } }
+                                            Surface(
+                                                onClick = {
+                                                    when (digit) {
+                                                        "退格" -> if (query.isNotEmpty()) query = query.dropLast(1)
+                                                        "清空" -> query = ""
+                                                        "1", "0" -> if (query.length < 32) query += digit
+                                                        else -> {
+                                                            lastWheelDigit = digit
+                                                            crossWheelKey = digit to letters
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f).height(50.dp).focusRequester(req),
+                                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                                                colors = ClickableSurfaceDefaults.colors(
+                                                    containerColor = p.surfaceElevated,
+                                                    focusedContainerColor = p.pink,
+                                                    pressedContainerColor = p.pink,
+                                                    contentColor = p.textPrimary,
+                                                    focusedContentColor = Color.White
+                                                ),
+                                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)
+                                            ) {
+                                                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                                    Text(digit, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                                    if (letters.isNotBlank()) Text(letters, fontSize = 10.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            val qwertyRows = remember {
+                                listOf(
+                                    listOf("A", "B", "C", "D", "E", "F"),
+                                    listOf("G", "H", "I", "J", "K", "L"),
+                                    listOf("M", "N", "O", "P", "Q", "R"),
+                                    listOf("S", "T", "U", "V", "W", "X"),
+                                    listOf("Y", "Z", "1", "2", "3", "4"),
+                                    listOf("5", "6", "7", "8", "9", "0")
+                                )
+                            }
+                            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                qwertyRows.forEach { rKeys ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        rKeys.forEach { k ->
+                                            Surface(
+                                                onClick = { if (query.length < 32) query += k },
+                                                modifier = Modifier.weight(1f).height(34.dp),
+                                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(7.dp)),
+                                                colors = ClickableSurfaceDefaults.colors(
+                                                    containerColor = p.surfaceElevated,
+                                                    focusedContainerColor = p.pink,
+                                                    pressedContainerColor = p.pink,
+                                                    contentColor = p.textPrimary,
+                                                    focusedContentColor = Color.White
+                                                ),
+                                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
+                                            ) {
+                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                    Text(k, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        OndaFocusPill("返回首页", modifier = Modifier.fillMaxWidth()) { onDismiss() }
+                    }
+
+                    val cw = crossWheelKey
+                    if (cw != null) {
+                        val (digit, letters) = cw
+                        val lUp = letters.getOrNull(0)?.toString().orEmpty()
+                        val lLeft = letters.getOrNull(1)?.toString().orEmpty()
+                        val lRight = letters.getOrNull(2)?.toString().orEmpty()
+                        val lDown = letters.getOrNull(3)?.toString().orEmpty()
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color(0x99080A10), RoundedCornerShape(18.dp))
+                                .focusRequester(crossWheelFocus)
+                                .focusable()
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown) {
+                                        val picked = when (ev.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_UP -> lUp
+                                            KeyEvent.KEYCODE_DPAD_LEFT -> lLeft
+                                            KeyEvent.KEYCODE_DPAD_RIGHT -> lRight
+                                            KeyEvent.KEYCODE_DPAD_DOWN -> lDown
+                                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> digit
+                                            KeyEvent.KEYCODE_BACK -> { crossWheelKey = null; return@onPreviewKeyEvent true }
+                                            else -> ""
+                                        }
+                                        if (picked.isNotBlank()) {
+                                            if (query.length < 32) query += picked
+                                            crossWheelKey = null
+                                        }
+                                        true
+                                    } else false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                Modifier
+                                    .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = true, focused = true)
+                                    .padding(18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("方向键选字母 · 确认输 $digit", color = Color(0xBBFFFFFF), fontSize = 11.sp)
+                                Box(Modifier.size(44.dp).background(p.pink, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                    Text(lUp, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(44.dp).background(p.pink, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                        Text(lLeft, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Box(Modifier.size(44.dp).background(Color(0x33FFFFFF), RoundedCornerShape(10.dp)).border(1.dp, Color.White, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                        Text(digit, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Box(Modifier.size(44.dp).background(p.pink, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                        Text(lRight, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (lDown.isNotBlank()) {
+                                    Box(Modifier.size(44.dp).background(p.pink, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                        Text(lDown, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = p.isDark)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val liveList = if (suggestions.isNotEmpty()) suggestions else localMatches
+                    if (query.isNotBlank() && liveList.isNotEmpty()) {
+                        Text("首字母 / 实时联想（点选直接搜索）", color = p.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
+                            itemsIndexed(liveList) { i, sg ->
+                                var f by remember { mutableStateOf(false) }
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .let { if (i == 0) it.focusRequester(firstSuggestFocus) else it }
+                                        .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(10.dp))
+                                        .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(10.dp))
+                                        .onFocusChanged { f = it.isFocused }
+                                        .focusable()
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                                doSearch(sg, SearchFilterTab.VIDEO); true
+                                            } else false
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(sg, color = if (f) Color.White else p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Text("搜索 ›", color = if (f) Color.White else p.textSecondary, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    } else {
+                        if (settings.searchHistory.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("搜索历史", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    OndaFocusPill("清空") { app.preferences.update { it.copy(searchHistory = emptyList()) } }
+                                }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(settings.searchHistory.size) { i ->
+                                        val h = settings.searchHistory[i]
+                                        OndaFocusPill(h) { doSearch(h, SearchFilterTab.VIDEO) }
+                                    }
+                                }
+                            }
+                        }
+                        Text("B 站热搜榜", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                            itemsIndexed(hotWords) { i, hw ->
+                                var f by remember { mutableStateOf(false) }
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .let { if (i == 0) it.focusRequester(firstHotFocus) else it }
+                                        .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(10.dp))
+                                        .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(10.dp))
+                                        .onFocusChanged { f = it.isFocused }
+                                        .focusable()
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                                doSearch(hw, SearchFilterTab.VIDEO); true
+                                            } else false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("${i + 1}", color = if (f) Color.White else if (i < 3) p.pink else p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text(hw, color = if (f) Color.White else p.textPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    Modifier.width(214.dp).fillMaxHeight()
+                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = p.isDark)
+                        .padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("手机扫码秒输", color = p.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text("微信扫一扫，直接用手机输入法/语音发到电视", color = p.textSecondary, fontSize = 11.sp, lineHeight = 15.sp)
+                    Spacer(Modifier.height(12.dp))
+                    val qr = lanSearchQr
+                    if (qr != null) {
+                        Box(Modifier.size(164.dp).background(Color.White, RoundedCornerShape(14.dp)).padding(8.dp)) {
+                            Image(bitmap = qr, contentDescription = "扫码搜索", modifier = Modifier.fillMaxSize())
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(lanSearchUrl.orEmpty().removePrefix("http://"), color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        Text("需连接局域网 Wi-Fi", color = p.textSecondary, fontSize = 11.sp)
                     }
                 }
             }
