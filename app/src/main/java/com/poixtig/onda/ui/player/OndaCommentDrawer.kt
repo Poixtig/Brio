@@ -163,17 +163,25 @@ fun OndaCommentDrawer(
             total > 0 && last >= total - 5
         }
     }
-    LaunchedEffect(nearBottom, flatRows.size) {
+    LaunchedEffect(nearBottom, page, hasMore, loading) {
         if (nearBottom && hasMore && !loading && !loadingMore && aid > 0L) {
             loadingMore = true
             val next = page + 1
             try {
+                delay(200L)
                 app.apiClient.fetchVideoComments(aid, next).onSuccess { more ->
                     val seen = comments.map { it.rpid }.toHashSet()
                     val fresh = more.filter { it.rpid !in seen }
-                    if (fresh.isNotEmpty()) { comments = comments + fresh; page = next } else hasMore = false
+                    if (fresh.isNotEmpty()) {
+                        comments = comments + fresh
+                        page = next
+                    } else {
+                        hasMore = false
+                    }
                 }
-            } finally { loadingMore = false }
+            } finally {
+                loadingMore = false
+            }
         }
     }
 

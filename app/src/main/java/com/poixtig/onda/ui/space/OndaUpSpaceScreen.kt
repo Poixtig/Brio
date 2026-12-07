@@ -124,12 +124,28 @@ fun OndaUpSpaceScreen(
         upState.loading = true; upState.err = null; upState.page = 1; upState.hasMore = true; upState.videos = emptyList()
         app.apiClient.fetchUpVideos(upState.mid, 1, upState.sortOrder.apiKey, upState.totalCount)
             .onSuccess { (list, total) ->
-                upState.videos = list
-                upState.totalCount = total
+                var combined = list
+                var curPage = 1
+                var finalTotal = total
+                // If "oldest" hits a small trailing page (e.g. 144 % 20 = 4), immediately pull page 2 so the grid starts full!
+                if (upState.sortOrder == UpSortOrder.OLDEST && combined.size < 12 && combined.size < finalTotal) {
+                    app.apiClient.fetchUpVideos(upState.mid, 2, upState.sortOrder.apiKey, finalTotal).onSuccess { (more, t2) ->
+                        finalTotal = maxOf(finalTotal, t2)
+                        val seen = combined.map { it.bvid }.toHashSet()
+                        val fresh = more.filter { it.bvid !in seen }
+                        if (fresh.isNotEmpty()) {
+                            combined = combined + fresh
+                            curPage = 2
+                        }
+                    }
+                }
+                upState.videos = combined
+                upState.page = curPage
+                upState.totalCount = finalTotal
                 upState.loadedSortKey = sortKey
                 upState.lastClickedIndex = 0
-                if (list.size < 20) upState.hasMore = false
-                if (list.isEmpty()) upState.err = "该 UP 主暂无公开投稿"
+                upState.hasMore = combined.isNotEmpty() && (combined.size < finalTotal || (upState.sortOrder != UpSortOrder.OLDEST && list.size >= 20))
+                if (combined.isEmpty()) upState.err = "该 UP 主暂无公开投稿"
             }
             .onFailure { upState.err = it.message ?: "加载投稿失败"; upState.hasMore = false }
         upState.loading = false
@@ -145,11 +161,16 @@ fun OndaUpSpaceScreen(
         scope.launch {
             try {
                 app.apiClient.fetchUpVideos(upState.mid, next, curOrder, upState.totalCount).onSuccess { (more, total) ->
-                    upState.totalCount = total
+                    upState.totalCount = maxOf(upState.totalCount, total)
                     val seen = upState.videos.map { it.bvid }.toHashSet()
                     val fresh = more.filter { it.bvid !in seen }
-                    if (fresh.isNotEmpty()) { upState.videos = upState.videos + fresh; upState.page = next }
-                    else upState.hasMore = false
+                    if (fresh.isNotEmpty()) {
+                        upState.videos = upState.videos + fresh
+                        upState.page = next
+                        upState.hasMore = upState.videos.size < upState.totalCount
+                    } else {
+                        upState.hasMore = false
+                    }
                 }
             } finally {
                 upState.loadingMore = false

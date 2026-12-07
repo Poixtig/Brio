@@ -513,16 +513,7 @@ fun OndaPlayerScreen(
             }
         }
 
-        // Auto-append recommend feed only for normal UGC feeds (never hijack PGC anime or Collection queues!)
-        if (!card.isPgc && detail?.ugcSeasonEpisodes.isNullOrEmpty() && queue.size - currentIdx <= 3) {
-            scope.launch {
-                val more = app.apiClient.fetchRecommend(rcmdFreshIdx++).getOrDefault(emptyList())
-                if (more.isNotEmpty()) {
-                    val existing = queue.map { it.bvid }.toHashSet()
-                    queue = queue + more.filter { it.bvid !in existing }
-                }
-            }
-        }
+
     }
 
     // Sync danmaku config & 15s cloud heartbeat
