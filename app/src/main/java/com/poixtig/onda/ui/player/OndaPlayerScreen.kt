@@ -367,6 +367,7 @@ fun OndaPlayerScreen(
         seekPreviewMs = -1L
         relatedVideos = emptyList()
         liked = false; coinCount = 0; favoured = false
+        disliked = card.bvid.isNotBlank() && (card.bvid in app.preferences.settings.value.dislikedBvids)
 
         liveDanmakuList = emptyList()
         if (card.isLive && card.liveRoomId > 0L) {
@@ -1230,7 +1231,7 @@ fun OndaPlayerScreen(
                                 val nextLike = !liked
                                 scope.launch {
                                     app.apiClient.likeVideo(bvid, nextLike)
-                                        .onSuccess { liked = nextLike; if (nextLike) disliked = false; showToast(if (nextLike) "已点赞" else "已取消点赞") }
+                                        .onSuccess { liked = nextLike; if (nextLike) { disliked = false; app.preferences.update { st -> st.copy(dislikedBvids = st.dislikedBvids.filter { it != bvid }) } }; showToast(if (nextLike) "已点赞" else "已取消点赞") }
                                         .onFailure { showToast(it.message ?: "操作失败") }
                                 }
                             }
@@ -1637,7 +1638,7 @@ fun OndaPlayerScreen(
                                         val nextLike = !liked
                                         scope.launch {
                                             app.apiClient.likeVideo(bvid, nextLike)
-                                                .onSuccess { liked = nextLike; if (nextLike) disliked = false; showToast(if (nextLike) "已点赞" else "已取消点赞") }
+                                                .onSuccess { liked = nextLike; if (nextLike) { disliked = false; app.preferences.update { st -> st.copy(dislikedBvids = st.dislikedBvids.filter { it != bvid }) } }; showToast(if (nextLike) "已点赞" else "已取消点赞") }
                                                 .onFailure { showToast(it.message ?: "操作失败") }
                                         }
                                     }
@@ -1648,7 +1649,7 @@ fun OndaPlayerScreen(
                                         val nextDislike = !disliked
                                         scope.launch {
                                             app.apiClient.dislikeVideo(bvid, nextDislike)
-                                                .onSuccess { disliked = nextDislike; if (nextDislike) liked = false; showToast(if (nextDislike) "已点踩" else "已取消点踩") }
+                                                .onSuccess { disliked = nextDislike; if (nextDislike) liked = false; app.preferences.update { st -> st.copy(dislikedBvids = if (nextDislike) (listOf(bvid) + st.dislikedBvids.filter { it != bvid }).take(120) else st.dislikedBvids.filter { it != bvid }) }; showToast(if (nextDislike) "已点踩" else "已取消点踩") }
                                                 .onFailure { showToast(it.message ?: "点踩失败") }
                                         }
                                     }

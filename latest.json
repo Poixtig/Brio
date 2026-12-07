@@ -1,7 +1,8 @@
 {
-  "versionName": "1.1.1",
-  "versionCode": 38,
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.1/Onda-v1.1.1-armeabi-v7a-release.apk",
-  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.1",
-  "notes": "Onda v1.1.1：根治搜索页因未挂载列表调用 scrollToItem(0) 导致的永久加载卡死 Bug，并升级原生 EditText 中文输入与三层搜索容错；修正版权视频选集区间显示；新增“推荐/热门/分区”再按 OK 清缓存刷新；修复热门与分区仅加载两页的分页停滞并扩容至每页 30 条。"
+  "versionName": "1.1.2",
+  "versionCode": 39,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.2/Onda-v1.1.2-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.2/Onda-v1.1.2-armeabi-v7a-release.apk",
+  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.2",
+  "notes": "Onda v1.1.2：搜索联想移至键盘正上方支持直接打拼音选汉字、修复搜索框文字裁切；点踩状态本地持久化并在切视频时自动重置；版权选集区间与实际集数严格 1:1 对齐并精准落焦；移除「我的」栏目重复用户卡片；修复应用内在线更新检测（兼容 apkUrl 字段）。"
 }

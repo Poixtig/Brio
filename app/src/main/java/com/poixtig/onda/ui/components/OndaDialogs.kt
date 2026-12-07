@@ -417,7 +417,7 @@ fun OndaSearchOverlay(
             suggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(260L)
+        delay(160L)
         suggestions = app.apiClient.fetchSearchSuggest(clean).getOrDefault(emptyList())
     }
 
@@ -442,7 +442,7 @@ fun OndaSearchOverlay(
             // ================= STAGE 1: Clean Search Input + Suggestions + Hot & History =================
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(
-                    Modifier.fillMaxHeight().fillMaxWidth(0.38f)
+                    Modifier.fillMaxHeight().fillMaxWidth(0.46f)
                         .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = p.isDark).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -470,6 +470,9 @@ fun OndaSearchOverlay(
                                         setTextColor(if (isDarkTheme) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#141518"))
                                         setHintTextColor(android.graphics.Color.parseColor("#8892A4"))
                                         background = null
+                                        includeFontPadding = false
+                                        setPadding(4, 0, 4, 0)
+                                        gravity = android.view.Gravity.CENTER_VERTICAL
                                         imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
                                         addTextChangedListener(object : android.text.TextWatcher {
                                             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -506,7 +509,7 @@ fun OndaSearchOverlay(
                                         et.setSelection(query.length)
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth().height(34.dp)
+                                modifier = Modifier.fillMaxWidth().height(42.dp)
                             )
                         }
                     } else {
@@ -539,6 +542,23 @@ fun OndaSearchOverlay(
                         OndaFocusPill("中文输入", modifier = Modifier.weight(1f)) { enterImeMode() }
                         OndaFocusPill("退格", modifier = Modifier.weight(0.75f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
                         OndaFocusPill("清空", modifier = Modifier.weight(0.75f)) { query = "" }
+                    }
+
+                    // Live Pinyin -> Chinese & Search Suggestions directly above the keyboard (1 UP-press reach!)
+                    if (suggestions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("拼音 / 联想候选（点选即搜）", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(suggestions.size) { i ->
+                                    val sg = suggestions[i]
+                                    OndaFocusPill(
+                                        sg,
+                                        active = (i == 0),
+                                        modifier = if (i == 0) Modifier.focusRequester(firstSuggestFocus) else Modifier
+                                    ) { doSearch(sg, SearchFilterTab.VIDEO) }
+                                }
+                            }
+                        }
                     }
 
                     LazyVerticalGrid(
@@ -574,20 +594,7 @@ fun OndaSearchOverlay(
                         .background(p.surface, RoundedCornerShape(16.dp)).border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (suggestions.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("搜索联想", color = p.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(suggestions.size) { i ->
-                                    val sg = suggestions[i]
-                                    OndaFocusPill(
-                                        sg,
-                                        modifier = if (i == 0) Modifier.focusRequester(firstSuggestFocus) else Modifier
-                                    ) { doSearch(sg, SearchFilterTab.VIDEO) }
-                                }
-                            }
-                        }
-                    }
+
 
                     if (settings.searchHistory.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

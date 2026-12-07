@@ -190,11 +190,13 @@ fun OndaPgcDetailScreen(
                 LaunchedEffect(pendingJumpEpIdx) {
                     val target = pendingJumpEpIdx ?: return@LaunchedEffect
                     val safeTarget = target.coerceIn(0, (mainEpisodes.size - 1).coerceAtLeast(0))
-                    runCatching { mainEpRowState.scrollToItem(safeTarget) }
-                    kotlinx.coroutines.delay(70L)
+                    runCatching { mainEpRowState.scrollToItem(safeTarget, scrollOffset = 0) }
+                    kotlinx.coroutines.delay(90L)
+                    runCatching { mainEpRowState.scrollToItem(safeTarget, scrollOffset = 0) }
+                    kotlinx.coroutines.delay(40L)
                     val ok = runCatching { epFocusMap[safeTarget]?.requestFocus(); true }.getOrDefault(false)
                     if (!ok) {
-                        kotlinx.coroutines.delay(80L)
+                        kotlinx.coroutines.delay(100L)
                         runCatching { epFocusMap[safeTarget]?.requestFocus() }
                     }
                     pendingJumpEpIdx = null
@@ -281,10 +283,20 @@ fun OndaPgcDetailScreen(
                                     items(chunkCount) { cIdx ->
                                         val startIdxChunk = cIdx * chunkSize
                                         val endIdxChunk = ((cIdx + 1) * chunkSize - 1).coerceAtMost(mainEpisodes.size - 1)
-                                        val rangeLabel = if (startIdxChunk >= endIdxChunk) {
-                                            "第 ${startIdxChunk + 1} 集"
+                                        fun shortEpTag(idx: Int): String {
+                                            val raw = mainEpisodes.getOrNull(idx)?.title?.trim().orEmpty()
+                                            if (raw.isEmpty()) return "${idx + 1}"
+                                            if (raw.length <= 6 && raw.all { it.isDigit() || it == '.' }) return raw
+                                            val m = Regex("第\s*(\d+(?:\.\d+)?)").find(raw)
+                                            if (m != null) return m.groupValues[1]
+                                            return if (raw.length <= 6) raw else "${idx + 1}"
+                                        }
+                                        val sTag = shortEpTag(startIdxChunk)
+                                        val eTag = shortEpTag(endIdxChunk)
+                                        val rangeLabel = if (startIdxChunk >= endIdxChunk || sTag == eTag) {
+                                            if (sTag.all { it.isDigit() || it == '.' }) "第 $sTag 集" else sTag
                                         } else {
-                                            "${startIdxChunk + 1}-${endIdxChunk + 1}"
+                                            "$sTag-$eTag"
                                         }
                                         val mod = if (cIdx == safeChunk) Modifier.focusRequester(rangeBarFocus) else Modifier
                                         OndaFocusPill(rangeLabel, active = (cIdx == safeChunk), modifier = mod) {

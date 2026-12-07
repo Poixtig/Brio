@@ -59,7 +59,7 @@ object OndaUpdater {
                     val busted = "$RAW_URL?t=${System.currentTimeMillis()}"
                     val url = if (prefix.isEmpty()) busted else "$prefix$busted"
                     val res = runCatching {
-                        val req = Request.Builder().url(url).get().header("User-Agent", "Onda/${BuildConfig.VERSION_NAME}").build()
+                        val req = Request.Builder().url(url).get().header("User-Agent", "Onda/${BuildConfig.VERSION_NAME}").header("Cache-Control", "no-cache").build()
                         quick.newCall(req).execute().use { resp ->
                             if (!resp.isSuccessful) error("HTTP ${resp.code}")
                             val obj = JSONObject(resp.body?.string().orEmpty())
@@ -67,7 +67,7 @@ object OndaUpdater {
                             val ver = obj.optString("versionName").ifBlank { obj.optString("version") }.trim()
                             if (code <= 0 || ver.isBlank()) error("invalid latest.json")
                             val notes = obj.optString("notes").ifBlank { "包含体验优化与问题修复" }
-                            val apkUrl = obj.optString("apkUrl").orEmpty()
+                            val apkUrl = obj.optString("apkUrl").ifBlank { obj.optString("downloadUrl") }.trim()
                             lastFastPrefix = prefix
                             if (wonOnce.compareAndSet(false, true)) OndaDiagnostics.log("Update", "Winner=$label remote=$ver($code) local=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
                             if (code > BuildConfig.VERSION_CODE && apkUrl.isNotBlank()) {
@@ -114,7 +114,7 @@ object OndaUpdater {
             val url = if (prefix.isEmpty()) info.apkUrl else "$prefix${info.apkUrl}"
             val r = runCatching {
                 OndaDiagnostics.log("Update", "Downloading via ${prefix.ifBlank { "direct" }}")
-                val req = Request.Builder().url(url).get().header("User-Agent", "Onda/${BuildConfig.VERSION_NAME}").build()
+                val req = Request.Builder().url(url).get().header("User-Agent", "Onda/${BuildConfig.VERSION_NAME}").header("Cache-Control", "no-cache").build()
                 dlClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
                     val body = resp.body ?: error("empty body")

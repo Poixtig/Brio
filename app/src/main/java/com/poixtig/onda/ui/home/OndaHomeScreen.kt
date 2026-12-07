@@ -366,7 +366,9 @@ fun OndaHomeScreen(
         }
     }
     LaunchedEffect(nearBottom, homeState.items.size, homeState.pgcItems.size, homeState.loadingMore, homeState.loading, homeState.hasMore) {
-        if (nearBottom && supportsPaging() && homeState.hasMore && !homeState.loading && !homeState.loadingMore) {
+        val curCount = if (isPosterGrid) homeState.pgcItems.size else homeState.items.size
+        if (nearBottom && curCount < 300 && supportsPaging() && homeState.hasMore && !homeState.loading && !homeState.loadingMore) {
+            delay(350L)
             fetchPage(homeState.pageNum + 1, isLoadMore = true)
         }
     }
@@ -611,31 +613,6 @@ fun OndaHomeScreen(
             }
             HomeTab.MINE -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Personal Account Info Strip when logged in
-                    if (settings.isLoggedIn) {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .background(p.surface, RoundedCornerShape(12.dp))
-                                .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (selfAvatarUrl.isNotBlank()) {
-                                    val avReq = remember(selfAvatarUrl) {
-                                        ImageRequest.Builder(ctx).data(selfAvatarUrl).size(96, 96).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
-                                    }
-                                    AsyncImage(model = avReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(34.dp).clip(CircleShape))
-                                }
-                                Column {
-                                    Text(settings.nickname.ifBlank { "B站用户" }, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    Text("UID: ${settings.dedeUserId}", color = p.textSecondary, fontSize = 11.sp)
-                                }
-                            }
-                            OndaFocusPill("切换账号") { onOpenLogin() }
-                        }
-                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         MineSubTab.values().forEachIndexed { i, sub ->
                             OndaFocusPill(
