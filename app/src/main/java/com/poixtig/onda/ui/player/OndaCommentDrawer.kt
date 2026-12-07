@@ -42,6 +42,7 @@ import com.poixtig.onda.OndaApp
 import com.poixtig.onda.data.api.BiliCommentEmote
 import com.poixtig.onda.data.api.BiliCommentItem
 import com.poixtig.onda.ui.components.formatPubDate
+import com.poixtig.onda.ui.components.OndaFocusPill
 import com.poixtig.onda.ui.components.tvOsGlassSurface
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import kotlinx.coroutines.delay
@@ -65,11 +66,12 @@ private sealed interface CommentRow {
     }
     data class LoadMoreSub(
         val parentRpid: Long,
-        val loadedCount: Int,
+        val currentPage: Int,
+        val totalPages: Int,
         val totalCount: Int,
         val isLoading: Boolean
     ) : CommentRow {
-        override val rowKey: String = "more_$parentRpid"
+        override val rowKey: String = "pager_$parentRpid"
     }
 }
 
@@ -99,13 +101,19 @@ fun OndaCommentDrawer(
     // Expanded sub-replies map: parentRpid -> list of loaded replies
     var expandedReplies by remember { mutableStateOf<Map<Long, List<BiliCommentItem>>>(emptyMap()) }
     var replyPages by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
+    var replyTotals by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var loadingReplyId by remember { mutableLongStateOf(0L) }
+    var pagePickerRpid by remember { mutableLongStateOf(0L) }
+    val pagePickerActiveFocus = remember { FocusRequester() }
+    val pageTriggerFocusMap = remember { mutableMapOf<Long, FocusRequester>() }
 
     LaunchedEffect(aid) {
         if (aid <= 0L) { loading = false; err = "暂无评论数据"; return@LaunchedEffect }
         loading = true; err = null; page = 1; hasMore = true
         expandedReplies = emptyMap()
         replyPages = emptyMap()
+        replyTotals = emptyMap()
+        pagePickerRpid = 0L
         app.apiClient.fetchVideoComments(aid, 1)
             .onSuccess { comments = it; if (it.size < 15) hasMore = false }
             .onFailure { err = it.message ?: "评论加载失败"; hasMore = false }
@@ -115,7 +123,7 @@ fun OndaCommentDrawer(
     }
 
     // Flatten root comments + expanded sub-replies into 1-by-1 focusable LazyColumn rows!
-    val flatRows by remember(comments, expandedReplies, loadingReplyId) {
+    val flatRows by remember(comments, expandedReplies, replyPages, replyTotals, loadingReplyId) {
         derivedStateOf {
             val out = ArrayList<CommentRow>(comments.size + 16)
             for (c in comments) {
@@ -126,9 +134,10 @@ fun OndaCommentDrawer(
                     subs.forEachIndexed { si, rep ->
                         out.add(CommentRow.SubReply(c.rpid, rep, si))
                     }
-                    if (c.replyCount > subs.size) {
-                        out.add(CommentRow.LoadMoreSub(c.rpid, subs.size, c.replyCount, loadingReplyId == c.rpid))
-                    }
+                    val total = maxOf(c.replyCount, replyTotals[c.rpid] ?: subs.size)
+                    val totalPages = ((total + 9) / 10).coerceAtLeast(1)
+                    val curPage = (replyPages[c.rpid] ?: 1).coerceIn(1, totalPages)
+                    out.add(CommentRow.LoadMoreSub(c.rpid, curPage, totalPages, total, loadingReplyId == c.rpid))
                 }
             }
             out
@@ -139,8 +148,8 @@ fun OndaCommentDrawer(
         val parentId = pendingExpandParentRpid
         if (parentId == 0L || loadingReplyId == parentId) return@LaunchedEffect
         val subs = expandedReplies[parentId].orEmpty()
-        if (subs.size > pendingExpandPrevCount) {
-            val targetReply = subs[pendingExpandPrevCount]
+        if (subs.isNotEmpty()) {
+            val targetReply = subs.first()
             val rowIdx = flatRows.indexOfFirst { it is CommentRow.SubReply && it.reply.rpid == targetReply.rpid }
             if (rowIdx >= 0) {
                 val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == rowIdx }
@@ -185,43 +194,53 @@ fun OndaCommentDrawer(
         }
     }
 
-    fun toggleSubReplies(c: BiliCommentItem) {
-        if (c.replyCount <= 0) return
-        if (expandedReplies.containsKey(c.rpid)) {
-            expandedReplies = expandedReplies - c.rpid
-            replyPages = replyPages - c.rpid
-        } else if (loadingReplyId != c.rpid) {
-            loadingReplyId = c.rpid
-            scope.launch {
-                val reps = app.apiClient.fetchCommentReplies(aid, c.rpid, 1).getOrDefault(emptyList())
-                expandedReplies = expandedReplies + (c.rpid to reps)
-                replyPages = replyPages + (c.rpid to 1)
-                loadingReplyId = 0L
+    fun loadSubReplyPage(parentRpid: Long, targetPage: Int, focusFirst: Boolean = true) {
+        if (loadingReplyId == parentRpid) return
+        val safePage = targetPage.coerceAtLeast(1)
+        loadingReplyId = parentRpid
+        if (focusFirst) {
+            pendingExpandParentRpid = parentRpid
+            pendingExpandPrevCount = 0
+        }
+        scope.launch {
+            app.apiClient.fetchCommentRepliesPaged(aid, parentRpid, safePage).onSuccess { (reps, totalCnt) ->
+                expandedReplies = expandedReplies + (parentRpid to reps)
+                replyPages = replyPages + (parentRpid to safePage)
+                if (totalCnt > 0) replyTotals = replyTotals + (parentRpid to totalCnt)
             }
+            loadingReplyId = 0L
         }
     }
 
-    fun loadMoreSubReplies(parentRpid: Long) {
-        if (loadingReplyId == parentRpid) return
-        val curList = expandedReplies[parentRpid].orEmpty()
-        val nextP = (replyPages[parentRpid] ?: 1) + 1
-        loadingReplyId = parentRpid
-        scope.launch {
-            val more = app.apiClient.fetchCommentReplies(aid, parentRpid, nextP).getOrDefault(emptyList())
-            val seen = curList.map { it.rpid }.toHashSet()
-            val fresh = more.filter { it.rpid !in seen }
-            if (fresh.isNotEmpty()) {
-                expandedReplies = expandedReplies + (parentRpid to (curList + fresh))
-                replyPages = replyPages + (parentRpid to nextP)
-            }
-            loadingReplyId = 0L
+    fun collapseSubReplies(parentRpid: Long) {
+        expandedReplies = expandedReplies - parentRpid
+        replyPages = replyPages - parentRpid
+        replyTotals = replyTotals - parentRpid
+        if (pagePickerRpid == parentRpid) pagePickerRpid = 0L
+    }
+
+    fun toggleSubReplies(c: BiliCommentItem) {
+        if (c.replyCount <= 0) return
+        if (expandedReplies.containsKey(c.rpid)) {
+            collapseSubReplies(c.rpid)
+        } else {
+            loadSubReplyPage(c.rpid, 1, focusFirst = true)
         }
     }
 
     Box(
         Modifier.fillMaxSize()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT)) {
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (pagePickerRpid != 0L) {
+                        val backRpid = pagePickerRpid
+                        pagePickerRpid = 0L
+                        scope.launch { delay(50); runCatching { pageTriggerFocusMap[backRpid]?.requestFocus() } }
+                        true
+                    } else {
+                        onDismiss(); true
+                    }
+                } else if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && pagePickerRpid == 0L) {
                     onDismiss(); true
                 } else false
             }
@@ -399,25 +418,45 @@ fun OndaCommentDrawer(
                                 }
 
                                 is CommentRow.LoadMoreSub -> {
-                                    var focused by remember { mutableStateOf(false) }
-                                    Box(
-                                        Modifier.fillMaxWidth().padding(start = 34.dp)
-                                            .onFocusChanged { focused = it.isFocused }
-                                            .focusable()
-                                            .onPreviewKeyEvent { ev ->
-                                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                                    pendingExpandParentRpid = row.parentRpid
-                                                    pendingExpandPrevCount = row.loadedCount
-                                                    loadMoreSubReplies(row.parentRpid); true
-                                                } else false
-                                            }
-                                            .background(if (focused) p.pink else Color(0x16FFFFFF), RoundedCornerShape(8.dp))
-                                            .border(1.dp, if (focused) p.pink else Color(0x24FFFFFF), RoundedCornerShape(8.dp))
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                                        contentAlignment = Alignment.Center
+                                    val triggerReq = remember(row.parentRpid) { pageTriggerFocusMap.getOrPut(row.parentRpid) { FocusRequester() } }
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(start = 34.dp, top = 2.dp, bottom = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        val txt = if (row.isLoading) "正在加载更多回复..." else "展开更多回复 (${row.loadedCount}/${row.totalCount}) ▾"
-                                        Text(txt, color = if (focused) Color.White else p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                        if (row.isLoading) {
+                                            Text("正在翻页加载...", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                        } else {
+                                            if (row.currentPage > 1) {
+                                                OndaFocusPill("上一页") {
+                                                    loadSubReplyPage(row.parentRpid, row.currentPage - 1, focusFirst = true)
+                                                }
+                                            }
+                                            if (row.totalPages >= 3) {
+                                                OndaFocusPill(
+                                                    "${row.currentPage}/${row.totalPages}页 ▾",
+                                                    active = true,
+                                                    modifier = Modifier.focusRequester(triggerReq)
+                                                ) {
+                                                    pagePickerRpid = row.parentRpid
+                                                }
+                                            } else if (row.totalPages == 2) {
+                                                Text(
+                                                    "第 ${row.currentPage}/2 页",
+                                                    color = Color(0xAAFFFFFF),
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                                )
+                                            }
+                                            if (row.currentPage < row.totalPages) {
+                                                OndaFocusPill("下一页") {
+                                                    loadSubReplyPage(row.parentRpid, row.currentPage + 1, focusFirst = true)
+                                                }
+                                            }
+                                            OndaFocusPill("收起") {
+                                                collapseSubReplies(row.parentRpid)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -426,6 +465,80 @@ fun OndaCommentDrawer(
                             item(key = "loading_more_comments", contentType = "footer") {
                                 Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                                     Text("加载更多评论...", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Progressive-disclosure Apple tvOS Frosted-Glass Sub-Reply Page Picker Modal
+        if (pagePickerRpid != 0L) {
+            val targetRpid = pagePickerRpid
+            val total = maxOf(
+                comments.firstOrNull { it.rpid == targetRpid }?.replyCount ?: 0,
+                replyTotals[targetRpid] ?: 10
+            )
+            val totalPages = ((total + 9) / 10).coerceAtLeast(1)
+            val curPage = (replyPages[targetRpid] ?: 1).coerceIn(1, totalPages)
+            LaunchedEffect(targetRpid) {
+                delay(60)
+                runCatching { pagePickerActiveFocus.requestFocus() }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.43f)
+                    .padding(14.dp)
+                    .background(Color(0x88000000), RoundedCornerShape(24.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth(0.88f)
+                        .heightIn(max = 420.dp)
+                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = true)
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("选择二级评论页码 (共 $totalPages 页)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("返回取消", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                    }
+                    if (totalPages > 15) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OndaFocusPill("跳到首页 (1)") {
+                                pagePickerRpid = 0L
+                                loadSubReplyPage(targetRpid, 1, focusFirst = true)
+                            }
+                            OndaFocusPill("跳到末页 ($totalPages)") {
+                                pagePickerRpid = 0L
+                                loadSubReplyPage(targetRpid, totalPages, focusFirst = true)
+                            }
+                        }
+                    }
+                    val pageRows = remember(totalPages) { (1..totalPages).chunked(5) }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(pageRows.size) { rIdx ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                pageRows[rIdx].forEach { pg ->
+                                    val isCur = (pg == curPage)
+                                    OndaFocusPill(
+                                        "$pg",
+                                        active = isCur,
+                                        modifier = Modifier.weight(1f).then(if (isCur) Modifier.focusRequester(pagePickerActiveFocus) else Modifier)
+                                    ) {
+                                        pagePickerRpid = 0L
+                                        loadSubReplyPage(targetRpid, pg, focusFirst = true)
+                                    }
+                                }
+                                repeat(5 - pageRows[rIdx].size) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }

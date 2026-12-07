@@ -141,6 +141,9 @@ fun OndaPlayerScreen(
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var bufferedPosMs by remember { mutableLongStateOf(0L) }
     var showTitleBanner by remember { mutableStateOf(false) }
+    var restartPromptVisible by remember { mutableStateOf(false) }
+    var restartPromptFromMs by remember { mutableLongStateOf(0L) }
+    var restartPromptJob by remember { mutableStateOf<Job?>(null) }
     var seekCommitJob by remember { mutableStateOf<Job?>(null) }
     var danmakuViewRef by remember { mutableStateOf<OndaDanmakuView?>(null) }
     var webMaskSession by remember { mutableStateOf<BiliWebMaskSession?>(null) }
@@ -413,10 +416,26 @@ fun OndaPlayerScreen(
         activeBackupIdx = 0
         triedAltCodec = false
         triedDurlFallback = false
-        val startMs = if (bundle.resumeMs > 3_000L) {
-            showToast("已从云端进度 ${formatTime(bundle.resumeMs)} 续播")
-            bundle.resumeMs
-        } else 0L
+        restartPromptJob?.cancel()
+        restartPromptVisible = false
+        val estDurMs = (detail?.durationSec?.takeIf { it > 0L } ?: card.durationSec) * 1000L
+        val nearEnd = estDurMs > 20_000L && (bundle.resumeMs >= estDurMs - 15_000L || bundle.resumeMs.toFloat() / estDurMs.toFloat() >= 0.95f)
+        val startMs = when {
+            bundle.resumeMs <= 3_000L -> 0L
+            nearEnd -> {
+                showToast("上次已接近播完，已从头开始播放")
+                0L
+            }
+            else -> {
+                restartPromptFromMs = bundle.resumeMs
+                restartPromptVisible = true
+                restartPromptJob = scope.launch {
+                    delay(6_000L)
+                    restartPromptVisible = false
+                }
+                bundle.resumeMs
+            }
+        }
         loadingHint = null
         playerHost.playStream(bundle.streams[pickedIdx], startMs, settings.playbackSpeed)
         showTitleBanner = true
@@ -736,8 +755,17 @@ fun OndaPlayerScreen(
                             tripleChargeProgress = -1f
                             showToast("松手已取消一键三连")
                         } else if (!okConsumedAsLongPress) {
-                            val playing = playerHost.togglePlayPause()
-                            currentPosMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L); bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L); pausedBarVisible = !playing
+                            if (restartPromptVisible) {
+                                restartPromptJob?.cancel()
+                                restartPromptVisible = false
+                                playerHost.seekTo(0L)
+                                currentPosMs = 0L
+                                if (!playerState.isPlaying) playerHost.exoPlayer.playWhenReady = true
+                                showToast("已从头开始播放")
+                            } else {
+                                val playing = playerHost.togglePlayPause()
+                                currentPosMs = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L); bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L); pausedBarVisible = !playing
+                            }
                         }
                         return@onPreviewKeyEvent true
                     }
@@ -1349,6 +1377,37 @@ fun OndaPlayerScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // 6-second Apple tvOS Frosted-Glass "Press OK to Play from Start" prompt on cloud resume
+        AnimatedVisibility(
+            visible = restartPromptVisible && !menuDrawerOpen && !pausedBarVisible && !commentDrawerOpen && !detailSheetOpen,
+            enter = fadeIn() + slideInHorizontally { -it / 2 },
+            exit = fadeOut() + slideOutHorizontally { -it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 28.dp, bottom = 32.dp)
+        ) {
+            Row(
+                Modifier
+                    .tvOsGlassSurface(RoundedCornerShape(999.dp), dark = true)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.size(8.dp).background(p.pink, CircleShape))
+                Text(
+                    "已续播至 ${formatTime(restartPromptFromMs)}",
+                    color = Color(0xCCFFFFFF),
+                    fontSize = 13.sp
+                )
+                Text(
+                    "· 按确认键从头播放",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 

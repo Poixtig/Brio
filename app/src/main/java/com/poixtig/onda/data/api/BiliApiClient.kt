@@ -1954,6 +1954,40 @@ class BiliApiClient(
         }
     }
 
+    suspend fun fetchCommentRepliesPaged(aid: Long, rootRpid: Long, page: Int = 1): Result<Pair<List<BiliCommentItem>, Int>> = withContext(Dispatchers.IO) {
+        ensureBootstrap()
+        runCatching {
+            val url = "https://api.bilibili.com/x/v2/reply/reply?type=1&oid=$aid&root=$rootRpid&pn=$page&ps=10"
+            httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val dataObj = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")
+                val totalCnt = dataObj?.optJSONObject("page")?.optInt("count", 0) ?: 0
+                val arr = dataObj?.optJSONArray("replies") ?: return@use (emptyList<BiliCommentItem>() to totalCnt)
+                val out = ArrayList<BiliCommentItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val mem = o.optJSONObject("member")
+                    val contentObj = o.optJSONObject("content")
+                    val msg = contentObj?.optString("message").orEmpty().trim()
+                    if (msg.isBlank()) continue
+                    out.add(BiliCommentItem(
+                        rpid = o.optLong("rpid", 0L),
+                        uname = mem?.optString("uname").orEmpty(),
+                        avatarUrl = mem?.optString("avatar").orEmpty().fixHttps(),
+                        content = msg,
+                        likeCount = o.optLong("like", 0L),
+                        replyCount = 0,
+                        ctimeSec = o.optLong("ctime", 0L),
+                        location = o.optJSONObject("reply_control")?.optString("location").orEmpty().removePrefix("IP属地："),
+                        isUpLiked = o.optJSONObject("up_action")?.optBoolean("like", false) ?: false,
+                        emotes = parseCommentEmotes(contentObj)
+                    ))
+                }
+                out to maxOf(totalCnt, out.size)
+            }
+        }
+    }
+
     suspend fun fetchCommentReplies(aid: Long, rootRpid: Long, page: Int = 1): Result<List<BiliCommentItem>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {

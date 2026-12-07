@@ -1,8 +1,8 @@
 {
-  "versionName": "1.1.9",
-  "versionCode": 46,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.9/Onda-v1.1.9-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.9/Onda-v1.1.9-armeabi-v7a-release.apk",
-  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.9",
-  "notes": "Onda v1.1.9：彻底修复 UP 主主页「最早发布」因尾页不满 20 条而误断分页、只显示 4 个视频的问题（自动补全首屏并连续向后翻全部投稿）；修复日志中发现的评论区触底重复连刷与播放器重复拉取推荐流问题。"
+  "versionName": "1.2.0",
+  "versionCode": 47,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.0/Onda-v1.2.0-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.0/Onda-v1.2.0-armeabi-v7a-release.apk",
+  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.2.0",
+  "notes": "Onda v1.2.0：新增续播智能片尾归零与 6 秒毛玻璃「按确认键从头播放」快捷提示；二级评论升级为每页 10 条替换式分页，支持「上一页 / 下一页 / 点击页码弹出毛玻璃选页网格」快速跳页；修复分区连续预载并支持版本升级自动清理旧崩溃记录。"
 }

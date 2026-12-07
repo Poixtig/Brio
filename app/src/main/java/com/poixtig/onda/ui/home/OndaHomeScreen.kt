@@ -376,10 +376,15 @@ fun OndaHomeScreen(
             total > 0 && last >= total - 12
         }
     }
-    LaunchedEffect(nearBottom, homeState.items.size, homeState.pgcItems.size, homeState.loadingMore, homeState.loading, homeState.hasMore) {
+    var lastPagedAtLastIdx by remember(currentKey) { mutableIntStateOf(-1) }
+    val curLastVisibleIdx by remember {
+        derivedStateOf { homeState.gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+    }
+    LaunchedEffect(nearBottom, curLastVisibleIdx, homeState.loadingMore, homeState.loading, homeState.hasMore) {
         val curCount = if (isPosterGrid) homeState.pgcItems.size else homeState.items.size
-        if (nearBottom && curCount < 300 && supportsPaging() && homeState.hasMore && !homeState.loading && !homeState.loadingMore) {
-            delay(350L)
+        if (nearBottom && curLastVisibleIdx > lastPagedAtLastIdx && curCount < 300 && supportsPaging() && homeState.hasMore && !homeState.loading && !homeState.loadingMore) {
+            lastPagedAtLastIdx = curLastVisibleIdx
+            delay(250L)
             fetchPage(homeState.pageNum + 1, isLoadMore = true)
         }
     }

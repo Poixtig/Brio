@@ -23,13 +23,21 @@ object OndaDiagnostics {
             val f = File(context.filesDir, "onda_last_crash.txt")
             crashFile = f
             if (f.exists()) {
-                lastCrash = runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
+                val raw = runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
+                val curVerTag = "VersionCode=${com.poixtig.onda.BuildConfig.VERSION_CODE}"
+                if (raw.startsWith(curVerTag)) {
+                    lastCrash = raw
+                } else {
+                    // Auto-clear stale crash report from older app versions
+                    lastCrash = ""
+                    runCatching { f.delete() }
+                }
             }
         }
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())
-            val trace = "Time=$ts | Thread=${t.name}\n${e.stackTraceToString().take(3500)}"
+            val trace = "VersionCode=${com.poixtig.onda.BuildConfig.VERSION_CODE} | Time=$ts | Thread=${t.name}\n${e.stackTraceToString().take(3500)}"
             lastCrash = trace
             runCatching { crashFile?.writeText(trace, Charsets.UTF_8) }
             log("Crash", "${e.javaClass.simpleName}: ${e.message}")
