@@ -44,6 +44,11 @@ import com.poixtig.onda.OndaApp
 import com.poixtig.onda.data.api.BiliUpProfile
 import com.poixtig.onda.data.api.BiliVideoCard
 import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.components.tvOsGlassSurface
+import com.poixtig.onda.ui.components.smoothScrollToTop
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import com.poixtig.onda.ui.components.OndaSkeletonGrid
 import com.poixtig.onda.ui.components.formatPubDate
 import com.poixtig.onda.ui.theme.LocalOndaPalette
@@ -85,16 +90,24 @@ fun OndaUpSpaceScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val backFocus = remember { FocusRequester() }
-    val sortFirstFocus = remember { FocusRequester() }
+    val sortRequesters = remember { UpSortOrder.values().map { FocusRequester() } }
     var inVideoGrid by remember { mutableStateOf(false) }
     val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+    var jumpSortJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val sortLandingPulse = remember { Animatable(0f) }
 
     fun jumpToSortBar() {
-        scope.launch {
-            runCatching { upState.gridState.animateScrollToItem(0) }
-            delay(40)
+        jumpSortJob?.cancel()
+        jumpSortJob = scope.launch {
+            runCatching { upState.gridState.smoothScrollToTop() }
             inVideoGrid = false
-            runCatching { sortFirstFocus.requestFocus() }
+            val activeIdx = UpSortOrder.values().indexOf(upState.sortOrder).coerceAtLeast(0)
+            runCatching { sortRequesters[activeIdx].requestFocus() }
+            launch {
+                sortLandingPulse.snapTo(0f)
+                sortLandingPulse.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
+                sortLandingPulse.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+            }
         }
     }
 
@@ -242,19 +255,29 @@ fun OndaUpSpaceScreen(
         }
 
         // Sort Bar: 最新发布 | 最多播放 | 最早发布 (with guaranteed DPAD_DOWN entry into video grid)
+        val sortPulse = sortLandingPulse.value
         Row(
-            Modifier.onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    val t = cardRequesters[0]
-                    if (t != null) { runCatching { t.requestFocus() }; true } else false
-                } else false
-            },
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val s = 1f + 0.016f * sortPulse
+                    scaleX = s
+                    scaleY = s
+                }
+                .tvOsGlassSurface(RoundedCornerShape(999.dp), dark = p.isDark, focused = sortPulse > 0.15f)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        val t = cardRequesters[0]
+                        if (t != null) { runCatching { t.requestFocus() }; true } else false
+                    } else false
+                },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("投稿排序：", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             UpSortOrder.values().forEachIndexed { sIdx, order ->
-                OndaFocusPill(order.label, active = (upState.sortOrder == order), modifier = if (sIdx == 0) Modifier.focusRequester(sortFirstFocus) else Modifier) {
+                OndaFocusPill(order.label, active = (upState.sortOrder == order), modifier = Modifier.focusRequester(sortRequesters[sIdx])) {
                     if (upState.sortOrder != order) {
                         upState.sortOrder = order
                         upState.lastClickedIndex = 0

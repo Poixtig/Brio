@@ -1,8 +1,8 @@
 {
-  "versionName": "1.2.0",
-  "versionCode": 47,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.0/Onda-v1.2.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.0/Onda-v1.2.0-armeabi-v7a-release.apk",
-  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.2.0",
-  "notes": "Onda v1.2.0：新增续播智能片尾归零与 6 秒毛玻璃「按确认键从头播放」快捷提示；二级评论升级为每页 10 条替换式分页，支持「上一页 / 下一页 / 点击页码弹出毛玻璃选页网格」快速跳页；修复分区连续预载并支持版本升级自动清理旧崩溃记录。"
+  "versionName": "1.2.1",
+  "versionCode": 48,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.1/Onda-v1.2.1-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.2.1/Onda-v1.2.1-armeabi-v7a-release.apk",
+  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.2.1",
+  "notes": "Onda v1.2.1：全面升级首页与 UP 主页快捷键回顶动效——采用两段式零卡顿丝滑减速滑动，配合顶栏毛玻璃胶囊呼吸微缩放与高光着陆脉冲；同时修复 UP 主页回顶焦点错位，精准落焦至当前激活的排序项。"
 }

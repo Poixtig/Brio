@@ -12,6 +12,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -693,4 +695,26 @@ fun Modifier.tvOsGlassSurface(
         .clip(shape)
         .background(bgBrush, shape)
         .border(if (focused) 1.5.dp else 1.dp, rimBrush, shape)
+}
+
+
+/**
+ * Two-stage zero-jank smooth scroll-to-top for Android TV LazyVerticalGrid:
+ * - For deep scroll positions (>12 items), silently anchors to index 8 first so intermediate
+ *   hundreds of off-screen covers are never decoded, then glides smoothly with FastOutSlowIn.
+ * - For shallow positions, glides smoothly with FastOutSlowIn deceleration instead of snapping.
+ */
+suspend fun LazyGridState.smoothScrollToTop() {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+    val rowHeightPx = layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height?.toFloat()?.coerceAtLeast(140f) ?: 220f
+    if (firstVisibleItemIndex > 12) {
+        scrollToItem(8, 0)
+        animateScrollBy(-(rowHeightPx * 2.4f), tween(durationMillis = 270, easing = FastOutSlowInEasing))
+        if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) scrollToItem(0, 0)
+    } else {
+        val approxRows = (firstVisibleItemIndex / 4f).coerceAtLeast(0.5f)
+        val distPx = (approxRows * rowHeightPx + firstVisibleItemScrollOffset).coerceIn(180f, rowHeightPx * 3.5f)
+        animateScrollBy(-distPx, tween(durationMillis = 230, easing = FastOutSlowInEasing))
+        if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) scrollToItem(0, 0)
+    }
 }

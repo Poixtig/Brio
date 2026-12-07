@@ -52,6 +52,7 @@ import com.poixtig.onda.data.prefs.OndaSettings
 import com.poixtig.onda.ui.components.OndaFocusPill
 import com.poixtig.onda.ui.components.OndaSkeletonGrid
 import com.poixtig.onda.ui.components.formatPubDate
+import com.poixtig.onda.ui.components.smoothScrollToTop
 import com.poixtig.onda.ui.components.tvOsGlassSurface
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import kotlinx.coroutines.delay
@@ -186,12 +187,20 @@ fun OndaHomeScreen(
     val activePgcSeasonType: Int? = if (homeState.activeTab == HomeTab.PGC) homeState.activePgcSub.seasonType else null
     BackHandler(enabled = homeState.expandedFilterField != null) { homeState.expandedFilterField = null }
 
+    var jumpTopJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val navLandingPulse = remember { Animatable(0f) }
+
     fun jumpToTopNav(showHint: Boolean) {
-        scope.launch {
-            runCatching { homeState.gridState.animateScrollToItem(0) }
-            delay(40)
+        jumpTopJob?.cancel()
+        jumpTopJob = scope.launch {
+            runCatching { homeState.gridState.smoothScrollToTop() }
             val idx = HomeTab.values().indexOf(homeState.activeTab).coerceAtLeast(0)
             runCatching { tabRequesters[idx].requestFocus() }
+            launch {
+                navLandingPulse.snapTo(0f)
+                navLandingPulse.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
+                navLandingPulse.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+            }
             if (showHint) onToast("已回到顶部频道栏")
         }
     }
@@ -413,11 +422,17 @@ fun OndaHomeScreen(
             .padding(horizontal = 24.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // ==================== TOP NAV BAR (Apple tvOS Frosted Glass Floating Capsule) ====================
+        // ==================== TOP NAV BAR (Apple tvOS Frosted Glass Floating Capsule + Landing Micro-Motion) ====================
+        val pulseVal = navLandingPulse.value
         Row(
             Modifier
                 .fillMaxWidth()
-                .tvOsGlassSurface(RoundedCornerShape(999.dp), dark = p.isDark)
+                .graphicsLayer {
+                    val s = 1f + 0.018f * pulseVal
+                    scaleX = s
+                    scaleY = s
+                }
+                .tvOsGlassSurface(RoundedCornerShape(999.dp), dark = p.isDark, focused = pulseVal > 0.15f)
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
