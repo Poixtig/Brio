@@ -215,7 +215,16 @@ class MainActivity : ComponentActivity() {
                                     initialIndex = activePlayerRoute.index,
                                     isBackgrounded = isPlayerUnderUpSpace,
                                     onOpenUpSpace = { mid, name -> pushRoute(OndaRoute.UpSpace(mid, name)) },
-                                    onExit = { popRoute() }
+                                    onExit = { exitedBvid ->
+                                        if (exitedBvid.isNotBlank()) {
+                                            val matchedIdx = homeState.items.indexOfFirst { it.bvid == exitedBvid }
+                                            if (matchedIdx >= 0) {
+                                                homeState.lastClickedIndex = matchedIdx
+                                                homeState.lastClickedIndexByTab[homeState.buildCacheKey(settings.isLoggedIn)] = matchedIdx
+                                            }
+                                        }
+                                        popRoute()
+                                    }
                                 )
                             }
                         }

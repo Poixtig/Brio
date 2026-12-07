@@ -1494,21 +1494,34 @@ class BiliApiClient(
         }
     }
 
-    private fun parsePgcEpArray(arr: org.json.JSONArray?): List<BiliPgcEpisode> {
+    private fun parsePgcEpArray(arr: org.json.JSONArray?, excludeTrailers: Boolean = false): List<BiliPgcEpisode> {
         if (arr == null) return emptyList()
         val out = ArrayList<BiliPgcEpisode>(arr.length())
         for (i in 0 until arr.length()) {
             val e = arr.optJSONObject(i) ?: continue
             val epId = e.optLong("id", 0L)
             if (epId <= 0L) continue
+            val badge = e.optString("badge").trim()
+            val title = e.optString("title").trim().ifBlank { "${i + 1}" }
+            val secType = e.optInt("section_type", 0)
+            if (excludeTrailers) {
+                val isTrailerOrExtra = secType != 0 ||
+                    badge.contains("预告") ||
+                    badge.contains("花絮") ||
+                    badge.contains("彩蛋") ||
+                    title.startsWith("预告") ||
+                    title.startsWith("PV", ignoreCase = true) ||
+                    title.startsWith("SP", ignoreCase = true)
+                if (isTrailerOrExtra) continue
+            }
             out.add(BiliPgcEpisode(
                 epId = epId,
                 aid = e.optLong("aid", 0L),
                 cid = e.optLong("cid", 0L),
                 bvid = e.optString("bvid"),
-                title = e.optString("title").ifBlank { "${i + 1}" },
+                title = title,
                 longTitle = e.optString("long_title"),
-                badge = e.optString("badge"),
+                badge = badge,
                 coverUrl = e.optString("cover").fixHttps()
             ))
         }
@@ -1522,7 +1535,9 @@ class BiliApiClient(
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val res = JSONObject(resp.body?.string().orEmpty()).optJSONObject("result") ?: error("未获取到番剧/影视详情")
-                val mainEps = parsePgcEpArray(res.optJSONArray("episodes"))
+                val epArr = res.optJSONArray("episodes")
+                val pureMain = parsePgcEpArray(epArr, excludeTrailers = true)
+                val mainEps = if (pureMain.isNotEmpty()) pureMain else parsePgcEpArray(epArr, excludeTrailers = false)
                 val sections = ArrayList<BiliPgcSection>()
                 if (mainEps.isNotEmpty()) {
                     sections.add(BiliPgcSection(0L, "正片", mainEps))

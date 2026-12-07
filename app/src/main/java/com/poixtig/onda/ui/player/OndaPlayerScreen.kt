@@ -95,7 +95,7 @@ fun OndaPlayerScreen(
     initialIndex: Int,
     isBackgrounded: Boolean = false,
     onOpenUpSpace: (Long, String) -> Unit,
-    onExit: () -> Unit
+    onExit: (String) -> Unit
 ) {
     val ctx = LocalContext.current
     val p = LocalOndaPalette.current
@@ -623,7 +623,7 @@ fun OndaPlayerScreen(
             else -> {
                 val now = System.currentTimeMillis()
                 if (now - lastBackPressMs <= 2_200L) {
-                    onExit()
+                    onExit(queue.getOrNull(currentIdx)?.bvid.orEmpty())
                 } else {
                     lastBackPressMs = now
                     showToast("再按一次返回键退出播放")

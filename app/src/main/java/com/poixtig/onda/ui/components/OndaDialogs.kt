@@ -223,6 +223,86 @@ enum class SearchFilterTab(val label: String) {
     LIVE("直播")
 }
 
+
+private val T9_PINYIN_SYLLABLES = listOf(
+    "a","ai","an","ang","ao","ba","bai","ban","bang","bao","bei","ben","beng","bi","bian","biao","bie","bin","bing","bo","bu",
+    "ca","cai","can","cang","cao","ce","cen","ceng","cha","chai","chan","chang","chao","che","chen","cheng","chi","chong","chou","chu","chua","chuai","chuan","chuang","chui","chun","chuo","ci","cong","cou","cu","cuan","cui","cun","cuo",
+    "da","dai","dan","dang","dao","de","dei","den","deng","di","dia","dian","diao","die","ding","diu","dong","dou","du","duan","dui","dun","duo",
+    "e","ei","en","eng","er","fa","fan","fang","fei","fen","feng","fo","fou","fu",
+    "ga","gai","gan","gang","gao","ge","gei","gen","geng","gong","gou","gu","gua","guai","guan","guang","gui","gun","guo",
+    "ha","hai","han","hang","hao","he","hei","hen","heng","hong","hou","hu","hua","huai","huan","huang","hui","hun","huo",
+    "ji","jia","jian","jiang","jiao","jie","jin","jing","jiong","jiu","ju","juan","jue","jun",
+    "ka","kai","kan","kang","kao","ke","ken","keng","kong","kou","ku","kua","kuai","kuan","kuang","kui","kun","kuo",
+    "la","lai","lan","lang","lao","le","lei","leng","li","lia","lian","liang","liao","lie","lin","ling","liu","lo","long","lou","lu","luan","lun","luo","lv","lve",
+    "ma","mai","man","mang","mao","me","mei","men","meng","mi","mian","miao","mie","min","ming","miu","mo","mou","mu",
+    "na","nai","nan","nang","nao","ne","nei","nen","neng","ni","nian","niang","niao","nie","nin","ning","niu","nong","nou","nu","nuan","nuo","nv","nve",
+    "o","ou","pa","pai","pan","pang","pao","pei","pen","peng","pi","pian","piao","pie","pin","ping","po","pou","pu",
+    "qi","qia","qian","qiang","qiao","qie","qin","qing","qiong","qiu","qu","quan","que","qun",
+    "ran","rang","rao","re","ren","reng","ri","rong","rou","ru","rua","ruan","rui","run","ruo",
+    "sa","sai","san","sang","sao","se","sen","seng","sha","shai","shan","shang","shao","she","shei","shen","sheng","shi","shou","shu","shua","shuai","shuan","shuang","shui","shun","shuo","si","song","sou","su","suan","sui","sun","suo",
+    "ta","tai","tan","tang","tao","te","tei","teng","ti","tian","tiao","tie","ting","tong","tou","tu","tuan","tui","tun","tuo",
+    "wa","wai","wan","wang","wei","wen","weng","wo","wu",
+    "xi","xia","xian","xiang","xiao","xie","xin","xing","xiong","xiu","xu","xuan","xue","xun",
+    "ya","yan","yang","yao","ye","yi","yin","ying","yo","yong","you","yu","yuan","yue","yun",
+    "za","zai","zan","zang","zao","ze","zei","zen","zeng","zha","zhai","zhan","zhang","zhao","zhe","zhei","zhen","zheng","zhi","zhong","zhou","zhu","zhua","zhuai","zhuan","zhuang","zhui","zhun","zhuo","zi","zong","zou","zu","zuan","zui","zun","zuo"
+)
+
+private fun charToT9Digit(c: Char): Char = when (c.lowercaseChar()) {
+    'a','b','c' -> '2'
+    'd','e','f' -> '3'
+    'g','h','i' -> '4'
+    'j','k','l' -> '5'
+    'm','n','o' -> '6'
+    'p','q','r','s' -> '7'
+    't','u','v' -> '8'
+    'w','x','y','z' -> '9'
+    else -> c
+}
+
+private val T9_SYLLABLE_CODES: Map<String, List<String>> by lazy {
+    T9_PINYIN_SYLLABLES.groupBy { syl -> syl.map(::charToT9Digit).joinToString("") }
+}
+
+private fun decodeT9PinyinCandidates(digits: String, limit: Int = 5): List<String> {
+    if (digits.isBlank() || digits.any { it !in '2'..'9' }) return emptyList()
+    val results = LinkedHashSet<String>()
+    fun dfs(pos: Int, acc: String) {
+        if (results.size >= limit * 3) return
+        if (pos == digits.length) {
+            results.add(acc)
+            return
+        }
+        val maxLen = minOf(6, digits.length - pos)
+        for (len in maxLen downTo 1) {
+            val sub = digits.substring(pos, pos + len)
+            val exact = T9_SYLLABLE_CODES[sub]
+            if (exact != null) {
+                for (syl in exact.take(2)) {
+                    dfs(pos + len, acc + syl)
+                }
+            }
+        }
+        // Prefix match at the tail so partial typing (e.g. "fa" -> "32") still yields live suggestions
+        if (results.isEmpty() && pos < digits.length) {
+            val rem = digits.substring(pos)
+            val prefMatches = T9_PINYIN_SYLLABLES.filter { syl ->
+                val code = syl.map(::charToT9Digit).joinToString("")
+                code.startsWith(rem)
+            }.take(3)
+            if (prefMatches.isNotEmpty()) {
+                for (m in prefMatches) results.add(acc + m.take(rem.length))
+            } else if (acc.isNotEmpty()) {
+                val fallback = digits.substring(pos).map { d ->
+                    when (d) { '2'->'a';'3'->'d';'4'->'g';'5'->'j';'6'->'m';'7'->'p';'8'->'t';else->'w' }
+                }.joinToString("")
+                results.add(acc + fallback)
+            }
+        }
+    }
+    dfs(0, "")
+    return results.take(limit)
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun OndaSearchOverlay(
@@ -251,6 +331,8 @@ fun OndaSearchOverlay(
     var showResultScreen by remember { mutableStateOf(false) }
     var filterTab by remember { mutableStateOf(SearchFilterTab.VIDEO) }
     var imeMode by remember { mutableStateOf(false) }
+    var useNineKey by remember { mutableStateOf(true) }
+    var t9Digits by remember { mutableStateOf("") }
     var hotWords by remember { mutableStateOf<List<String>>(emptyList()) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
 
@@ -411,14 +493,27 @@ fun OndaSearchOverlay(
         hotWords = app.apiClient.fetchHotSearch().getOrDefault(emptyList())
     }
 
-    LaunchedEffect(query) {
-        val clean = query.trim()
+    val t9Pinyins = remember(t9Digits, useNineKey) {
+        if (useNineKey && t9Digits.isNotBlank()) decodeT9PinyinCandidates(t9Digits, limit = 4) else emptyList()
+    }
+
+    LaunchedEffect(query, t9Digits, useNineKey) {
+        val clean = when {
+            query.isNotBlank() -> query.trim()
+            useNineKey && t9Pinyins.isNotEmpty() -> t9Pinyins.first()
+            else -> ""
+        }
         if (clean.isBlank()) {
             suggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(160L)
-        suggestions = app.apiClient.fetchSearchSuggest(clean).getOrDefault(emptyList())
+        delay(140L)
+        val fetched = app.apiClient.fetchSearchSuggest(clean).getOrDefault(emptyList())
+        suggestions = if (useNineKey && t9Pinyins.isNotEmpty() && query.isBlank()) {
+            (fetched + t9Pinyins).distinct().take(10)
+        } else {
+            fetched
+        }
     }
 
     Box(
@@ -528,7 +623,12 @@ fun OndaSearchOverlay(
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = if (query.isBlank()) "按确认键呼出中文输入法，或下方字母键" else query,
+                                text = when {
+                                    query.isNotBlank() -> query
+                                    useNineKey && t9Digits.isNotBlank() -> "${t9Pinyins.firstOrNull().orEmpty()} ($t9Digits)"
+                                    useNineKey -> "九宫格打拼音选上方汉字，或点此呼出输入法"
+                                    else -> "全键输入拼音/英文，或点此呼出输入法"
+                                },
                                 color = if (query.isBlank()) p.textSecondary else p.textPrimary,
                                 fontSize = 13.5.sp,
                                 maxLines = 1,
@@ -538,10 +638,23 @@ fun OndaSearchOverlay(
                     }
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OndaFocusPill("搜索", active = true, modifier = Modifier.weight(1f).focusRequester(searchBtnFocus)) { if (query.isBlank()) enterImeMode() else doSearch() }
-                        OndaFocusPill("中文输入", modifier = Modifier.weight(1f)) { enterImeMode() }
-                        OndaFocusPill("退格", modifier = Modifier.weight(0.75f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
-                        OndaFocusPill("清空", modifier = Modifier.weight(0.75f)) { query = "" }
+                        OndaFocusPill("搜索", active = true, modifier = Modifier.weight(1f).focusRequester(searchBtnFocus)) {
+                            val kw = query.ifBlank { t9Pinyins.firstOrNull().orEmpty() }
+                            if (kw.isBlank()) enterImeMode() else doSearch(kw)
+                        }
+                        OndaFocusPill(if (useNineKey) "全键拼音" else "九宫格", modifier = Modifier.weight(1.1f)) {
+                            useNineKey = !useNineKey
+                        }
+                        OndaFocusPill("退格", modifier = Modifier.weight(0.75f)) {
+                            if (useNineKey && query.isEmpty() && t9Digits.isNotEmpty()) {
+                                t9Digits = t9Digits.dropLast(1)
+                            } else if (query.isNotEmpty()) {
+                                query = query.dropLast(1)
+                            }
+                        }
+                        OndaFocusPill("清空", modifier = Modifier.weight(0.75f)) {
+                            query = ""; t9Digits = ""
+                        }
                     }
 
                     // Live Pinyin -> Chinese & Search Suggestions directly above the keyboard (1 UP-press reach!)
@@ -561,28 +674,72 @@ fun OndaSearchOverlay(
                         }
                     }
 
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(6),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        itemsIndexed(keys) { _, k ->
-                            var f by remember { mutableStateOf(false) }
-                            Box(
-                                Modifier.height(34.dp)
-                                    .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(7.dp))
-                                    .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(7.dp))
-                                    .onFocusChanged { f = it.isFocused }
-                                    .focusable()
-                                    .onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                            if (query.length < 32) query += k
-                                            true
-                                        } else false
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) { Text(k, color = if (f) Color.White else p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                    if (useNineKey) {
+                        val t9Keys = remember {
+                            listOf(
+                                "1" to "数字1", "2" to "ABC", "3" to "DEF",
+                                "4" to "GHI", "5" to "JKL", "6" to "MNO",
+                                "7" to "PQRS", "8" to "TUV", "9" to "WXYZ",
+                                "0" to "数字0", "退格" to "DEL", "清空" to "CLR"
+                            )
+                        }
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            itemsIndexed(t9Keys) { _, (digit, letters) ->
+                                var f by remember { mutableStateOf(false) }
+                                Column(
+                                    Modifier.height(48.dp)
+                                        .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(10.dp))
+                                        .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(10.dp))
+                                        .onFocusChanged { f = it.isFocused }
+                                        .focusable()
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                                when (digit) {
+                                                    "退格" -> if (t9Digits.isNotEmpty()) t9Digits = t9Digits.dropLast(1) else if (query.isNotEmpty()) query = query.dropLast(1)
+                                                    "清空" -> { t9Digits = ""; query = "" }
+                                                    "1", "0" -> if (query.length < 32) query += digit
+                                                    else -> if (t9Digits.length < 18) t9Digits += digit
+                                                }
+                                                true
+                                            } else false
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(digit, color = if (f) Color.White else p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    Text(letters, color = if (f) Color(0xEEFFFFFF) else p.textSecondary, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(6),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            itemsIndexed(keys) { _, k ->
+                                var f by remember { mutableStateOf(false) }
+                                Box(
+                                    Modifier.height(34.dp)
+                                        .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(7.dp))
+                                        .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(7.dp))
+                                        .onFocusChanged { f = it.isFocused }
+                                        .focusable()
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                                if (query.length < 32) query += k
+                                                true
+                                            } else false
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) { Text(k, color = if (f) Color.White else p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                            }
                         }
                     }
                     OndaFocusPill("返回首页", modifier = Modifier.fillMaxWidth()) { onDismiss() }
