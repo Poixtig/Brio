@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Surface
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -675,70 +677,97 @@ fun OndaSearchOverlay(
                     }
 
                     if (useNineKey) {
-                        val t9Keys = remember {
+                        val t9Rows = remember {
                             listOf(
-                                "1" to "数字1", "2" to "ABC", "3" to "DEF",
-                                "4" to "GHI", "5" to "JKL", "6" to "MNO",
-                                "7" to "PQRS", "8" to "TUV", "9" to "WXYZ",
-                                "0" to "数字0", "退格" to "DEL", "清空" to "CLR"
+                                listOf("1" to "数字1", "2" to "ABC", "3" to "DEF"),
+                                listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
+                                listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
+                                listOf("0" to "数字0", "退格" to "DEL", "清空" to "CLR")
                             )
                         }
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
-                            modifier = Modifier.weight(1f)
+                        Column(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            itemsIndexed(t9Keys) { _, (digit, letters) ->
-                                var f by remember { mutableStateOf(false) }
-                                Column(
-                                    Modifier.height(48.dp)
-                                        .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(10.dp))
-                                        .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(10.dp))
-                                        .onFocusChanged { f = it.isFocused }
-                                        .focusable()
-                                        .onPreviewKeyEvent { ev ->
-                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                            t9Rows.forEach { rowKeys ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    rowKeys.forEach { (digit, letters) ->
+                                        Surface(
+                                            onClick = {
                                                 when (digit) {
                                                     "退格" -> if (t9Digits.isNotEmpty()) t9Digits = t9Digits.dropLast(1) else if (query.isNotEmpty()) query = query.dropLast(1)
                                                     "清空" -> { t9Digits = ""; query = "" }
                                                     "1", "0" -> if (query.length < 32) query += digit
                                                     else -> if (t9Digits.length < 18) t9Digits += digit
                                                 }
-                                                true
-                                            } else false
-                                        },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text(digit, color = if (f) Color.White else p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                    Text(letters, color = if (f) Color(0xEEFFFFFF) else p.textSecondary, fontSize = 10.sp)
+                                            },
+                                            modifier = Modifier.weight(1f).height(46.dp),
+                                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                                            colors = ClickableSurfaceDefaults.colors(
+                                                containerColor = p.surfaceElevated,
+                                                focusedContainerColor = p.pink,
+                                                pressedContainerColor = p.pink,
+                                                contentColor = p.textPrimary,
+                                                focusedContentColor = Color.White
+                                            ),
+                                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)
+                                        ) {
+                                            Column(
+                                                Modifier.fillMaxSize(),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                Text(digit, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                                Text(letters, fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(6),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.weight(1f)
+                        val qwertyRows = remember {
+                            listOf(
+                                listOf("A", "B", "C", "D", "E", "F"),
+                                listOf("G", "H", "I", "J", "K", "L"),
+                                listOf("M", "N", "O", "P", "Q", "R"),
+                                listOf("S", "T", "U", "V", "W", "X"),
+                                listOf("Y", "Z", "1", "2", "3", "4"),
+                                listOf("5", "6", "7", "8", "9", "0")
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            itemsIndexed(keys) { _, k ->
-                                var f by remember { mutableStateOf(false) }
-                                Box(
-                                    Modifier.height(34.dp)
-                                        .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(7.dp))
-                                        .border(1.dp, if (f) Color.White else p.border, RoundedCornerShape(7.dp))
-                                        .onFocusChanged { f = it.isFocused }
-                                        .focusable()
-                                        .onPreviewKeyEvent { ev ->
-                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                                if (query.length < 32) query += k
-                                                true
-                                            } else false
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) { Text(k, color = if (f) Color.White else p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                            qwertyRows.forEach { rowKeys ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    rowKeys.forEach { k ->
+                                        Surface(
+                                            onClick = { if (query.length < 32) query += k },
+                                            modifier = Modifier.weight(1f).height(34.dp),
+                                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(7.dp)),
+                                            colors = ClickableSurfaceDefaults.colors(
+                                                containerColor = p.surfaceElevated,
+                                                focusedContainerColor = p.pink,
+                                                pressedContainerColor = p.pink,
+                                                contentColor = p.textPrimary,
+                                                focusedContentColor = Color.White
+                                            ),
+                                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
+                                        ) {
+                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                Text(k, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

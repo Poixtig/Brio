@@ -283,20 +283,10 @@ fun OndaPgcDetailScreen(
                                     items(chunkCount) { cIdx ->
                                         val startIdxChunk = cIdx * chunkSize
                                         val endIdxChunk = ((cIdx + 1) * chunkSize - 1).coerceAtMost(mainEpisodes.size - 1)
-                                        fun shortEpTag(idx: Int): String {
-                                            val raw = mainEpisodes.getOrNull(idx)?.title?.trim().orEmpty()
-                                            if (raw.isEmpty()) return "${idx + 1}"
-                                            if (raw.length <= 6 && raw.all { it.isDigit() || it == '.' }) return raw
-                                            val m = Regex("""第\s*(\d+(?:\.\d+)?)""").find(raw)
-                                            if (m != null) return m.groupValues[1]
-                                            return if (raw.length <= 6) raw else "${idx + 1}"
-                                        }
-                                        val sTag = shortEpTag(startIdxChunk)
-                                        val eTag = shortEpTag(endIdxChunk)
-                                        val rangeLabel = if (startIdxChunk >= endIdxChunk || sTag == eTag) {
-                                            if (sTag.all { it.isDigit() || it == '.' }) "第 $sTag 集" else sTag
+                                        val rangeLabel = if (startIdxChunk >= endIdxChunk) {
+                                            "第 ${startIdxChunk + 1} 集"
                                         } else {
-                                            "$sTag-$eTag"
+                                            "${startIdxChunk + 1}-${endIdxChunk + 1}"
                                         }
                                         val mod = if (cIdx == safeChunk) Modifier.focusRequester(rangeBarFocus) else Modifier
                                         OndaFocusPill(rangeLabel, active = (cIdx == safeChunk), modifier = mod) {
