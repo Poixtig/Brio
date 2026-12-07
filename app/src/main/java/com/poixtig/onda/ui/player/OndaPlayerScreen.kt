@@ -1361,8 +1361,130 @@ fun OndaPlayerScreen(
             }
         }
 
-        // Apple tvOS Bottom-Docked Frosted Glass Control Bar + Contextual Popovers (MENU)
+        // Apple tvOS Bottom-Docked Frosted Glass Control Bar + Vertical Multi-Choice Drawer (MENU)
         var activeSubPanel by remember(menuDrawerOpen) { mutableStateOf("") } // "", "quality", "speed", "more", "episodes"
+        var verticalPickerKey by remember(menuDrawerOpen) { mutableStateOf("") } // "", "sleep", "aspect", "codec", "area", "ai"
+        val moreBtnFocus = remember { FocusRequester() }
+        val subPanelFirstFocus = remember { FocusRequester() }
+        val verticalPickerFocus = remember { FocusRequester() }
+        var prevSubPanel by remember { mutableStateOf("") }
+        var prevVerticalKey by remember { mutableStateOf("") }
+
+        LaunchedEffect(activeSubPanel, verticalPickerKey, menuDrawerOpen) {
+            if (!menuDrawerOpen) {
+                prevSubPanel = ""; prevVerticalKey = ""
+                return@LaunchedEffect
+            }
+            if (verticalPickerKey.isNotEmpty()) {
+                delay(50)
+                runCatching { verticalPickerFocus.requestFocus() }
+            } else if (prevVerticalKey.isNotEmpty() && activeSubPanel == "more") {
+                delay(50)
+                runCatching { subPanelFirstFocus.requestFocus() }
+            } else if (activeSubPanel.isNotEmpty() && prevSubPanel != activeSubPanel) {
+                delay(50)
+                runCatching { subPanelFirstFocus.requestFocus() }
+            } else if (activeSubPanel.isEmpty() && prevSubPanel == "more") {
+                delay(50)
+                runCatching { moreBtnFocus.requestFocus() }
+            } else if (activeSubPanel.isEmpty() && prevSubPanel.isNotEmpty()) {
+                delay(50)
+                runCatching { drawerFirstFocus.requestFocus() }
+            }
+            prevSubPanel = activeSubPanel
+            prevVerticalKey = verticalPickerKey
+        }
+
+        // Vertical Apple tvOS Frosted-Glass Drawer for 3+ choice items inside "更多"
+        AnimatedVisibility(
+            visible = menuDrawerOpen && verticalPickerKey.isNotEmpty(),
+            enter = fadeIn() + slideInHorizontally { it / 2 },
+            exit = fadeOut() + slideOutHorizontally { it / 2 },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(300.dp)
+                .padding(end = 26.dp, bottom = 120.dp)
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .tvOsGlassSurface(RoundedCornerShape(24.dp), dark = true)
+                    .padding(18.dp)
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown &&
+                            (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK ||
+                                ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT)
+                        ) {
+                            verticalPickerKey = ""
+                            true
+                        } else false
+                    },
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                when (verticalPickerKey) {
+                    "sleep" -> {
+                        Text("定时休眠", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        val opts = listOf(0 to "关闭", -1 to "播完本集停播", 15 to "15 分钟后", 30 to "30 分钟后", 60 to "60 分钟后", 90 to "90 分钟后")
+                        opts.forEach { (mins, lbl) ->
+                            val act = (settings.sleepTimerMinutes == mins)
+                            OndaFocusPill(lbl, active = act, modifier = Modifier.fillMaxWidth().then(if (act) Modifier.focusRequester(verticalPickerFocus) else Modifier)) {
+                                app.preferences.update { it.copy(sleepTimerMinutes = mins) }
+                                showToast("定时休眠：$lbl")
+                                verticalPickerKey = ""
+                            }
+                        }
+                    }
+                    "aspect" -> {
+                        Text("画面比例", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        AspectMode.values().forEach { mode ->
+                            val act = (settings.aspectMode == mode)
+                            OndaFocusPill(mode.label, active = act, modifier = Modifier.fillMaxWidth().then(if (act) Modifier.focusRequester(verticalPickerFocus) else Modifier)) {
+                                app.preferences.update { it.copy(aspectMode = mode) }
+                                showToast("画面比例：${mode.label}")
+                                verticalPickerKey = ""
+                            }
+                        }
+                    }
+                    "codec" -> {
+                        Text("视频解码偏好", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        CodecPref.values().forEach { cp ->
+                            val act = (settings.effectiveCodecPref == cp)
+                            OndaFocusPill(cp.label, active = act, modifier = Modifier.fillMaxWidth().then(if (act) Modifier.focusRequester(verticalPickerFocus) else Modifier)) {
+                                app.preferences.update { it.copy(codecPref = cp, forceH264 = (cp == CodecPref.AVC)) }
+                                showToast("解码已切换：${cp.label}")
+                                verticalPickerKey = ""
+                            }
+                        }
+                    }
+                    "area" -> {
+                        Text("弹幕占屏区域", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        val areas = listOf(0.25f to "1/4 屏 (顶部)", 0.50f to "半屏 (1/2)", 0.75f to "3/4 屏", 1.0f to "全屏 (100%)")
+                        areas.forEach { (ratio, lbl) ->
+                            val act = kotlin.math.abs(settings.danmakuAreaRatio - ratio) < 0.08f
+                            OndaFocusPill(lbl, active = act, modifier = Modifier.fillMaxWidth().then(if (act) Modifier.focusRequester(verticalPickerFocus) else Modifier)) {
+                                app.preferences.update { it.copy(danmakuAreaRatio = ratio) }
+                                showToast("弹幕占屏：$lbl")
+                                verticalPickerKey = ""
+                            }
+                        }
+                    }
+                    "ai" -> {
+                        Text("弹幕智能云屏蔽", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        val levels = listOf(0 to "关闭", 2 to "2 级 (宽松)", 4 to "4 级 (适中)", 6 to "6 级 (严格)", 8 to "8 级 (极严)", 10 to "10 级 (最高)")
+                        val closest = levels.minByOrNull { kotlin.math.abs(it.first - settings.danmakuAiLevel) }?.first ?: 0
+                        levels.forEach { (lv, lbl) ->
+                            val act = (closest == lv)
+                            OndaFocusPill(lbl, active = act, modifier = Modifier.fillMaxWidth().then(if (act) Modifier.focusRequester(verticalPickerFocus) else Modifier)) {
+                                app.preferences.update { it.copy(danmakuAiLevel = lv) }
+                                showToast("云屏蔽：$lbl")
+                                verticalPickerKey = ""
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         AnimatedVisibility(
             visible = menuDrawerOpen,
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -1380,12 +1502,10 @@ fun OndaPlayerScreen(
                             (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
                                 ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK)
                         ) {
-                            if (activeSubPanel.isNotEmpty()) {
-                                activeSubPanel = ""
-                                true
-                            } else {
-                                menuDrawerOpen = false
-                                true
+                            when {
+                                verticalPickerKey.isNotEmpty() -> { verticalPickerKey = ""; true }
+                                activeSubPanel.isNotEmpty() -> { activeSubPanel = ""; true }
+                                else -> { menuDrawerOpen = false; true }
                             }
                         } else false
                     },
@@ -1411,7 +1531,11 @@ fun OndaPlayerScreen(
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(streams.size) { idx ->
                                         val opt = streams[idx]
-                                        OndaFocusPill(opt.displayLabel, active = (idx == activeStreamIdx)) {
+                                        OndaFocusPill(
+                                            opt.displayLabel,
+                                            active = (idx == activeStreamIdx),
+                                            modifier = if (idx == 0) Modifier.focusRequester(subPanelFirstFocus) else Modifier
+                                        ) {
                                             val matchingPref = QualityPref.values().firstOrNull { it != QualityPref.AUTO && it.qn == opt.qn } ?: QualityPref.Q_1080P
                                             app.preferences.update { it.copy(qualityPref = matchingPref) }
                                             activeStreamIdx = idx; activeBackupIdx = 0; triedAltCodec = false
@@ -1428,7 +1552,11 @@ fun OndaPlayerScreen(
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(speeds.size) { idx ->
                                         val sp = speeds[idx]
-                                        OndaFocusPill("${sp}x", active = (settings.playbackSpeed == sp)) {
+                                        OndaFocusPill(
+                                            "${sp}x",
+                                            active = (settings.playbackSpeed == sp),
+                                            modifier = if (idx == 0) Modifier.focusRequester(subPanelFirstFocus) else Modifier
+                                        ) {
                                             app.preferences.update { it.copy(playbackSpeed = sp) }
                                             playerHost.setSpeed(sp)
                                             showToast("倍速：${sp}x")
@@ -1443,7 +1571,11 @@ fun OndaPlayerScreen(
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(eps.size) { i ->
                                         val ep = eps[i]
-                                        OndaFocusPill("P${ep.page} ${ep.partTitle.take(14)}", active = (i == activeEpIdx)) {
+                                        OndaFocusPill(
+                                            "P${ep.page} ${ep.partTitle.take(14)}",
+                                            active = (i == activeEpIdx),
+                                            modifier = if (i == 0) Modifier.focusRequester(subPanelFirstFocus) else Modifier
+                                        ) {
                                             activeEpIdx = i
                                             activeSubPanel = ""
                                             menuDrawerOpen = false
@@ -1454,26 +1586,26 @@ fun OndaPlayerScreen(
                             "more" -> {
                                 val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
                                 val upName = detail?.authorName ?: curCard?.authorName.orEmpty()
-                                Text("更多播控与弹幕偏好", color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("更多播控与弹幕偏好（含多项选择的项目点击弹出竖向抽屉）", color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (curCard?.isLive != true) {
                                         item {
-                                            OndaFocusPill("视频详情 / 简介") {
-                                                activeSubPanel = ""; menuDrawerOpen = false; detailSheetOpen = true
+                                            OndaFocusPill("视频详情 / 简介", modifier = Modifier.focusRequester(subPanelFirstFocus)) {
+                                                verticalPickerKey = ""; activeSubPanel = ""; menuDrawerOpen = false; detailSheetOpen = true
                                             }
                                         }
                                     }
                                     if (upMid > 0L) {
                                         item {
-                                            OndaFocusPill("UP 主：${upName.take(8)}") {
-                                                activeSubPanel = ""; menuDrawerOpen = false; onOpenUpSpace(upMid, upName)
+                                            OndaFocusPill("UP 主：${upName.take(8)}", modifier = if (curCard?.isLive == true) Modifier.focusRequester(subPanelFirstFocus) else Modifier) {
+                                                verticalPickerKey = ""; activeSubPanel = ""; menuDrawerOpen = false; onOpenUpSpace(upMid, upName)
                                             }
                                         }
                                     }
                                     if (curCard?.isLive != true && curCard?.isPgc != true) {
                                         item {
                                             OndaFocusPill("AI 视频解读") {
-                                                activeSubPanel = ""; menuDrawerOpen = false; aiSummaryOpen = true
+                                                verticalPickerKey = ""; activeSubPanel = ""; menuDrawerOpen = false; aiSummaryOpen = true
                                                 val cBvid = detail?.bvid?.ifBlank { curCard?.bvid.orEmpty() } ?: curCard?.bvid.orEmpty()
                                                 val cCid = activeCid
                                                 if (aiSummaryCid != cCid || aiSummary == null) {
@@ -1489,27 +1621,18 @@ fun OndaPlayerScreen(
                                     }
                                     item {
                                         val sleepLbl = when (settings.sleepTimerMinutes) { -1 -> "播完本集"; 0 -> "关"; else -> "${settings.sleepTimerMinutes}分" }
-                                        OndaFocusPill("定时：$sleepLbl", active = settings.sleepTimerMinutes != 0) {
-                                            val opts = listOf(0, -1, 30, 60)
-                                            val next = opts[(opts.indexOf(settings.sleepTimerMinutes).coerceAtLeast(0) + 1) % opts.size]
-                                            app.preferences.update { it.copy(sleepTimerMinutes = next) }
-                                            showToast("定时休眠：${when (next) { -1 -> "播完本集停播"; 0 -> "已关闭"; else -> "${next}分钟" }}")
+                                        OndaFocusPill("定时：$sleepLbl ▸", active = settings.sleepTimerMinutes != 0 || verticalPickerKey == "sleep") {
+                                            verticalPickerKey = if (verticalPickerKey == "sleep") "" else "sleep"
                                         }
                                     }
                                     item {
-                                        OndaFocusPill("比例：${settings.aspectMode.label}") {
-                                            val all = AspectMode.values()
-                                            val next = all[(all.indexOf(settings.aspectMode) + 1) % all.size]
-                                            app.preferences.update { it.copy(aspectMode = next) }
-                                            showToast("画面比例：${next.label}")
+                                        OndaFocusPill("比例：${settings.aspectMode.label} ▸", active = verticalPickerKey == "aspect") {
+                                            verticalPickerKey = if (verticalPickerKey == "aspect") "" else "aspect"
                                         }
                                     }
                                     item {
-                                        OndaFocusPill("解码：${settings.effectiveCodecPref.label}") {
-                                            val all = CodecPref.values()
-                                            val next = all[(all.indexOf(settings.effectiveCodecPref) + 1) % all.size]
-                                            app.preferences.update { it.copy(codecPref = next, forceH264 = (next == CodecPref.AVC)) }
-                                            showToast("编码已切换：${next.label}")
+                                        OndaFocusPill("解码：${settings.effectiveCodecPref.label} ▸", active = verticalPickerKey == "codec") {
+                                            verticalPickerKey = if (verticalPickerKey == "codec") "" else "codec"
                                         }
                                     }
                                     if (subtitleTrackLabel.isNotBlank()) {
@@ -1526,17 +1649,14 @@ fun OndaPlayerScreen(
                                     }
                                     item {
                                         val areaLabel = when { settings.danmakuAreaRatio <= 0.30f -> "1/4屏"; settings.danmakuAreaRatio <= 0.55f -> "半屏"; settings.danmakuAreaRatio <= 0.80f -> "3/4屏"; else -> "全屏" }
-                                        OndaFocusPill("弹幕占屏：$areaLabel") {
-                                            val areas = listOf(0.25f, 0.50f, 0.75f, 1.0f)
-                                            val idx = areas.indexOfFirst { kotlin.math.abs(it - settings.danmakuAreaRatio) < 0.08f }.coerceAtLeast(0)
-                                            app.preferences.update { it.copy(danmakuAreaRatio = areas[(idx + 1) % areas.size]) }
+                                        OndaFocusPill("弹幕占屏：$areaLabel ▸", active = verticalPickerKey == "area") {
+                                            verticalPickerKey = if (verticalPickerKey == "area") "" else "area"
                                         }
                                     }
                                     item {
                                         val aiLabel = if (settings.danmakuAiLevel == 0) "关" else "${settings.danmakuAiLevel}级"
-                                        OndaFocusPill("云屏蔽：$aiLabel", active = settings.danmakuAiLevel > 0) {
-                                            val next = (settings.danmakuAiLevel + 1) % 11
-                                            app.preferences.update { it.copy(danmakuAiLevel = next) }
+                                        OndaFocusPill("云屏蔽：$aiLabel ▸", active = settings.danmakuAiLevel > 0 || verticalPickerKey == "ai") {
+                                            verticalPickerKey = if (verticalPickerKey == "ai") "" else "ai"
                                         }
                                     }
                                     item {
@@ -1601,7 +1721,7 @@ fun OndaPlayerScreen(
                             item {
                                 val qLabel = curStream?.displayLabel ?: settings.qualityPref.label
                                 OndaFocusPill("清晰度：$qLabel", active = activeSubPanel == "quality") {
-                                    activeSubPanel = if (activeSubPanel == "quality") "" else "quality"
+                                    verticalPickerKey = ""; activeSubPanel = if (activeSubPanel == "quality") "" else "quality"
                                 }
                             }
                             item {
@@ -1615,8 +1735,8 @@ fun OndaPlayerScreen(
                                 }
                             }
                             item {
-                                OndaFocusPill("更多", active = activeSubPanel == "more") {
-                                    activeSubPanel = if (activeSubPanel == "more") "" else "more"
+                                OndaFocusPill("更多", active = activeSubPanel == "more", modifier = Modifier.focusRequester(moreBtnFocus)) {
+                                    verticalPickerKey = ""; activeSubPanel = if (activeSubPanel == "more") "" else "more"
                                 }
                             }
                         } else {
@@ -1626,9 +1746,18 @@ fun OndaPlayerScreen(
                                     active = true,
                                     modifier = Modifier.focusRequester(drawerFirstFocus)
                                 ) {
-                                    activeSubPanel = ""
+                                    verticalPickerKey = ""; activeSubPanel = ""
                                     menuDrawerOpen = false
                                     commentDrawerOpen = true
+                                }
+                            }
+                            if (!detail?.ugcSeasonEpisodes.isNullOrEmpty()) {
+                                item {
+                                    OndaFocusPill("合集 (${detail?.ugcSeasonEpisodes?.size ?: 0})") {
+                                        verticalPickerKey = ""; activeSubPanel = ""
+                                        menuDrawerOpen = false
+                                        collectionSheetOpen = true
+                                    }
                                 }
                             }
                             if (curCard?.isPgc != true) {
@@ -1656,25 +1785,25 @@ fun OndaPlayerScreen(
                                 }
                                 item {
                                     OndaFocusPill(if (coinCount > 0) "已投币" else "投币", active = coinCount > 0) {
-                                        activeSubPanel = ""; menuDrawerOpen = false
+                                        verticalPickerKey = ""; activeSubPanel = ""; menuDrawerOpen = false
                                         if (coinCount >= 2) showToast("该视频已投满 2 枚硬币") else coinDialogOpen = true
                                     }
                                 }
                                 item {
                                     OndaFocusPill(if (favoured) "已收藏" else "收藏", active = favoured) {
-                                        activeSubPanel = ""; menuDrawerOpen = false; favDialogOpen = true
+                                        verticalPickerKey = ""; activeSubPanel = ""; menuDrawerOpen = false; favDialogOpen = true
                                     }
                                 }
                             }
                             item {
                                 val qLabel = curStream?.displayLabel ?: settings.qualityPref.label
                                 OndaFocusPill("画质：$qLabel", active = activeSubPanel == "quality") {
-                                    activeSubPanel = if (activeSubPanel == "quality") "" else "quality"
+                                    verticalPickerKey = ""; activeSubPanel = if (activeSubPanel == "quality") "" else "quality"
                                 }
                             }
                             item {
                                 OndaFocusPill("倍速 ${settings.playbackSpeed}x", active = activeSubPanel == "speed") {
-                                    activeSubPanel = if (activeSubPanel == "speed") "" else "speed"
+                                    verticalPickerKey = ""; activeSubPanel = if (activeSubPanel == "speed") "" else "speed"
                                 }
                             }
                             item {
@@ -1685,13 +1814,13 @@ fun OndaPlayerScreen(
                             if ((detail?.pages?.size ?: 0) > 1) {
                                 item {
                                     OndaFocusPill("选集 (${detail?.pages?.size})", active = activeSubPanel == "episodes") {
-                                        activeSubPanel = if (activeSubPanel == "episodes") "" else "episodes"
+                                        verticalPickerKey = ""; activeSubPanel = if (activeSubPanel == "episodes") "" else "episodes"
                                     }
                                 }
                             }
                             item {
-                                OndaFocusPill("更多", active = activeSubPanel == "more") {
-                                    activeSubPanel = if (activeSubPanel == "more") "" else "more"
+                                OndaFocusPill("更多", active = activeSubPanel == "more", modifier = Modifier.focusRequester(moreBtnFocus)) {
+                                    verticalPickerKey = ""; activeSubPanel = if (activeSubPanel == "more") "" else "more"
                                 }
                             }
                         }

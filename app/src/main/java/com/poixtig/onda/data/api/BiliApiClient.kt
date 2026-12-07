@@ -500,12 +500,12 @@ class BiliApiClient(
         return String(chars)
     }
 
-    suspend fun searchVideos(keyword: String, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+    suspend fun searchVideos(keyword: String, page: Int = 1, order: String = "totalrank"): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
             val encKw = URLEncoder.encode(keyword, "UTF-8")
             val searchRef = "https://search.bilibili.com/all?keyword=$encKw"
-            val q = BiliWbiSigner.signQuery(mapOf("search_type" to "video", "keyword" to keyword, "page" to page.toString(), "page_size" to "24"))
+            val q = BiliWbiSigner.signQuery(mapOf("search_type" to "video", "keyword" to keyword, "order" to order, "page" to page.toString(), "page_size" to "24"))
             val url = "https://api.bilibili.com/x/web-interface/wbi/search/type?$q"
             val primary = runCatching {
                 httpClient.newCall(
@@ -527,7 +527,8 @@ class BiliApiClient(
             }
             // Tier 2: Bilibili Android App v2 search (immune to Web 412 risk control)
             val appRes = runCatching {
-                val appUrl = "https://app.bilibili.com/x/v2/search?keyword=$encKw&pn=$page&ps=24&build=7800300&mobi_app=android&platform=android&highlight=0"
+                val appOrder = when (order) { "pubdate" -> "pubdate"; "click" -> "view"; "dm" -> "danmaku"; else -> "default" }
+                val appUrl = "https://app.bilibili.com/x/v2/search?keyword=$encKw&order=$appOrder&pn=$page&ps=24&build=7800300&mobi_app=android&platform=android&highlight=0"
                 val appReq = okhttp3.Request.Builder()
                     .url(appUrl)
                     .header("User-Agent", "Mozilla/5.0 BiliDroid/7.80.0 (bbcallen@gmail.com) os/android model/TV mobi_app/android build/7800300 channel/bili innerVer/7800310 osVer/11 network/2")
@@ -565,7 +566,7 @@ class BiliApiClient(
                 return@runCatching appRes
             }
             // Tier 3: /x/web-interface/search/all/v2
-            val fbUrl = "https://api.bilibili.com/x/web-interface/search/all/v2?keyword=$encKw&page=$page"
+            val fbUrl = "https://api.bilibili.com/x/web-interface/search/all/v2?keyword=$encKw&order=$order&page=$page"
             httpClient.newCall(
                 baseReq(fbUrl)
                     .header("Referer", searchRef)

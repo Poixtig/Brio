@@ -196,7 +196,7 @@ class OndaDanmakuView(context: Context) : View(context) {
 
     private val itemPool = ArrayDeque<ActiveItem>(48)
     private val active = ArrayList<ActiveItem>(48)
-    private val trackFreeAt = LongArray(11)
+    private val trackFreeAt = LongArray(24)
     private var timeline: List<BiliDanmakuElem> = emptyList()
     private var cursorIdx = 0
     private var playing = false
@@ -386,8 +386,11 @@ class OndaDanmakuView(context: Context) : View(context) {
 
         val nowMs = virtualPosMs.toLong()
         val w = width.toFloat().coerceAtLeast(1f)
-        if (enabledFlag && active.size < 40 && timeline.isNotEmpty() && w > 10f) {
-            val maxTracks = ((trackFreeAt.size * areaRatio).toInt()).coerceIn(2, trackFreeAt.size)
+        val hPx = height.toFloat().coerceAtLeast(1f)
+        if (enabledFlag && active.size < 64 && timeline.isNotEmpty() && w > 10f) {
+            val lineH = (textPaint.textSize * 1.48f).coerceAtLeast(32f)
+            val availTracks = ((hPx - topPadPx - 12f) / lineH).toInt().coerceIn(4, trackFreeAt.size)
+            val maxTracks = kotlin.math.ceil((availTracks * areaRatio).toDouble()).toInt().coerceIn(2, availTracks)
             var spawned = 0
             while (cursorIdx < timeline.size && spawned < 3 && timeline[cursorIdx].progressMs <= nowMs) {
                 val e = timeline[cursorIdx++]

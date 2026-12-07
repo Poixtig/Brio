@@ -332,6 +332,7 @@ fun OndaSearchOverlay(
     var query by remember { mutableStateOf("") }
     var showResultScreen by remember { mutableStateOf(false) }
     var filterTab by remember { mutableStateOf(SearchFilterTab.VIDEO) }
+    var sortOrder by remember { mutableStateOf(SearchSortOrder.DEFAULT) }
     var imeMode by remember { mutableStateOf(false) }
     var useNineKey by remember { mutableStateOf(true) }
     var t9Digits by remember { mutableStateOf("") }
@@ -374,9 +375,11 @@ fun OndaSearchOverlay(
         scope.launch { delay(40); runCatching { searchBtnFocus.requestFocus() } }
     }
 
-    fun doSearch(keywordOverride: String? = null, tabOverride: SearchFilterTab? = null) {
+    fun doSearch(keywordOverride: String? = null, tabOverride: SearchFilterTab? = null, sortOverride: SearchSortOrder? = null) {
         val kw = (keywordOverride ?: query).trim()
         val tab = tabOverride ?: filterTab
+        val sort = sortOverride ?: sortOrder
+        if (sortOverride != null) sortOrder = sortOverride
         if (kw.isBlank()) return
         if (keywordOverride != null) query = kw
         if (tabOverride != null) filterTab = tabOverride
@@ -388,7 +391,7 @@ fun OndaSearchOverlay(
         scope.launch {
             when (tab) {
                 SearchFilterTab.VIDEO -> {
-                    app.apiClient.searchVideos(kw, 1)
+                    app.apiClient.searchVideos(kw, 1, sortOrder.apiOrder)
                         .onSuccess { firstPage ->
                             videoResults = firstPage
                             if (firstPage.isEmpty()) {
@@ -450,7 +453,7 @@ fun OndaSearchOverlay(
             try {
                 when (targetTab) {
                     SearchFilterTab.VIDEO -> {
-                        app.apiClient.searchVideos(targetKw, nextPage).onSuccess { more ->
+                        app.apiClient.searchVideos(targetKw, nextPage, sortOrder.apiOrder).onSuccess { more ->
                             if (activeSearchKw != targetKw || filterTab != targetTab) return@onSuccess
                             val seen = videoResults.map { it.bvid }.toHashSet()
                             val fresh = more.filter { it.bvid !in seen }
@@ -912,6 +915,21 @@ fun OndaSearchOverlay(
                             modifier = Modifier.focusRequester(resultTabRequesters[idx])
                         ) {
                             if (filterTab != tab) doSearch(activeSearchKw, tab)
+                        }
+                    }
+                }
+
+                if (filterTab == SearchFilterTab.VIDEO) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("排序：", color = p.textSecondary, fontSize = 12.sp)
+                        SearchSortOrder.values().forEach { s ->
+                            OndaFocusPill(s.label, active = (sortOrder == s)) {
+                                if (sortOrder != s) doSearch(activeSearchKw, SearchFilterTab.VIDEO, s)
+                            }
                         }
                     }
                 }
