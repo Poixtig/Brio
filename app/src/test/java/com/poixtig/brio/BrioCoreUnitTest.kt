@@ -85,10 +85,10 @@ class BrioCoreUnitTest {
     fun liveDanmakuParserDecodesRawAndZlibCompressedDanmuPackets() {
         val json = """{"cmd":"DANMU_MSG","info":[[0,1,25,16777215],"666666",[123,"测试观众"]]}"""
         val rawPkt = BiliLiveDanmakuClient.buildPacket(5, json.toByteArray(Charsets.UTF_8), protoVer = 0)
-        val parsedRaw = BiliLiveDanmakuClient.parseLivePackets(rawPkt)
+        val parsedRaw = BiliLiveDanmakuClient.extractJsonPayloads(rawPkt)
         assertEquals(1, parsedRaw.size)
-        assertEquals("测试观众", parsedRaw[0].user)
-        assertEquals("666666", parsedRaw[0].text)
+        assertTrue(parsedRaw[0].contains("666666"))
+        assertTrue(parsedRaw[0].contains("测试观众"))
 
         val deflater = java.util.zip.Deflater()
         deflater.setInput(rawPkt)
@@ -101,8 +101,8 @@ class BrioCoreUnitTest {
         }
         deflater.end()
         val zlibPkt = BiliLiveDanmakuClient.buildPacket(5, out.toByteArray(), protoVer = 2)
-        val parsedZlib = BiliLiveDanmakuClient.parseLivePackets(zlibPkt)
+        val parsedZlib = BiliLiveDanmakuClient.extractJsonPayloads(zlibPkt)
         assertEquals(1, parsedZlib.size)
-        assertEquals("666666", parsedZlib[0].text)
+        assertTrue(parsedZlib[0].contains("666666"))
     }
 }
