@@ -592,7 +592,7 @@ fun OndaPlayerScreen(
                     }
                 }
             }
-            if (tick % 30 == 0 && playerState.isPlaying) {
+            if ((tick == 2 || tick % 15 == 0) && playerState.isPlaying) {
                 val d = detail
                 if (d != null) scope.launch { app.apiClient.reportHeartbeat(d.aid, d.cid, posNow / 1000L) }
             }

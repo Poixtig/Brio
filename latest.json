@@ -1,8 +1,8 @@
 {
-  "versionName": "1.1.7",
-  "versionCode": 44,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.7/Onda-v1.1.7-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.7/Onda-v1.1.7-armeabi-v7a-release.apk",
-  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.7",
-  "notes": "Onda v1.1.7：彻底修复「更多」竖向抽屉选完或退出后失焦问题（精准回焦至原按钮）；设置页升级为与评论抽屉同款通透 Apple tvOS 毛玻璃并保留打开前背景；搜索结果、观看历史与 UP 主空间全面对齐首页推荐卡片（播放量、视频时长、作者名、发布时间）。"
+  "versionName": "1.1.8",
+  "versionCode": 45,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.8/Onda-v1.1.8-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.8/Onda-v1.1.8-armeabi-v7a-release.apk",
+  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.8",
+  "notes": "Onda v1.1.8：同一次打开应用期间锁定推荐流缓存，仅在手动再按「推荐」时刷新；播放器起播 2 秒即上报 B 站观看历史并在进入「我的 -> 观看历史」时自动拉取最新记录，彻底解决播放后历史不显示的问题。"
 }

@@ -110,6 +110,7 @@ class OndaHomeState {
 
     var refreshNonce by mutableIntStateOf(1)
     var recommendRefreshOffset by mutableIntStateOf(0)
+    var pinnedRecommendFeed: CachedFeed? = null
     var pageNum by mutableIntStateOf(1)
     var items by mutableStateOf<List<BiliVideoCard>>(emptyList())
     var pgcItems by mutableStateOf<List<BiliPgcSearchItem>>(emptyList())
@@ -132,7 +133,7 @@ class OndaHomeState {
 
     val tabCache: MutableMap<String, CachedFeed> = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, CachedFeed>(32, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedFeed>?): Boolean = size > 6
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedFeed>?): Boolean = size > 24
         }
     )
     val gridState = LazyGridState()
@@ -324,7 +325,11 @@ fun OndaHomeScreen(
                         homeState.pageNum = page
                         homeState.hasMore = supportsPaging() && list.size >= 6
                         homeState.loadedKey = targetKey
-                        homeState.tabCache[targetCacheKey] = CachedFeed(items = merged, pageNum = page, hasMore = homeState.hasMore)
+                        val snap = CachedFeed(items = merged, pageNum = page, hasMore = homeState.hasMore)
+                        homeState.tabCache[targetCacheKey] = snap
+                        if (homeState.activeTab == HomeTab.HOME && homeState.activeHomeSub == HomeSubTab.RECOMMEND) {
+                            homeState.pinnedRecommendFeed = snap
+                        }
                         if (merged.isEmpty()) homeState.errorMsg = if (!settings.isLoggedIn && (homeState.activeTab == HomeTab.MINE || (homeState.activeTab == HomeTab.HOME && homeState.activeHomeSub == HomeSubTab.DYNAMIC))) "请先扫码登录查看此栏目" else "暂无内容"
                     }.onFailure {
                         if (!isLoadMore) homeState.errorMsg = it.message ?: "加载失败"
@@ -339,10 +344,16 @@ fun OndaHomeScreen(
         }
     }
 
-    // Zero-flicker cache-first tab loading
+    // Zero-flicker cache-first tab loading (Recommend pinned for entire session; History always fresh)
     LaunchedEffect(currentKey) {
-        if (homeState.loadedKey == currentKey) return@LaunchedEffect
-        val cached = homeState.tabCache[cacheKey]
+        val isHistoryTab = (homeState.activeTab == HomeTab.MINE && homeState.activeMineSub == MineSubTab.HISTORY)
+        if (!isHistoryTab && homeState.loadedKey == currentKey) return@LaunchedEffect
+        val isRecommendTab = (homeState.activeTab == HomeTab.HOME && homeState.activeHomeSub == HomeSubTab.RECOMMEND)
+        val cached = when {
+            isHistoryTab -> null
+            isRecommendTab -> homeState.pinnedRecommendFeed ?: homeState.tabCache[cacheKey]
+            else -> homeState.tabCache[cacheKey]
+        }
         if (cached != null && ((isPosterGrid && cached.pgcItems.isNotEmpty()) || (!isPosterGrid && cached.items.isNotEmpty()))) {
             homeState.items = cached.items
             homeState.pgcItems = cached.pgcItems
@@ -492,7 +503,7 @@ fun OndaHomeScreen(
                         ) {
                             if (homeState.activeHomeSub == sub) {
                                 homeState.tabCache.remove(cacheKey)
-                                if (sub == HomeSubTab.RECOMMEND) homeState.recommendRefreshOffset++
+                                if (sub == HomeSubTab.RECOMMEND) { homeState.recommendRefreshOffset++; homeState.pinnedRecommendFeed = null }
                                 homeState.refreshNonce++
                                 onToast("正在刷新${sub.label}...")
                             } else {
