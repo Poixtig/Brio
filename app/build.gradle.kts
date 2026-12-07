@@ -23,9 +23,9 @@ android {
     signingConfigs {
         create("ondaFixed") {
             storeFile = file("onda-signing.jks")
-            storePassword = "onda2026tv"
-            keyAlias = "onda"
-            keyPassword = "onda2026tv"
+            storePassword = "brio2026tv"
+            keyAlias = "brio"
+            keyPassword = "brio2026tv"
         }
     }
 
