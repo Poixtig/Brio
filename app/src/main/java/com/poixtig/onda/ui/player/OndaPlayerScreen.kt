@@ -1379,35 +1379,26 @@ fun OndaPlayerScreen(
                         Text("估算网速 %.1f Mbps".format(mbps), color = Color(0xAAFFFFFF), fontSize = 11.sp)
                     }
                 }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
-                        val upName = detail?.authorName ?: curCard?.authorName.orEmpty()
-                        if (upMid > 0L) {
-                            OndaFocusPill("进入 UP 主主页：$upName", modifier = Modifier.fillMaxWidth()) {
-                                menuDrawerOpen = false
-                                onOpenUpSpace(upMid, upName)
-                            }
-                        }
+                var showAdvancedSettings by remember(menuDrawerOpen) { mutableStateOf(false) }
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                            menuDrawerOpen = false
+                            true
+                        } else false
                     }
-                    item {
-                        OndaFocusPill("画面比例：${settings.aspectMode.label}", modifier = Modifier.fillMaxWidth()) {
-                            val all = AspectMode.values()
-                            val next = all[(all.indexOf(settings.aspectMode) + 1) % all.size]
-                            app.preferences.update { it.copy(aspectMode = next) }
-                            showToast("画面比例：${next.label}")
-                        }
-                    }
+                ) {
                     if (curCard?.isLive == true) {
                         item {
                             OndaFocusPill(
-                                if (settings.liveDanmakuWaterfall) "直播弹幕样式：瀑布流 (点击切滚屏)" else "直播弹幕样式：传统滚屏 (点击切瀑布流)",
+                                if (settings.liveDanmakuWaterfall) "直播弹幕：瀑布流 (点此切滚屏)" else "直播弹幕：滚屏 (点此切瀑布流)",
                                 active = true,
                                 modifier = Modifier.fillMaxWidth().focusRequester(drawerFirstFocus)
                             ) {
                                 val nextWf = !settings.liveDanmakuWaterfall
                                 app.preferences.update { it.copy(liveDanmakuWaterfall = nextWf) }
-                                showToast(if (nextWf) "已切换为左下角瀑布流弹幕" else "已切换为传统滚动弹幕")
+                                showToast(if (nextWf) "已切换为瀑布流弹幕" else "已切换为滚动弹幕")
                             }
                         }
                         item {
@@ -1421,31 +1412,21 @@ fun OndaPlayerScreen(
                             }
                         }
                     } else {
+                        // Row 1: 边播边看评论 + 视频详情（最高频，首行默认落焦）
                         item {
-                            OndaFocusPill("查看视频详情 / 简介", active = false, modifier = Modifier.fillMaxWidth().focusRequester(drawerFirstFocus)) {
-                                menuDrawerOpen = false
-                                detailSheetOpen = true
-                            }
-                        }
-                        if (curCard?.isPgc != true) {
-                            item {
-                                OndaFocusPill("B 站官方 AI 视频解读", modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OndaFocusPill("边播边看评论", active = true, modifier = Modifier.weight(1f).focusRequester(drawerFirstFocus)) {
                                     menuDrawerOpen = false
-                                    aiSummaryOpen = true
-                                    val cBvid = detail?.bvid?.ifBlank { curCard?.bvid.orEmpty() } ?: curCard?.bvid.orEmpty()
-                                    val cCid = activeCid
-                                    val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
-                                    if (aiSummaryCid != cCid || aiSummary == null) {
-                                        aiSummaryLoading = true
-                                        aiSummaryCid = cCid
-                                        scope.launch {
-                                            val ck = app.preferences.settings.value.buildCookieHeader()
-                                            aiSummary = BiliPlayerExtras.fetchAiSummary(app.httpClient, cBvid, cCid, upMid, ck)
-                                            aiSummaryLoading = false
-                                        }
-                                    }
+                                    commentDrawerOpen = true
+                                }
+                                OndaFocusPill("详情 / 简介", modifier = Modifier.weight(1f)) {
+                                    menuDrawerOpen = false
+                                    detailSheetOpen = true
                                 }
                             }
+                        }
+                        // Row 2: 一键互动（赞 / 踩 / 投币 / 收藏）
+                        if (curCard?.isPgc != true) {
                             item {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     OndaFocusPill(if (liked) "已赞" else "点赞", active = liked, modifier = Modifier.weight(1f)) {
@@ -1462,15 +1443,11 @@ fun OndaPlayerScreen(
                                         val nextDislike = !disliked
                                         scope.launch {
                                             app.apiClient.dislikeVideo(bvid, nextDislike)
-                                                .onSuccess {
-                                                    disliked = nextDislike
-                                                    if (nextDislike) liked = false
-                                                    showToast(if (nextDislike) "已点踩" else "已取消点踩")
-                                                }
+                                                .onSuccess { disliked = nextDislike; if (nextDislike) liked = false; showToast(if (nextDislike) "已点踩" else "已取消点踩") }
                                                 .onFailure { showToast(it.message ?: "点踩失败") }
                                         }
                                     }
-                                    OndaFocusPill(if (coinCount > 0) "已投${coinCount}币" else "投币", active = coinCount > 0, modifier = Modifier.weight(1f)) {
+                                    OndaFocusPill(if (coinCount > 0) "已投币" else "投币", active = coinCount > 0, modifier = Modifier.weight(1f)) {
                                         menuDrawerOpen = false
                                         if (coinCount >= 2) showToast("该视频已投满 2 枚硬币") else coinDialogOpen = true
                                     }
@@ -1481,159 +1458,149 @@ fun OndaPlayerScreen(
                                 }
                             }
                         }
-                        if (subtitleTrackLabel.isNotBlank()) {
+                        // Row 3: 倍速 + 弹幕开关
+                        item {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OndaFocusPill("倍速：${settings.playbackSpeed}x", modifier = Modifier.weight(1f)) {
+                                    val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                                    val next = speeds[(speeds.indexOf(settings.playbackSpeed).coerceAtLeast(0) + 1) % speeds.size]
+                                    app.preferences.update { it.copy(playbackSpeed = next) }
+                                    playerHost.setSpeed(next)
+                                }
+                                OndaFocusPill("弹幕：${if (settings.danmakuEnabled) "开" else "关"}", active = settings.danmakuEnabled, modifier = Modifier.weight(1f)) {
+                                    app.preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 4: 清晰度快速循环 + 定时休眠
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val qLabel = curStream?.displayLabel ?: settings.qualityPref.label
+                            OndaFocusPill("清晰度：$qLabel", modifier = Modifier.weight(1f)) {
+                                if (streams.isNotEmpty()) {
+                                    val nextIdx = (activeStreamIdx + 1) % streams.size
+                                    val opt = streams[nextIdx]
+                                    val matchingPref = QualityPref.values().firstOrNull { it != QualityPref.AUTO && it.qn == opt.qn } ?: QualityPref.Q_1080P
+                                    app.preferences.update { it.copy(qualityPref = matchingPref) }
+                                    activeStreamIdx = nextIdx; activeBackupIdx = 0; triedAltCodec = false
+                                    if (curCard?.isLive == true) playerHost.playLiveStream(opt, 0) else playerHost.playStream(opt, playerHost.exoPlayer.currentPosition, settings.playbackSpeed)
+                                    showToast("清晰度：${opt.displayLabel}")
+                                }
+                            }
+                            val sleepLbl = when (settings.sleepTimerMinutes) { -1 -> "播完本集"; 0 -> "关"; else -> "${settings.sleepTimerMinutes}分" }
+                            OndaFocusPill("定时：$sleepLbl", modifier = Modifier.weight(1f)) {
+                                val opts = listOf(0, -1, 30, 60)
+                                val next = opts[(opts.indexOf(settings.sleepTimerMinutes).coerceAtLeast(0) + 1) % opts.size]
+                                app.preferences.update { it.copy(sleepTimerMinutes = next) }
+                                showToast("定时休眠：${when (next) { -1 -> "播完本集停播"; 0 -> "已关闭"; else -> "${next}分钟" }}")
+                            }
+                        }
+                    }
+
+                    // Row 5: UP 主主页（若有）
+                    val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
+                    val upName = detail?.authorName ?: curCard?.authorName.orEmpty()
+                    if (upMid > 0L) {
+                        item {
+                            OndaFocusPill("UP 主主页：$upName", modifier = Modifier.fillMaxWidth()) {
+                                menuDrawerOpen = false
+                                onOpenUpSpace(upMid, upName)
+                            }
+                        }
+                    }
+
+                    // Row 6: 折叠高级设置（保持主菜单极简，按需展开）
+                    item {
+                        OndaFocusPill(if (showAdvancedSettings) "收起高级设置 ▲" else "更多高级与弹幕设置 ▾", modifier = Modifier.fillMaxWidth()) {
+                            showAdvancedSettings = !showAdvancedSettings
+                        }
+                    }
+
+                    if (showAdvancedSettings) {
+                        if (curCard?.isLive != true && curCard?.isPgc != true) {
                             item {
-                                OndaFocusPill("官方字幕：${if (settings.subtitleEnabled) "开" else "关"}", active = settings.subtitleEnabled, modifier = Modifier.fillMaxWidth()) {
-                                    app.preferences.update { it.copy(subtitleEnabled = !it.subtitleEnabled) }
+                                OndaFocusPill("B 站官方 AI 视频解读", modifier = Modifier.fillMaxWidth()) {
+                                    menuDrawerOpen = false
+                                    aiSummaryOpen = true
+                                    val cBvid = detail?.bvid?.ifBlank { curCard?.bvid.orEmpty() } ?: curCard?.bvid.orEmpty()
+                                    val cCid = activeCid
+                                    if (aiSummaryCid != cCid || aiSummary == null) {
+                                        aiSummaryLoading = true; aiSummaryCid = cCid
+                                        scope.launch {
+                                            val ck = app.preferences.settings.value.buildCookieHeader()
+                                            aiSummary = BiliPlayerExtras.fetchAiSummary(app.httpClient, cBvid, cCid, upMid, ck)
+                                            aiSummaryLoading = false
+                                        }
+                                    }
                                 }
                             }
                         }
                         item {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OndaFocusPill("上一条", modifier = Modifier.weight(1f)) { if (currentIdx > 0) { menuDrawerOpen = false; activeEpIdx = 0; currentIdx-- } }
-                                OndaFocusPill("下一条", modifier = Modifier.weight(1f)) { if (currentIdx + 1 < queue.size) { menuDrawerOpen = false; activeEpIdx = 0; currentIdx++ } }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OndaFocusPill("比例：${settings.aspectMode.label}", modifier = Modifier.weight(1f)) {
+                                    val all = AspectMode.values()
+                                    val next = all[(all.indexOf(settings.aspectMode) + 1) % all.size]
+                                    app.preferences.update { it.copy(aspectMode = next) }
+                                    showToast("画面比例：${next.label}")
+                                }
+                                OndaFocusPill("编码：${settings.effectiveCodecPref.label}", modifier = Modifier.weight(1f)) {
+                                    val all = CodecPref.values()
+                                    val next = all[(all.indexOf(settings.effectiveCodecPref) + 1) % all.size]
+                                    app.preferences.update { it.copy(codecPref = next, forceH264 = (next == CodecPref.AVC)) }
+                                    showToast("编码已切换：${next.label}")
+                                }
                             }
                         }
-                    }
-                    item { Text("清晰度切换（当前视频可用源）", color = Color(0xBBFFFFFF), fontSize = 12.sp) }
-                    item {
-                        OndaFocusPill(
-                            label = if (settings.qualityPref == QualityPref.AUTO) "✓ 自动 (按网速 · 当前 ${curStream?.label ?: "自动"})" else "自动 (按网速切换)",
-                            active = (settings.qualityPref == QualityPref.AUTO),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            app.preferences.update { it.copy(qualityPref = QualityPref.AUTO) }
-                            val best = playerHost.pickBestStreamIndex(streams, QualityPref.AUTO)
-                            if (streams.isNotEmpty()) {
-                                activeStreamIdx = best
-                                activeBackupIdx = 0
-                                triedAltCodec = false
-                                if (curCard?.isLive == true) playerHost.playLiveStream(streams[best], 0) else playerHost.playStream(streams[best], playerHost.exoPlayer.currentPosition, settings.playbackSpeed)
-                                showToast("已开启自动清晰度（当前 ${streams[best].displayLabel}）")
+                        if (subtitleTrackLabel.isNotBlank()) {
+                            item {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OndaFocusPill("字幕：${if (settings.subtitleEnabled) "开" else "关"}", active = settings.subtitleEnabled, modifier = Modifier.weight(1f)) {
+                                        app.preferences.update { it.copy(subtitleEnabled = !it.subtitleEnabled) }
+                                    }
+                                    val subSzLbl = when { settings.subtitleSizeScale >= 1.35f -> "超大"; settings.subtitleSizeScale >= 1.15f -> "偏大"; else -> "标准" }
+                                    OndaFocusPill("字号：$subSzLbl", modifier = Modifier.weight(1f)) {
+                                        val next = when { settings.subtitleSizeScale < 1.1f -> 1.2f; settings.subtitleSizeScale < 1.3f -> 1.4f; else -> 1.0f }
+                                        app.preferences.update { it.copy(subtitleSizeScale = next) }
+                                    }
+                                }
                             }
                         }
-                    }
-                    itemsIndexed(streams) { idx, opt ->
-                        val isSel = (idx == activeStreamIdx && settings.qualityPref != QualityPref.AUTO)
-                        val resTxt = if (opt.width > 0 && opt.height > 0) " (${opt.width}×${opt.height})" else ""
-                        OndaFocusPill(
-                            label = "${if (isSel) "✓ " else ""}${opt.displayLabel}$resTxt",
-                            active = (idx == activeStreamIdx),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            val matchingPref = QualityPref.values().firstOrNull { it != QualityPref.AUTO && it.qn == opt.qn } ?: QualityPref.Q_1080P
-                            app.preferences.update { it.copy(qualityPref = matchingPref) }
-                            activeStreamIdx = idx
-                            activeBackupIdx = 0
-                            triedAltCodec = false
-                            if (curCard?.isLive == true) playerHost.playLiveStream(opt, 0) else playerHost.playStream(opt, playerHost.exoPlayer.currentPosition, settings.playbackSpeed)
-                            showToast("已切换至 ${opt.displayLabel}")
-                        }
-                    }
-                    item { Text("编码与播放", color = Color(0xBBFFFFFF), fontSize = 12.sp) }
-                    item {
-                        OndaFocusPill("编码偏好：${settings.effectiveCodecPref.label}", modifier = Modifier.fillMaxWidth()) {
-                            val all = CodecPref.values()
-                            val next = all[(all.indexOf(settings.effectiveCodecPref) + 1) % all.size]
-                            app.preferences.update { it.copy(codecPref = next, forceH264 = (next == CodecPref.AVC)) }
-                            showToast("编码已切换：${next.label}")
-                        }
-                    }
-                    if (curCard?.isLive != true) {
                         item {
-                            OndaFocusPill("倍速：${settings.playbackSpeed}x", modifier = Modifier.fillMaxWidth()) {
-                                val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                                val next = speeds[(speeds.indexOf(settings.playbackSpeed).coerceAtLeast(0) + 1) % speeds.size]
-                                app.preferences.update { it.copy(playbackSpeed = next) }
-                                playerHost.setSpeed(next)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OndaFocusPill("人像防挡：${if (settings.danmakuAntiBlock) "开" else "关"}", modifier = Modifier.weight(1f)) {
+                                    app.preferences.update { it.copy(danmakuAntiBlock = !it.danmakuAntiBlock) }
+                                }
+                                val areaLabel = when { settings.danmakuAreaRatio <= 0.30f -> "1/4屏"; settings.danmakuAreaRatio <= 0.55f -> "半屏"; settings.danmakuAreaRatio <= 0.80f -> "3/4屏"; else -> "全屏" }
+                                OndaFocusPill("占屏：$areaLabel", modifier = Modifier.weight(1f)) {
+                                    val areas = listOf(0.25f, 0.50f, 0.75f, 1.0f)
+                                    val idx = areas.indexOfFirst { kotlin.math.abs(it - settings.danmakuAreaRatio) < 0.08f }.coerceAtLeast(0)
+                                    app.preferences.update { it.copy(danmakuAreaRatio = areas[(idx + 1) % areas.size]) }
+                                }
                             }
                         }
-                    }
-                    item {
-                        OndaFocusPill("弹幕：${if (settings.danmakuEnabled) "开" else "关"}", modifier = Modifier.fillMaxWidth()) {
-                            app.preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
-                        }
-                    }
-                    item {
-                        OndaFocusPill("5秒重复合并：${if (settings.danmakuDedupMerge) "开" else "关"}", modifier = Modifier.fillMaxWidth()) {
-                            app.preferences.update { it.copy(danmakuDedupMerge = !it.danmakuDedupMerge) }
-                        }
-                    }
-                    item {
-                        val maskStatus = when {
-                            !settings.danmakuAntiBlock -> "关"
-                            hasWebMask -> "开 · 已生效"
-                            else -> "开 · 本视频无蒙版"
-                        }
-                        OndaFocusPill("人像防挡弹幕：$maskStatus", modifier = Modifier.fillMaxWidth()) {
-                            val next = !settings.danmakuAntiBlock
-                            app.preferences.update { it.copy(danmakuAntiBlock = next) }
-                            showToast(if (next) (if (hasWebMask) "已开启人像防挡弹幕" else "已开启（当前视频服务端无蒙版）") else "已关闭人像防挡弹幕")
-                        }
-                    }
-                    item {
-                        val aiLabel = if (settings.danmakuAiLevel == 0) "关闭" else "${settings.danmakuAiLevel} 级"
-                        OndaFocusPill("智能云屏蔽：$aiLabel", modifier = Modifier.fillMaxWidth()) {
-                            val next = (settings.danmakuAiLevel + 1) % 11
-                            app.preferences.update { it.copy(danmakuAiLevel = next) }
-                            showToast(if (next == 0) "已关闭智能屏蔽" else "智能云屏蔽已调至 $next 级")
-                        }
-                    }
-                    item {
-                        val areaLabel = when {
-                            settings.danmakuAreaRatio <= 0.30f -> "1/4 屏 (25%)"
-                            settings.danmakuAreaRatio <= 0.55f -> "半屏 (50%)"
-                            settings.danmakuAreaRatio <= 0.80f -> "3/4 屏 (75%)"
-                            else -> "全屏 (100%)"
-                        }
-                        OndaFocusPill("弹幕占屏比：$areaLabel", modifier = Modifier.fillMaxWidth()) {
-                            val areas = listOf(0.25f, 0.50f, 0.75f, 1.0f)
-                            val idx = areas.indexOfFirst { kotlin.math.abs(it - settings.danmakuAreaRatio) < 0.08f }.coerceAtLeast(0)
-                            val next = areas[(idx + 1) % areas.size]
-                            app.preferences.update { it.copy(danmakuAreaRatio = next) }
-                        }
-                    }
-                    item {
-                        OndaFocusPill("屏蔽彩色弹幕：${if (settings.danmakuBlockColor) "开" else "关"}", modifier = Modifier.fillMaxWidth()) {
-                            app.preferences.update { it.copy(danmakuBlockColor = !it.danmakuBlockColor) }
-                        }
-                    }
-                    item {
-                        val sleepLbl = when (settings.sleepTimerMinutes) {
-                            -1 -> "播完本集停播"
-                            0 -> "关闭"
-                            else -> "${settings.sleepTimerMinutes} 分钟后停播"
-                        }
-                        OndaFocusPill("定时休眠：$sleepLbl", modifier = Modifier.fillMaxWidth()) {
-                            val opts = listOf(0, -1, 30, 60)
-                            val next = opts[(opts.indexOf(settings.sleepTimerMinutes).coerceAtLeast(0) + 1) % opts.size]
-                            app.preferences.update { it.copy(sleepTimerMinutes = next) }
-                            showToast("定时休眠：${when (next) { -1 -> "播完本集停播"; 0 -> "已关闭"; else -> "${next}分钟后停播" }}")
-                        }
-                    }
-                    if (curCard?.isLive != true) {
                         item {
-                            OndaFocusPill("查看评论（边播边看）", active = true, modifier = Modifier.fillMaxWidth()) {
-                                menuDrawerOpen = false
-                                commentDrawerOpen = true
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OndaFocusPill("极客浮窗：${if (settings.showPlayerStats) "开" else "关"}", modifier = Modifier.weight(1f)) {
+                                    app.preferences.update { it.copy(showPlayerStats = !it.showPlayerStats) }
+                                }
+                                OndaFocusPill("自动连播：${if (settings.autoPlayNext) "开" else "关"}", modifier = Modifier.weight(1f)) {
+                                    app.preferences.update { it.copy(autoPlayNext = !it.autoPlayNext) }
+                                }
                             }
                         }
-                    }
-                    item {
-                        OndaFocusPill("极客播放信息浮窗：${if (settings.showPlayerStats) "开" else "关"}", modifier = Modifier.fillMaxWidth()) {
-                            app.preferences.update { it.copy(showPlayerStats = !it.showPlayerStats) }
-                        }
-                    }
-                    item {
-                        val subSzLbl = when { settings.subtitleSizeScale >= 1.35f -> "超大"; settings.subtitleSizeScale >= 1.15f -> "偏大"; else -> "标准" }
-                        OndaFocusPill("官方字幕字号：$subSzLbl", modifier = Modifier.fillMaxWidth()) {
-                            val next = when { settings.subtitleSizeScale < 1.1f -> 1.2f; settings.subtitleSizeScale < 1.3f -> 1.4f; else -> 1.0f }
-                            app.preferences.update { it.copy(subtitleSizeScale = next) }
-                        }
-                    }
-                    item {
-                        OndaFocusPill("播完自动连播：${if (settings.autoPlayNext) "开" else "关"}", modifier = Modifier.fillMaxWidth()) {
-                            app.preferences.update { it.copy(autoPlayNext = !it.autoPlayNext) }
+                        item {
+                            val aiLabel = if (settings.danmakuAiLevel == 0) "关" else "${settings.danmakuAiLevel}级"
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OndaFocusPill("云屏蔽：$aiLabel", modifier = Modifier.weight(1f)) {
+                                    val next = (settings.danmakuAiLevel + 1) % 11
+                                    app.preferences.update { it.copy(danmakuAiLevel = next) }
+                                }
+                                OndaFocusPill("彩色弹幕：${if (settings.danmakuBlockColor) "屏蔽" else "允许"}", modifier = Modifier.weight(1f)) {
+                                    app.preferences.update { it.copy(danmakuBlockColor = !it.danmakuBlockColor) }
+                                }
+                            }
                         }
                     }
                     val eps: List<BiliPageEpisode> = detail?.pages.orEmpty()

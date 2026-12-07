@@ -591,9 +591,9 @@ fun OndaInteractIconButton(
                         lineTo(8.5f * s, 4f * s)
                         close()
                     }
-                    drawPath(thumbDown, color = iconColor, style = fillStyle)
+                    drawPath(thumbDown, color = contentCol, style = fillStyle)
                     drawRoundRect(
-                        color = iconColor,
+                        color = contentCol,
                         topLeft = Offset(3f * s, 4f * s),
                         size = Size(3.6f * s, 10.5f * s),
                         cornerRadius = CornerRadius(1.5f * s, 1.5f * s),
