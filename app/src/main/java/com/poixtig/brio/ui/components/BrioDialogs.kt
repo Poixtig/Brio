@@ -931,6 +931,13 @@ fun BrioSettingsDialog(
                     }
                 }
                 item {
+                    SettingRow("极客播放信息浮窗", if (settings.showPlayerStats) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(showPlayerStats = !it.showPlayerStats) }
+                    }
+                    SettingRow("官方字幕字号", when { settings.subtitleSizeScale >= 1.35f -> "超大"; settings.subtitleSizeScale >= 1.15f -> "偏大"; else -> "标准" }) {
+                        val next = when { settings.subtitleSizeScale < 1.1f -> 1.2f; settings.subtitleSizeScale < 1.3f -> 1.4f; else -> 1.0f }
+                        app.preferences.update { it.copy(subtitleSizeScale = next) }
+                    }
                     SettingRow("开屏直接播放推荐流", if (settings.startupAutoPlayRecommend) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(startupAutoPlayRecommend = !it.startupAutoPlayRecommend) }
                     }

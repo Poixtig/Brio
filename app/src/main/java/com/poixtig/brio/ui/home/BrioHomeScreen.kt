@@ -166,6 +166,7 @@ fun BrioHomeScreen(
     val subBarFirstFocus = remember { FocusRequester() }
     val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     var upPressTimes by remember { mutableStateOf<List<Long>>(emptyList()) }
+    var quickMenuCard by remember { mutableStateOf<Pair<Int, BiliVideoCard>?>(null) }
     var selfAvatarUrl by remember(settings.dedeUserId) { mutableStateOf("") }
     LaunchedEffect(settings.isLoggedIn, settings.dedeUserId) {
         val mid = settings.dedeUserId.toLongOrNull() ?: 0L
@@ -705,11 +706,16 @@ fun BrioHomeScreen(
                     ) {
                         itemsIndexed(homeState.items, key = { i, item -> "${item.bvid}_$i" }, contentType = { _, _ -> "video" }) { idx, item ->
                             val req = cardRequesters.getOrPut(idx) { FocusRequester() }
-                            HomeVideoCard(item, Modifier.focusRequester(req)) {
-                                homeState.lastClickedIndex = idx
-                                homeState.lastClickedIndexByTab[cacheKey] = idx
-                                onOpenPlayer(homeState.items, idx)
-                            }
+                            HomeVideoCard(
+                                card = item,
+                                modifier = Modifier.focusRequester(req),
+                                onLongClick = { if (!item.isLive && item.bvid.isNotBlank()) quickMenuCard = idx to item },
+                                onClick = {
+                                    homeState.lastClickedIndex = idx
+                                    homeState.lastClickedIndexByTab[cacheKey] = idx
+                                    onOpenPlayer(homeState.items, idx)
+                                }
+                            )
                         }
                         if (homeState.loadingMore) {
                             item(span = { GridItemSpan(4) }) {
@@ -722,15 +728,52 @@ fun BrioHomeScreen(
                 }
             }
         }
+        // SmartTube-style long-press quick action menu on Home video cards
+        quickMenuCard?.let { (qIdx, qCard) ->
+            val qFocus = remember { FocusRequester() }
+            LaunchedEffect(qCard.bvid) { delay(40); runCatching { qFocus.requestFocus() } }
+            BackHandler(enabled = true) { quickMenuCard = null }
+            Box(Modifier.fillMaxSize().background(Color(0xB80A0C12)), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.width(420.dp)
+                        .background(p.surface, RoundedCornerShape(16.dp))
+                        .border(1.dp, p.border, RoundedCornerShape(16.dp))
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(qCard.title, color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (qCard.authorName.isNotBlank()) {
+                        Text("UP：${qCard.authorName}", color = p.textSecondary, fontSize = 12.sp)
+                    }
+                    BrioFocusPill("▶ 立即播放", active = true, modifier = Modifier.fillMaxWidth().focusRequester(qFocus)) {
+                        quickMenuCard = null
+                        homeState.lastClickedIndex = qIdx
+                        homeState.lastClickedIndexByTab[cacheKey] = qIdx
+                        onOpenPlayer(homeState.items, qIdx)
+                    }
+                    BrioFocusPill("＋ 加入 B 站「稍后再看」", modifier = Modifier.fillMaxWidth()) {
+                        quickMenuCard = null
+                        scope.launch {
+                            app.apiClient.addToWatchLater(qCard.bvid)
+                                .onSuccess { onToast(it) }
+                                .onFailure { onToast(it.message ?: "加入稍后再看失败") }
+                        }
+                    }
+                    BrioFocusPill("取消", modifier = Modifier.fillMaxWidth()) { quickMenuCard = null }
+                }
+            }
+        }
     }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val p = LocalBrioPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
+    var okDownTime by remember { mutableLongStateOf(0L) }
+    var okLongFired by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "hv_sc")
     val imgReq = remember(card.coverUrl) {
         ImageRequest.Builder(ctx).data(card.coverUrl).size(384, 216).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
@@ -743,8 +786,24 @@ private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, on
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    onClick(); true
+                val k = ev.nativeKeyEvent.keyCode
+                if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
+                    if (ev.type == KeyEventType.KeyDown) {
+                        if (ev.nativeKeyEvent.repeatCount == 0) {
+                            okDownTime = System.currentTimeMillis()
+                            okLongFired = false
+                        } else if (!okLongFired && okDownTime > 0L && System.currentTimeMillis() - okDownTime >= 420L) {
+                            okLongFired = true
+                            onLongClick()
+                        }
+                        true
+                    } else if (ev.type == KeyEventType.KeyUp) {
+                        val wasLong = okLongFired
+                        okDownTime = 0L
+                        okLongFired = false
+                        if (!wasLong) onClick()
+                        true
+                    } else false
                 } else false
             }
             .padding(6.dp),

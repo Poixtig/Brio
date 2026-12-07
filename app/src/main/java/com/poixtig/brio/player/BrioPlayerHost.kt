@@ -224,6 +224,9 @@ class BrioPlayerHost(
     }
 
     /** Sample true live network transfer speed (bytes/sec) — never returns ExoPlayer's fake 307KB/s default! */
+    fun currentHost(): String = BrioCdnHealthTracker.extractHost(lastVideoUrl)
+    fun bufferedAheadSec(): Float = ((exoPlayer.bufferedPosition - exoPlayer.currentPosition).coerceAtLeast(0L) / 1000f)
+
     fun sampleRealtimeSpeed(): Long {
         val now = SystemClock.elapsedRealtime()
         val dt = (now - lastSampleTimeMs).coerceAtLeast(1L)

@@ -69,7 +69,10 @@ data class BrioSettings(
     val subtitleEnabled: Boolean = true,
     val sponsorBlockEnabled: Boolean = true,
     val liveDanmakuWaterfall: Boolean = true,
-    val startupAutoPlayRecommend: Boolean = true
+    val startupAutoPlayRecommend: Boolean = true,
+    val showPlayerStats: Boolean = false,
+    val subtitleSizeScale: Float = 1.0f,
+    val sleepTimerMinutes: Int = 0
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
     val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
@@ -118,7 +121,10 @@ class BrioPreferences(context: Context) {
         subtitleEnabled = sp.getBoolean("subtitleEnabled", true),
         sponsorBlockEnabled = sp.getBoolean("sponsorBlockEnabled", true),
         liveDanmakuWaterfall = sp.getBoolean("liveDanmakuWaterfall", true),
-        startupAutoPlayRecommend = sp.getBoolean("startupAutoPlayRecommend", true)
+        startupAutoPlayRecommend = sp.getBoolean("startupAutoPlayRecommend", true),
+        showPlayerStats = sp.getBoolean("showPlayerStats", false),
+        subtitleSizeScale = sp.getFloat("subtitleSizeScale", 1.0f).coerceIn(0.9f, 1.6f),
+        sleepTimerMinutes = sp.getInt("sleepTimerMinutes", 0)
     )
 
     fun update(transform: (BrioSettings) -> BrioSettings) {
@@ -153,6 +159,9 @@ class BrioPreferences(context: Context) {
             .putBoolean("sponsorBlockEnabled", next.sponsorBlockEnabled)
             .putBoolean("liveDanmakuWaterfall", next.liveDanmakuWaterfall)
             .putBoolean("startupAutoPlayRecommend", next.startupAutoPlayRecommend)
+            .putBoolean("showPlayerStats", next.showPlayerStats)
+            .putFloat("subtitleSizeScale", next.subtitleSizeScale)
+            .putInt("sleepTimerMinutes", next.sleepTimerMinutes)
             .apply()
     }
 
