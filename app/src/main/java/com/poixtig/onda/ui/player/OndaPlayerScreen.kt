@@ -129,6 +129,7 @@ fun OndaPlayerScreen(
     var favDialogOpen by remember { mutableStateOf(false) }
     var tripleBurst by remember { mutableStateOf(false) }
     var liked by remember { mutableStateOf(false) }
+    var disliked by remember { mutableStateOf(false) }
     var coinCount by remember { mutableIntStateOf(0) }
     var favoured by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableLongStateOf(-1L) }
@@ -1228,8 +1229,21 @@ fun OndaPlayerScreen(
                                 val nextLike = !liked
                                 scope.launch {
                                     app.apiClient.likeVideo(bvid, nextLike)
-                                        .onSuccess { liked = nextLike; showToast(if (nextLike) "已点赞" else "已取消点赞") }
+                                        .onSuccess { liked = nextLike; if (nextLike) disliked = false; showToast(if (nextLike) "已点赞" else "已取消点赞") }
                                         .onFailure { showToast(it.message ?: "操作失败") }
+                                }
+                            }
+                            OndaInteractIconButton(InteractIconType.DISLIKE, if (disliked) "已踩" else "点踩", disliked) {
+                                val bvid = curCard?.bvid ?: return@OndaInteractIconButton
+                                val nextDislike = !disliked
+                                scope.launch {
+                                    app.apiClient.dislikeVideo(bvid, nextDislike)
+                                        .onSuccess {
+                                            disliked = nextDislike
+                                            if (nextDislike) liked = false
+                                            showToast(if (nextDislike) "已点踩，将减少类似推荐" else "已取消点踩")
+                                        }
+                                        .onFailure { showToast(it.message ?: "点踩失败") }
                                 }
                             }
                             OndaInteractIconButton(InteractIconType.COIN, if (coinCount > 0) "已投${coinCount}币" else "投币", coinCount > 0) {
@@ -1439,8 +1453,21 @@ fun OndaPlayerScreen(
                                         val nextLike = !liked
                                         scope.launch {
                                             app.apiClient.likeVideo(bvid, nextLike)
-                                                .onSuccess { liked = nextLike; showToast(if (nextLike) "已点赞" else "已取消点赞") }
+                                                .onSuccess { liked = nextLike; if (nextLike) disliked = false; showToast(if (nextLike) "已点赞" else "已取消点赞") }
                                                 .onFailure { showToast(it.message ?: "操作失败") }
+                                        }
+                                    }
+                                    OndaFocusPill(if (disliked) "已踩" else "点踩", active = disliked, modifier = Modifier.weight(1f)) {
+                                        val bvid = curCard?.bvid ?: return@OndaFocusPill
+                                        val nextDislike = !disliked
+                                        scope.launch {
+                                            app.apiClient.dislikeVideo(bvid, nextDislike)
+                                                .onSuccess {
+                                                    disliked = nextDislike
+                                                    if (nextDislike) liked = false
+                                                    showToast(if (nextDislike) "已点踩" else "已取消点踩")
+                                                }
+                                                .onFailure { showToast(it.message ?: "点踩失败") }
                                         }
                                     }
                                     OndaFocusPill(if (coinCount > 0) "已投${coinCount}币" else "投币", active = coinCount > 0, modifier = Modifier.weight(1f)) {

@@ -5,7 +5,7 @@ plugins {
 }
 
 val appVersionName = (findProperty("ONDA_VERSION_NAME") as String?) ?: "1.0.0"
-val appVersionCode = (findProperty("ONDA_VERSION_CODE") as String?)?.toIntOrNull() ?: 35
+val appVersionCode = (findProperty("ONDA_VERSION_CODE") as String?)?.toIntOrNull() ?: 36
 
 android {
     namespace = "com.poixtig.onda"

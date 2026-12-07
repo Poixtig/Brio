@@ -499,7 +499,7 @@ fun OndaSkeletonGrid(modifier: Modifier = Modifier) {
 }
 
 
-enum class InteractIconType { LIKE, COIN, FAV }
+enum class InteractIconType { LIKE, DISLIKE, COIN, FAV }
 
 /** Vector-drawn Like / Coin / Favorite TV button with Default, Focused (1.05x + pink border), and Activated (#FB7299 fill) states */
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -575,6 +575,28 @@ fun OndaInteractIconButton(
                         topLeft = Offset(3.2f * s, 10.5f * s),
                         size = Size(3.6f * s, 9.7f * s),
                         cornerRadius = CornerRadius(1.4f * s, 1.4f * s),
+                        style = fillStyle
+                    )
+                }
+                InteractIconType.DISLIKE -> {
+                    val thumbDown = Path().apply {
+                        moveTo(8.5f * s, 13.5f * s)
+                        lineTo(12.2f * s, 19.5f * s)
+                        quadraticTo(13.2f * s, 21f * s, 14.8f * s, 20.2f * s)
+                        quadraticTo(16f * s, 19.5f * s, 15.2f * s, 14.8f * s)
+                        lineTo(19.2f * s, 14.8f * s)
+                        quadraticTo(21.4f * s, 14.8f * s, 20.8f * s, 12f * s)
+                        lineTo(19.4f * s, 5.8f * s)
+                        quadraticTo(19f * s, 4f * s, 17f * s, 4f * s)
+                        lineTo(8.5f * s, 4f * s)
+                        close()
+                    }
+                    drawPath(thumbDown, color = iconColor, style = fillStyle)
+                    drawRoundRect(
+                        color = iconColor,
+                        topLeft = Offset(3f * s, 4f * s),
+                        size = Size(3.6f * s, 10.5f * s),
+                        cornerRadius = CornerRadius(1.5f * s, 1.5f * s),
                         style = fillStyle
                     )
                 }

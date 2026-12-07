@@ -829,6 +829,25 @@ class BiliApiClient(
         }
     }
 
+    suspend fun dislikeVideo(bvid: String, dislike: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        val st = prefs.settings.value
+        if (!st.isLoggedIn || st.biliJct.isBlank()) return@withContext Result.failure(IllegalStateException("请先扫码登录后再点踩"))
+        runCatching {
+            val form = FormBody.Builder()
+                .add("bvid", bvid)
+                .add("like", if (dislike) "3" else "4")
+                .add("csrf", st.biliJct)
+                .build()
+            val req = baseReq("https://api.bilibili.com/x/web-interface/archive/like").post(form).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                val code = obj.optInt("code", -1)
+                if (code == 0 || code == 65006) true
+                else error(obj.optString("message").ifBlank { "点踩失败 (code=$code)" })
+            }
+        }
+    }
+
     suspend fun generateQrLogin(): Result<BiliQrSession> = withContext(Dispatchers.IO) {
         runCatching {
             val req = baseReq("https://passport.bilibili.com/x/passport-login/web/qrcode/generate").get().build()

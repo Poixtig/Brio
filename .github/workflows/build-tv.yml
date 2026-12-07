@@ -10,7 +10,7 @@ on:
       version_code:
         description: "Release version code"
         required: false
-        default: "35"
+        default: "36"
   push:
     branches: [ main ]
     tags: [ "v*" ]
@@ -42,7 +42,7 @@ jobs:
       - name: Assemble 32-bit armeabi-v7a Release APK
         run: |
           VERSION="${{ github.event.inputs.version_name || '1.0.0' }}"
-          VCODE="${{ github.event.inputs.version_code || '35' }}"
+          VCODE="${{ github.event.inputs.version_code || '36' }}"
           gradle :app:assembleRelease -PONDA_VERSION_NAME="$VERSION" -PONDA_VERSION_CODE="$VCODE" --stacktrace
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
           APK_OUT="app/build/outputs/apk/release/Onda-v${VERSION}-armeabi-v7a-release.apk"
