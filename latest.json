@@ -1,8 +1,8 @@
 {
-  "versionName": "1.1.6",
-  "versionCode": 43,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.6/Onda-v1.1.6-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.6/Onda-v1.1.6-armeabi-v7a-release.apk",
-  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.6",
-  "notes": "Onda v1.1.6：修复全屏弹幕仅占 3/4 屏的轨道上限问题，真正铺满全屏；搜索结果页新增「综合排序 / 新发布 / 播放多 / 弹幕多」排序；播控栏「评论」旁新增「合集」快捷入口；「更多」中超过两项的设置改为 Apple tvOS 竖向毛玻璃抽屉点选，并彻底修复退出「更多」后失焦问题。"
+  "versionName": "1.1.7",
+  "versionCode": 44,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.7/Onda-v1.1.7-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.7/Onda-v1.1.7-armeabi-v7a-release.apk",
+  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.7",
+  "notes": "Onda v1.1.7：彻底修复「更多」竖向抽屉选完或退出后失焦问题（精准回焦至原按钮）；设置页升级为与评论抽屉同款通透 Apple tvOS 毛玻璃并保留打开前背景；搜索结果、观看历史与 UP 主空间全面对齐首页推荐卡片（播放量、视频时长、作者名、发布时间）。"
 }

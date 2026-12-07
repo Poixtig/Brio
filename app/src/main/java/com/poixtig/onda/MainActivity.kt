@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
 
             OndaTheme(mode = settings.themeMode) {
                 Box(Modifier.fillMaxSize()) {
-                    if (!showSplash && !showLogin && !showSettings) {
+                    if (!showSplash) {
                         // Keep active Player alive (paused, zero buffer loss) when user opens UP Space from Player!
                         val activePlayerRoute = routeStack.lastOrNull { it is OndaRoute.Player } as? OndaRoute.Player
                         val isPlayerUnderUpSpace = (currentRoute is OndaRoute.UpSpace && activePlayerRoute != null)

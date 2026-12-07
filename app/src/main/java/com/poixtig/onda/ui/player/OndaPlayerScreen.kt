@@ -1367,6 +1367,11 @@ fun OndaPlayerScreen(
         val moreBtnFocus = remember { FocusRequester() }
         val subPanelFirstFocus = remember { FocusRequester() }
         val verticalPickerFocus = remember { FocusRequester() }
+        val sleepFocus = remember { FocusRequester() }
+        val aspectFocus = remember { FocusRequester() }
+        val codecFocus = remember { FocusRequester() }
+        val areaFocus = remember { FocusRequester() }
+        val aiFocus = remember { FocusRequester() }
         var prevSubPanel by remember { mutableStateOf("") }
         var prevVerticalKey by remember { mutableStateOf("") }
 
@@ -1376,11 +1381,20 @@ fun OndaPlayerScreen(
                 return@LaunchedEffect
             }
             if (verticalPickerKey.isNotEmpty()) {
-                delay(50)
+                delay(60)
                 runCatching { verticalPickerFocus.requestFocus() }
             } else if (prevVerticalKey.isNotEmpty() && activeSubPanel == "more") {
-                delay(50)
-                runCatching { subPanelFirstFocus.requestFocus() }
+                val targetReq = when (prevVerticalKey) {
+                    "sleep" -> sleepFocus
+                    "aspect" -> aspectFocus
+                    "codec" -> codecFocus
+                    "area" -> areaFocus
+                    "ai" -> aiFocus
+                    else -> subPanelFirstFocus
+                }
+                delay(60)
+                val ok = runCatching { targetReq.requestFocus(); true }.getOrDefault(false)
+                if (!ok) runCatching { moreBtnFocus.requestFocus() }
             } else if (activeSubPanel.isNotEmpty() && prevSubPanel != activeSubPanel) {
                 delay(50)
                 runCatching { subPanelFirstFocus.requestFocus() }
@@ -1621,17 +1635,17 @@ fun OndaPlayerScreen(
                                     }
                                     item {
                                         val sleepLbl = when (settings.sleepTimerMinutes) { -1 -> "播完本集"; 0 -> "关"; else -> "${settings.sleepTimerMinutes}分" }
-                                        OndaFocusPill("定时：$sleepLbl ▸", active = settings.sleepTimerMinutes != 0 || verticalPickerKey == "sleep") {
+                                        OndaFocusPill("定时：$sleepLbl ▸", active = settings.sleepTimerMinutes != 0 || verticalPickerKey == "sleep", modifier = Modifier.focusRequester(sleepFocus)) {
                                             verticalPickerKey = if (verticalPickerKey == "sleep") "" else "sleep"
                                         }
                                     }
                                     item {
-                                        OndaFocusPill("比例：${settings.aspectMode.label} ▸", active = verticalPickerKey == "aspect") {
+                                        OndaFocusPill("比例：${settings.aspectMode.label} ▸", active = verticalPickerKey == "aspect", modifier = Modifier.focusRequester(aspectFocus)) {
                                             verticalPickerKey = if (verticalPickerKey == "aspect") "" else "aspect"
                                         }
                                     }
                                     item {
-                                        OndaFocusPill("解码：${settings.effectiveCodecPref.label} ▸", active = verticalPickerKey == "codec") {
+                                        OndaFocusPill("解码：${settings.effectiveCodecPref.label} ▸", active = verticalPickerKey == "codec", modifier = Modifier.focusRequester(codecFocus)) {
                                             verticalPickerKey = if (verticalPickerKey == "codec") "" else "codec"
                                         }
                                     }
@@ -1649,13 +1663,13 @@ fun OndaPlayerScreen(
                                     }
                                     item {
                                         val areaLabel = when { settings.danmakuAreaRatio <= 0.30f -> "1/4屏"; settings.danmakuAreaRatio <= 0.55f -> "半屏"; settings.danmakuAreaRatio <= 0.80f -> "3/4屏"; else -> "全屏" }
-                                        OndaFocusPill("弹幕占屏：$areaLabel ▸", active = verticalPickerKey == "area") {
+                                        OndaFocusPill("弹幕占屏：$areaLabel ▸", active = verticalPickerKey == "area", modifier = Modifier.focusRequester(areaFocus)) {
                                             verticalPickerKey = if (verticalPickerKey == "area") "" else "area"
                                         }
                                     }
                                     item {
                                         val aiLabel = if (settings.danmakuAiLevel == 0) "关" else "${settings.danmakuAiLevel}级"
-                                        OndaFocusPill("云屏蔽：$aiLabel ▸", active = settings.danmakuAiLevel > 0 || verticalPickerKey == "ai") {
+                                        OndaFocusPill("云屏蔽：$aiLabel ▸", active = settings.danmakuAiLevel > 0 || verticalPickerKey == "ai", modifier = Modifier.focusRequester(aiFocus)) {
                                             verticalPickerKey = if (verticalPickerKey == "ai") "" else "ai"
                                         }
                                     }

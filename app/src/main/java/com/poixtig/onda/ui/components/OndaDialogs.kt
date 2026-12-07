@@ -1043,17 +1043,41 @@ private fun SearchVideoResultCard(card: BiliVideoCard, modifier: Modifier = Modi
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(p.surfaceElevated)) {
             AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
             if (card.isLive) {
                 Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xEEFB7299), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                 }
+                Text(
+                    if (card.viewCount >= 10000L) "%.1f万人气".format(card.viewCount / 10000f) else "${card.viewCount}人气",
+                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            } else {
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (card.viewCount >= 10000L) "%.1f万".format(card.viewCount / 10000f) else if (card.viewCount > 0L) "${card.viewCount}" else "",
+                        color = Color(0xEEFFFFFF), fontSize = 10.sp
+                    )
+                    if (card.durationSec > 0L) {
+                        val m = card.durationSec / 60L
+                        val s = card.durationSec % 60L
+                        Text("%02d:%02d".format(m, s), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
             }
         }
-        Text(card.title, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp)
-        Text(
-            if (card.isLive) "${card.authorName} · ${if (card.viewCount >= 10000L) "%.1f万人气".format(card.viewCount / 10000f) else "${card.viewCount}人气"}" else card.authorName,
-            color = p.textSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
+        Text(card.title, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp, modifier = Modifier.height(34.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(card.authorName, color = p.textSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (!card.isLive && card.pubDate > 0L) {
+                Text(formatPubDate(card.pubDate), color = p.textSecondary, fontSize = 10.sp)
+            }
+        }
     }
 }
 
@@ -1163,21 +1187,30 @@ fun OndaSettingsDialog(
     DisposableEffect(Unit) { onDispose { app.lanLogServer.stop() } }
 
     Box(
-        Modifier.fillMaxSize().background(Color(0xBB000000))
+        Modifier.fillMaxSize().background(Color(0x48000000))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) { onDismiss(); true } else false
             },
         contentAlignment = Alignment.Center
     ) {
+        CompositionLocalProvider(
+            LocalOndaPalette provides p.copy(
+                isDark = true,
+                surface = Color(0x40252A36),
+                surfaceElevated = Color(0x5532394A),
+                textPrimary = Color(0xFFF6F7FA),
+                textSecondary = Color(0xFFA9B2C3),
+                border = Color(0x2EFFFFFF)
+            )
+        ) {
         Row(
             Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.84f)
-                .background(p.surface, RoundedCornerShape(18.dp))
-                .border(1.dp, p.border, RoundedCornerShape(18.dp))
+                .tvOsGlassSurface(RoundedCornerShape(24.dp), dark = true)
                 .padding(22.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { Text("Onda 设置 · v${BuildConfig.VERSION_NAME}", color = p.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                item { Text("Onda 设置 · v${BuildConfig.VERSION_NAME}", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
                 item {
                     SettingRow("外观主题", settings.themeMode.label, Modifier.focusRequester(firstFocus)) {
                         val all = ThemeMode.values()
@@ -1356,6 +1389,7 @@ fun OndaSettingsDialog(
                     Text(lanLogUrl!!, color = p.textSecondary, fontSize = 11.sp)
                 }
             }
+        }
         }
     }
 }
