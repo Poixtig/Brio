@@ -248,6 +248,13 @@ fun OndaPgcDetailScreen(
                                             onPlayQueue(mainPlayCards, resumeEpIdx)
                                         }
                                     }
+                                    val nextTr = d.nextTrailer
+                                    if (d.isOngoing && nextTr != null) {
+                                        val trTag = if (nextTr.title.all { it.isDigit() || it == '.' }) "第 ${nextTr.title} 集" else nextTr.title.take(10)
+                                        OndaFocusPill("下集预告 · $trTag") {
+                                            onPlayQueue(toPlayCards(listOf(nextTr)), 0)
+                                        }
+                                    }
                                     OndaFocusPill("返回", modifier = Modifier.focusRequester(backFocus)) { onBack() }
                                 }
                             }

@@ -265,7 +265,7 @@ private val T9_SYLLABLE_CODES: Map<String, List<String>> by lazy {
     T9_PINYIN_SYLLABLES.groupBy { syl -> syl.map(::charToT9Digit).joinToString("") }
 }
 
-private fun decodeT9PinyinCandidates(digits: String, limit: Int = 5): List<String> {
+internal fun decodeT9PinyinCandidates(digits: String, limit: Int = 5): List<String> {
     if (digits.isBlank() || digits.any { it !in '2'..'9' }) return emptyList()
     val results = LinkedHashSet<String>()
     fun dfs(pos: Int, acc: String) {
@@ -335,6 +335,7 @@ fun OndaSearchOverlay(
     var imeMode by remember { mutableStateOf(false) }
     var useNineKey by remember { mutableStateOf(true) }
     var t9Digits by remember { mutableStateOf("") }
+    var pinyinBuffer by remember { mutableStateOf("") }
     var hotWords by remember { mutableStateOf<List<String>>(emptyList()) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
 
@@ -490,6 +491,7 @@ fun OndaSearchOverlay(
     }
 
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OndaPinyinEngine.ensureLoaded(ctx) }
         delay(60)
         runCatching { searchBtnFocus.requestFocus() }
         hotWords = app.apiClient.fetchHotSearch().getOrDefault(emptyList())
@@ -498,24 +500,36 @@ fun OndaSearchOverlay(
     val t9Pinyins = remember(t9Digits, useNineKey) {
         if (useNineKey && t9Digits.isNotBlank()) decodeT9PinyinCandidates(t9Digits, limit = 4) else emptyList()
     }
+    var imeCandidates by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(t9Digits, pinyinBuffer, useNineKey) {
+        val raw = if (useNineKey) t9Digits else pinyinBuffer
+        if (raw.isBlank()) {
+            imeCandidates = emptyList()
+            return@LaunchedEffect
+        }
+        val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            OndaPinyinEngine.lookupCandidates(ctx, raw, isT9 = useNineKey, limit = 24)
+        }
+        imeCandidates = if (!useNineKey && pinyinBuffer.isNotBlank() && pinyinBuffer !in list) {
+            list + pinyinBuffer
+        } else {
+            list
+        }
+    }
 
-    LaunchedEffect(query, t9Digits, useNineKey) {
+    LaunchedEffect(query, t9Digits, pinyinBuffer, useNineKey) {
         val clean = when {
             query.isNotBlank() -> query.trim()
             useNineKey && t9Pinyins.isNotEmpty() -> t9Pinyins.first()
+            !useNineKey && pinyinBuffer.isNotBlank() -> pinyinBuffer
             else -> ""
         }
         if (clean.isBlank()) {
             suggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(140L)
-        val fetched = app.apiClient.fetchSearchSuggest(clean).getOrDefault(emptyList())
-        suggestions = if (useNineKey && t9Pinyins.isNotEmpty() && query.isBlank()) {
-            (fetched + t9Pinyins).distinct().take(10)
-        } else {
-            fetched
-        }
+        delay(160L)
+        suggestions = app.apiClient.fetchSearchSuggest(clean).getOrDefault(emptyList())
     }
 
     Box(
@@ -626,10 +640,13 @@ fun OndaSearchOverlay(
                         ) {
                             Text(
                                 text = when {
+                                    query.isNotBlank() && useNineKey && t9Digits.isNotBlank() -> "$query ${t9Pinyins.firstOrNull().orEmpty()}($t9Digits)"
+                                    query.isNotBlank() && !useNineKey && pinyinBuffer.isNotBlank() -> "$query $pinyinBuffer"
                                     query.isNotBlank() -> query
                                     useNineKey && t9Digits.isNotBlank() -> "${t9Pinyins.firstOrNull().orEmpty()} ($t9Digits)"
-                                    useNineKey -> "九宫格打拼音选上方汉字，或点此呼出输入法"
-                                    else -> "全键输入拼音/英文，或点此呼出输入法"
+                                    !useNineKey && pinyinBuffer.isNotBlank() -> pinyinBuffer
+                                    useNineKey -> "九宫格打拼音选词上屏，或点此呼出输入法"
+                                    else -> "全键打拼音选词上屏 / 英文，或点此呼出输入法"
                                 },
                                 color = if (query.isBlank()) p.textSecondary else p.textPrimary,
                                 fontSize = 13.5.sp,
@@ -641,28 +658,46 @@ fun OndaSearchOverlay(
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OndaFocusPill("搜索", active = true, modifier = Modifier.weight(1f).focusRequester(searchBtnFocus)) {
-                            val kw = query.ifBlank { t9Pinyins.firstOrNull().orEmpty() }
+                            val kw = (query + if (!useNineKey) pinyinBuffer else "").trim().ifBlank { t9Pinyins.firstOrNull().orEmpty() }
                             if (kw.isBlank()) enterImeMode() else doSearch(kw)
                         }
                         OndaFocusPill(if (useNineKey) "全键拼音" else "九宫格", modifier = Modifier.weight(1.1f)) {
                             useNineKey = !useNineKey
+                            t9Digits = ""; pinyinBuffer = ""
                         }
                         OndaFocusPill("退格", modifier = Modifier.weight(0.75f)) {
-                            if (useNineKey && query.isEmpty() && t9Digits.isNotEmpty()) {
-                                t9Digits = t9Digits.dropLast(1)
-                            } else if (query.isNotEmpty()) {
-                                query = query.dropLast(1)
+                            when {
+                                useNineKey && t9Digits.isNotEmpty() -> t9Digits = t9Digits.dropLast(1)
+                                !useNineKey && pinyinBuffer.isNotEmpty() -> pinyinBuffer = pinyinBuffer.dropLast(1)
+                                query.isNotEmpty() -> query = query.dropLast(1)
                             }
                         }
                         OndaFocusPill("清空", modifier = Modifier.weight(0.75f)) {
-                            query = ""; t9Digits = ""
+                            query = ""; t9Digits = ""; pinyinBuffer = ""
                         }
                     }
 
-                    // Live Pinyin -> Chinese & Search Suggestions directly above the keyboard (1 UP-press reach!)
-                    if (suggestions.isNotEmpty()) {
+                    // Built-in Offline Pinyin Candidate Bar directly above the keyboard (click word -> commit to search box!)
+                    if (imeCandidates.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("拼音 / 联想候选（点选即搜）", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("候选词（点选上屏 · 向右翻看更多）", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(imeCandidates.size) { i ->
+                                    val cand = imeCandidates[i]
+                                    OndaFocusPill(
+                                        cand,
+                                        active = (i == 0),
+                                        modifier = if (i == 0) Modifier.focusRequester(firstSuggestFocus) else Modifier
+                                    ) {
+                                        if (query.length + cand.length <= 32) query += cand
+                                        t9Digits = ""; pinyinBuffer = ""
+                                    }
+                                }
+                            }
+                        }
+                    } else if (suggestions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("联想候选（点选即搜）", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(suggestions.size) { i ->
                                     val sg = suggestions[i]
@@ -699,8 +734,8 @@ fun OndaSearchOverlay(
                                             onClick = {
                                                 when (digit) {
                                                     "退格" -> if (t9Digits.isNotEmpty()) t9Digits = t9Digits.dropLast(1) else if (query.isNotEmpty()) query = query.dropLast(1)
-                                                    "清空" -> { t9Digits = ""; query = "" }
-                                                    "1", "0" -> if (query.length < 32) query += digit
+                                                    "清空" -> { t9Digits = ""; pinyinBuffer = ""; query = "" }
+                                                    "1", "0" -> { t9Digits = ""; if (query.length < 32) query += digit }
                                                     else -> if (t9Digits.length < 18) t9Digits += digit
                                                 }
                                             },
@@ -750,7 +785,7 @@ fun OndaSearchOverlay(
                                 ) {
                                     rowKeys.forEach { k ->
                                         Surface(
-                                            onClick = { if (query.length < 32) query += k },
+                                            onClick = { if (k[0].isLetter()) { if (pinyinBuffer.length < 18) pinyinBuffer += k.lowercase() } else { if (pinyinBuffer.isNotEmpty()) { query = (query + pinyinBuffer).take(32); pinyinBuffer = "" }; if (query.length < 32) query += k } },
                                             modifier = Modifier.weight(1f).height(34.dp),
                                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(7.dp)),
                                             colors = ClickableSurfaceDefaults.colors(
@@ -781,6 +816,18 @@ fun OndaSearchOverlay(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
 
+
+                    if (suggestions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("B 站实时联想（点击直接搜索）", color = p.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(suggestions.size) { i ->
+                                    val sg = suggestions[i]
+                                    OndaFocusPill(sg) { doSearch(sg, SearchFilterTab.VIDEO) }
+                                }
+                            }
+                        }
+                    }
 
                     if (settings.searchHistory.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

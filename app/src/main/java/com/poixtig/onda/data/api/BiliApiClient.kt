@@ -195,7 +195,9 @@ data class BiliPgcSeasonDetail(
     val statusText: String,
     val episodes: List<BiliPgcEpisode>,
     val sections: List<BiliPgcSection> = emptyList(),
-    val seasons: List<BiliPgcRelatedSeason> = emptyList()
+    val seasons: List<BiliPgcRelatedSeason> = emptyList(),
+    val isOngoing: Boolean = false,
+    val nextTrailer: BiliPgcEpisode? = null
 )
 
 data class BiliUserSearchItem(
@@ -1509,7 +1511,11 @@ class BiliApiClient(
                     badge.contains("预告") ||
                     badge.contains("花絮") ||
                     badge.contains("彩蛋") ||
-                    title.startsWith("预告") ||
+                    badge.contains("PV", ignoreCase = true) ||
+                    badge.contains("SP", ignoreCase = true) ||
+                    title.contains("预告") ||
+                    title.contains("番外") ||
+                    title.contains("总集篇") ||
                     title.startsWith("PV", ignoreCase = true) ||
                     title.startsWith("SP", ignoreCase = true)
                 if (isTrailerOrExtra) continue
@@ -1536,23 +1542,45 @@ class BiliApiClient(
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val res = JSONObject(resp.body?.string().orEmpty()).optJSONObject("result") ?: error("未获取到番剧/影视详情")
                 val epArr = res.optJSONArray("episodes")
+                val allInMainArr = parsePgcEpArray(epArr, excludeTrailers = false)
                 val pureMain = parsePgcEpArray(epArr, excludeTrailers = true)
-                val mainEps = if (pureMain.isNotEmpty()) pureMain else parsePgcEpArray(epArr, excludeTrailers = false)
+                val mainEps = if (pureMain.isNotEmpty()) pureMain else allInMainArr
+                val mainIds = mainEps.map { it.epId }.toHashSet()
+                val trailersFromMain = allInMainArr.filter { it.epId !in mainIds && (it.badge.contains("预告") || it.title.contains("预告")) }
+
+                val isFinish = res.optJSONObject("publish")?.optInt("is_finish", 1) ?: 1
+                val newEpDesc = res.optJSONObject("new_ep")?.optString("desc").orEmpty()
+                val isOngoing = (isFinish == 0) && !newEpDesc.contains("全")
+
                 val sections = ArrayList<BiliPgcSection>()
                 if (mainEps.isNotEmpty()) {
                     sections.add(BiliPgcSection(0L, "正片", mainEps))
                 }
                 val secArr = res.optJSONArray("section")
+                var mergedTrailersInSec = false
                 if (secArr != null) {
                     for (i in 0 until secArr.length()) {
                         val sObj = secArr.optJSONObject(i) ?: continue
                         val sTitle = sObj.optString("title").trim()
                         val sEps = parsePgcEpArray(sObj.optJSONArray("episodes"))
-                        if (sTitle.isNotBlank() && sEps.isNotEmpty()) {
-                            sections.add(BiliPgcSection(sObj.optLong("id", (i + 1).toLong()), sTitle, sEps))
+                        val finalEps = if ((sTitle == "预告" || sObj.optInt("type", 0) == 1) && trailersFromMain.isNotEmpty()) {
+                            mergedTrailersInSec = true
+                            val seen = HashSet<Long>()
+                            (trailersFromMain.reversed() + sEps).filter { seen.add(it.epId) }
+                        } else sEps
+                        if (sTitle.isNotBlank() && finalEps.isNotEmpty()) {
+                            sections.add(BiliPgcSection(sObj.optLong("id", (i + 1).toLong()), sTitle, finalEps))
                         }
                     }
                 }
+                if (!mergedTrailersInSec && trailersFromMain.isNotEmpty()) {
+                    sections.add(BiliPgcSection(-101L, "预告", trailersFromMain.reversed()))
+                }
+                val nextTrailer = if (isOngoing) {
+                    trailersFromMain.lastOrNull()
+                        ?: sections.firstOrNull { it.title == "预告" }?.episodes?.firstOrNull()
+                } else null
+
                 val relatedSeasons = ArrayList<BiliPgcRelatedSeason>()
                 val seasonsArr = res.optJSONArray("seasons")
                 if (seasonsArr != null) {
@@ -1566,7 +1594,6 @@ class BiliApiClient(
                     }
                 }
                 val rating = res.optJSONObject("rating")?.optDouble("score", 0.0) ?: 0.0
-                val newEpDesc = res.optJSONObject("new_ep")?.optString("desc").orEmpty()
                 BiliPgcSeasonDetail(
                     seasonId = seasonId,
                     title = res.optString("title"),
@@ -1576,7 +1603,9 @@ class BiliApiClient(
                     statusText = newEpDesc,
                     episodes = mainEps.ifEmpty { sections.firstOrNull()?.episodes.orEmpty() },
                     sections = sections,
-                    seasons = relatedSeasons
+                    seasons = relatedSeasons,
+                    isOngoing = isOngoing,
+                    nextTrailer = nextTrailer
                 )
             }
         }

@@ -1,8 +1,8 @@
 {
-  "versionName": "1.1.4",
-  "versionCode": 41,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.4/Onda-v1.1.4-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.4/Onda-v1.1.4-armeabi-v7a-release.apk",
-  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.4",
-  "notes": "Onda v1.1.4：参照 Frost819/newBV 彻底重构搜索键盘（改用原生 TV Surface 静态行列网格，100% 响应遥控器确认与方向键导航，保留默认九宫格拼音与全键拼音切换）；版权视频分集区间统一按整 10（1-10、11-20）与整 20（1-20、21-40）规范分段。"
+  "versionName": "1.1.5",
+  "versionCode": 42,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.5/Onda-v1.1.5-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.1.5/Onda-v1.1.5-armeabi-v7a-release.apk",
+  "releaseUrl": "https://github.com/Poixtig/Onda/releases/tag/v1.1.5",
+  "notes": "Onda v1.1.5：内置离线中文拼音词库引擎（含近 2 万条高频词组与全常用汉字），搜索键盘上方新增「候选词」栏支持九宫格/全键双模拼词上屏；连载中版权影视自动提取最新「下集预告」一键直达（已完结剧集不显示）；深度过滤非正片条目并优化分集跳转落焦。"
 }
