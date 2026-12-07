@@ -247,35 +247,6 @@ class BiliLiveDanmakuClient(
         fun parseLivePackets(data: ByteArray): List<BiliLiveDanmakuMsg> =
             extractJsonPayloads(data).mapNotNull { parseDanmuJson(it) }
 
-        private fun unusedParseInto(data: ByteArray, out: MutableList<BiliLiveDanmakuMsg>, depth: Int) {
-            if (depth > 3 || data.size < 16) return
-            var offset = 0
-            while (offset + 16 <= data.size) {
-                val buf = ByteBuffer.wrap(data, offset, 16).order(ByteOrder.BIG_ENDIAN)
-                val packetLen = buf.int
-                val headerLen = buf.short.toInt() and 0xFFFF
-                val protoVer = buf.short.toInt() and 0xFFFF
-                val op = buf.int
-                buf.int // seq
-                if (packetLen < headerLen || headerLen < 16 || offset + packetLen > data.size) break
-                val bodyStart = offset + headerLen
-                val bodyLen = packetLen - headerLen
-                if (op == 5 && bodyLen > 0) {
-                    val body = data.copyOfRange(bodyStart, bodyStart + bodyLen)
-                    when (protoVer) {
-                        2 -> {
-                            val inflated = inflateZlib(body)
-                            if (inflated != null) parseInto(inflated, out, depth + 1)
-                        }
-                        0, 1 -> {
-                            parseDanmuJson(String(body, Charsets.UTF_8))?.let { out.add(it) }
-                        }
-                    }
-                }
-                offset += packetLen
-            }
-        }
-
         private fun inflateZlib(input: ByteArray): ByteArray? = runCatching {
             val inflater = Inflater()
             inflater.setInput(input)
