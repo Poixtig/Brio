@@ -119,24 +119,6 @@ fun BrioPlayerScreen(
     var loadingHint by remember { mutableStateOf<String?>("正在解析视频...") }
     var toastMsg by remember { mutableStateOf<String?>(null) }
     var pauseBarTouchNonce by remember { mutableIntStateOf(0) }
-    LaunchedEffect(settings.sleepTimerMinutes) {
-        val mins = settings.sleepTimerMinutes
-        if (mins > 0) {
-            delay(mins * 60_000L)
-            playerHost.setPlaying(false)
-            app.preferences.update { it.copy(sleepTimerMinutes = 0) }
-            showToast("定时休眠时间到，已自动暂停")
-        }
-    }
-    LaunchedEffect(pausedBarVisible, playerState.isPlaying, pauseBarTouchNonce) {
-        if (pausedBarVisible && playerState.isPlaying) {
-            delay(6_000L)
-            if (pausedBarVisible && playerState.isPlaying) {
-                pausedBarVisible = false
-                runCatching { rootFocus.requestFocus() }
-            }
-        }
-    }
     var pausedBarVisible by remember { mutableStateOf(false) }
     var menuDrawerOpen by remember { mutableStateOf(false) }
     var detailSheetOpen by remember { mutableStateOf(false) }
@@ -291,6 +273,24 @@ fun BrioPlayerScreen(
         ).also { hostRef[0] = it }
     }
     val playerState by playerHost.state.collectAsState()
+    LaunchedEffect(settings.sleepTimerMinutes) {
+        val mins = settings.sleepTimerMinutes
+        if (mins > 0) {
+            delay(mins * 60_000L)
+            playerHost.setPlaying(false)
+            app.preferences.update { it.copy(sleepTimerMinutes = 0) }
+            showToast("定时休眠时间到，已自动暂停")
+        }
+    }
+    LaunchedEffect(pausedBarVisible, playerState.isPlaying, pauseBarTouchNonce) {
+        if (pausedBarVisible && playerState.isPlaying) {
+            delay(6_000L)
+            if (pausedBarVisible && playerState.isPlaying) {
+                pausedBarVisible = false
+                runCatching { rootFocus.requestFocus() }
+            }
+        }
+    }
 
     var wasPlayingBeforeBg by remember { mutableStateOf(false) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -1118,9 +1118,9 @@ fun BrioPlayerScreen(
                     }
                 }
                 // SmartTube-style Up-Next / Related Suggestions horizontal 16:9 rail (press DOWN from controls!)
-                val upNextList = remember(queue, currentIdx, detail?.relatedVideos) {
+                val upNextList: List<BiliVideoCard> = remember(queue, currentIdx, related) {
                     val tail = if (currentIdx + 1 < queue.size) queue.subList(currentIdx + 1, (currentIdx + 11).coerceAtMost(queue.size)) else emptyList()
-                    if (tail.isNotEmpty()) tail else detail?.relatedVideos.orEmpty().take(10)
+                    if (tail.isNotEmpty()) tail else related.take(10)
                 }
                 if (!isLiveNow && upNextList.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {

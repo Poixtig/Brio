@@ -794,7 +794,7 @@ class BiliApiClient(
 
     suspend fun addToWatchLater(bvid: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val s = preferences.settings.value
+            val s = prefs.settings.value
             if (!s.isLoggedIn || s.biliJct.isBlank()) throw IllegalStateException("请先扫码登录 B 站账号")
             val form = okhttp3.FormBody.Builder()
                 .add("bvid", bvid)
