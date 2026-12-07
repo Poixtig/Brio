@@ -1,0 +1,184 @@
+package com.poixtig.onda.data.prefs
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class ThemeMode(val label: String) {
+    LIGHT("浅色模式"), DARK("深色模式"), SYSTEM("跟随系统")
+}
+
+enum class DnsMode(val label: String) {
+    IPV4_FIRST("IPv4 优先"), SYSTEM("系统自动"), IPV4_ONLY("仅 IPv4"), IPV6_FIRST("IPv6 优先")
+}
+
+enum class QualityPref(val label: String, val qn: Int) {
+    AUTO("自动 (按网速)", 127),
+    Q_8K("8K 超高清", 127),
+    Q_DOLBY("杜比视界", 126),
+    Q_HDR("HDR 真彩", 125),
+    Q_4K("4K 超清", 120),
+    Q_1080P60("1080P 60帧", 116),
+    Q_1080P_PLUS("1080P 高码率", 112),
+    Q_1080P("1080P 高清", 80),
+    Q_720P("720P 高清", 64),
+    Q_480P("480P 清晰", 32),
+    Q_360P("360P 流畅", 16)
+}
+
+enum class AspectMode(val label: String) {
+    FIT("自适应 (推荐)"),
+    R16_9("16:9 画面"),
+    R4_3("4:3 画面"),
+    FILL("铺满屏幕")
+}
+
+enum class CodecPref(val label: String, val codecid: Int) {
+    AUTO("自动 (硬件自适应)", 0),
+    HEVC("HEVC / H.265 优先", 12),
+    AV1("AV1 优先", 13),
+    AVC("H.264 / AVC 优先", 7)
+}
+
+data class OndaSettings(
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val dnsMode: DnsMode = DnsMode.IPV4_FIRST,
+    val qualityPref: QualityPref = QualityPref.AUTO,
+    val codecPref: CodecPref = CodecPref.AUTO,
+    val aspectMode: AspectMode = AspectMode.FIT,
+    val forceH264: Boolean = false,
+    val playbackSpeed: Float = 1.0f,
+    val autoPlayNext: Boolean = true,
+    val skipOpEd: Boolean = true,
+    val danmakuEnabled: Boolean = true,
+    val danmakuOpacity: Float = 0.85f,
+    val danmakuDedupMerge: Boolean = true,
+    val danmakuBlockColor: Boolean = false,
+    val danmakuAiLevel: Int = 3,
+    val danmakuAreaRatio: Float = 0.50f,
+    val danmakuAntiBlock: Boolean = true,
+    val sessdata: String = "",
+    val biliJct: String = "",
+    val dedeUserId: String = "",
+    val buvid3: String = "",
+    val buvid4: String = "",
+    val nickname: String = "",
+    val searchHistory: List<String> = emptyList(),
+    val dlnaCastEnabled: Boolean = true,
+    val subtitleEnabled: Boolean = true,
+    val sponsorBlockEnabled: Boolean = true,
+    val liveDanmakuWaterfall: Boolean = true,
+    val startupAutoPlayRecommend: Boolean = true,
+    val showPlayerStats: Boolean = false,
+    val subtitleSizeScale: Float = 1.0f,
+    val sleepTimerMinutes: Int = 0
+) {
+    val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
+    val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
+
+    fun buildCookieHeader(): String = buildList {
+        if (buvid3.isNotBlank()) add("buvid3=$buvid3")
+        if (buvid4.isNotBlank()) add("buvid4=$buvid4")
+        if (sessdata.isNotBlank()) add("SESSDATA=$sessdata")
+        if (biliJct.isNotBlank()) add("bili_jct=$biliJct")
+        if (dedeUserId.isNotBlank()) add("DedeUserID=$dedeUserId")
+    }.joinToString("; ")
+}
+
+data class PgcWatchProgress(val epId: Long, val epIdx: Int, val progressRatio: Float)
+
+class OndaPreferences(context: Context) {
+    private val sp = context.getSharedPreferences("onda_prefs_v1", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<OndaSettings> = _settings.asStateFlow()
+
+    private fun load(): OndaSettings = OndaSettings(
+        themeMode = runCatching { ThemeMode.valueOf(sp.getString("themeMode", ThemeMode.LIGHT.name)!!) }.getOrDefault(ThemeMode.LIGHT),
+        dnsMode = runCatching { DnsMode.valueOf(sp.getString("dnsMode", DnsMode.IPV4_FIRST.name)!!) }.getOrDefault(DnsMode.IPV4_FIRST),
+        qualityPref = runCatching { QualityPref.valueOf(sp.getString("qualityPref", QualityPref.AUTO.name)!!) }.getOrDefault(QualityPref.AUTO),
+        codecPref = runCatching { CodecPref.valueOf(sp.getString("codecPref", CodecPref.AUTO.name)!!) }.getOrDefault(CodecPref.AUTO),
+        aspectMode = runCatching { AspectMode.valueOf(sp.getString("aspectMode", AspectMode.FIT.name)!!) }.getOrDefault(AspectMode.FIT),
+        forceH264 = sp.getBoolean("forceH264", false),
+        playbackSpeed = sp.getFloat("playbackSpeed", 1.0f),
+        autoPlayNext = sp.getBoolean("autoPlayNext", true),
+        skipOpEd = sp.getBoolean("skipOpEd", true),
+        danmakuEnabled = sp.getBoolean("danmakuEnabled", true),
+        danmakuOpacity = sp.getFloat("danmakuOpacity", 0.85f),
+        danmakuDedupMerge = sp.getBoolean("danmakuDedupMerge", true),
+        danmakuBlockColor = sp.getBoolean("danmakuBlockColor", false),
+        danmakuAiLevel = sp.getInt("danmakuAiLevel", 3).coerceIn(0, 10),
+        danmakuAreaRatio = sp.getFloat("danmakuAreaRatio", 0.50f).coerceIn(0.25f, 1.0f),
+        danmakuAntiBlock = sp.getBoolean("danmakuAntiBlock", true),
+        sessdata = sp.getString("sessdata", "").orEmpty(),
+        biliJct = sp.getString("biliJct", "").orEmpty(),
+        dedeUserId = sp.getString("dedeUserId", "").orEmpty(),
+        buvid3 = sp.getString("buvid3", "").orEmpty(),
+        buvid4 = sp.getString("buvid4", "").orEmpty(),
+        nickname = sp.getString("nickname", "").orEmpty(),
+        searchHistory = sp.getString("searchHistory", "").orEmpty().split("|").filter { it.isNotBlank() }.take(8),
+        dlnaCastEnabled = sp.getBoolean("dlnaCastEnabled", true),
+        subtitleEnabled = sp.getBoolean("subtitleEnabled", true),
+        sponsorBlockEnabled = sp.getBoolean("sponsorBlockEnabled", true),
+        liveDanmakuWaterfall = sp.getBoolean("liveDanmakuWaterfall", true),
+        startupAutoPlayRecommend = sp.getBoolean("startupAutoPlayRecommend", true),
+        showPlayerStats = sp.getBoolean("showPlayerStats", false),
+        subtitleSizeScale = sp.getFloat("subtitleSizeScale", 1.0f).coerceIn(0.9f, 1.6f),
+        sleepTimerMinutes = sp.getInt("sleepTimerMinutes", 0)
+    )
+
+    fun update(transform: (OndaSettings) -> OndaSettings) {
+        val next = transform(_settings.value)
+        _settings.value = next
+        sp.edit()
+            .putString("themeMode", next.themeMode.name)
+            .putString("dnsMode", next.dnsMode.name)
+            .putString("qualityPref", next.qualityPref.name)
+            .putString("codecPref", next.codecPref.name)
+            .putString("aspectMode", next.aspectMode.name)
+            .putBoolean("forceH264", next.forceH264)
+            .putFloat("playbackSpeed", next.playbackSpeed)
+            .putBoolean("autoPlayNext", next.autoPlayNext)
+            .putBoolean("skipOpEd", next.skipOpEd)
+            .putBoolean("danmakuEnabled", next.danmakuEnabled)
+            .putFloat("danmakuOpacity", next.danmakuOpacity)
+            .putBoolean("danmakuDedupMerge", next.danmakuDedupMerge)
+            .putBoolean("danmakuBlockColor", next.danmakuBlockColor)
+            .putInt("danmakuAiLevel", next.danmakuAiLevel)
+            .putFloat("danmakuAreaRatio", next.danmakuAreaRatio)
+            .putBoolean("danmakuAntiBlock", next.danmakuAntiBlock)
+            .putString("sessdata", next.sessdata)
+            .putString("biliJct", next.biliJct)
+            .putString("dedeUserId", next.dedeUserId)
+            .putString("buvid3", next.buvid3)
+            .putString("buvid4", next.buvid4)
+            .putString("nickname", next.nickname)
+            .putString("searchHistory", next.searchHistory.distinct().take(8).joinToString("|"))
+            .putBoolean("dlnaCastEnabled", next.dlnaCastEnabled)
+            .putBoolean("subtitleEnabled", next.subtitleEnabled)
+            .putBoolean("sponsorBlockEnabled", next.sponsorBlockEnabled)
+            .putBoolean("liveDanmakuWaterfall", next.liveDanmakuWaterfall)
+            .putBoolean("startupAutoPlayRecommend", next.startupAutoPlayRecommend)
+            .putBoolean("showPlayerStats", next.showPlayerStats)
+            .putFloat("subtitleSizeScale", next.subtitleSizeScale)
+            .putInt("sleepTimerMinutes", next.sleepTimerMinutes)
+            .apply()
+    }
+
+    fun savePgcProgress(seasonId: Long, epId: Long, epIdx: Int, ratio: Float) {
+        if (seasonId <= 0L) return
+        val r = ratio.coerceIn(0f, 1f)
+        sp.edit().putString("pgc_prog_$seasonId", "$epId|$epIdx|$r").apply()
+    }
+
+    fun getPgcProgress(seasonId: Long): PgcWatchProgress? {
+        if (seasonId <= 0L) return null
+        val raw = sp.getString("pgc_prog_$seasonId", null) ?: return null
+        val parts = raw.split("|")
+        if (parts.size < 3) return null
+        val eid = parts[0].toLongOrNull() ?: return null
+        val idx = parts[1].toIntOrNull() ?: return null
+        val ratio = parts[2].toFloatOrNull() ?: 0f
+        return PgcWatchProgress(eid, idx, ratio)
+    }
+}

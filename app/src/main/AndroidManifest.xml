@@ -10,14 +10,14 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
-        android:name=".BrioApp"
+        android:name=".OndaApp"
         android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:banner="@drawable/tv_banner"
-        android:icon="@drawable/ic_launcher_brio"
-        android:label="Brio"
+        android:icon="@drawable/ic_launcher_onda"
+        android:label="Onda"
         android:supportsRtl="false"
-        android:theme="@style/Theme.Brio"
+        android:theme="@style/Theme.Onda"
         android:usesCleartextTraffic="true">
 
         <activity

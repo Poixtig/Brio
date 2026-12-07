@@ -1,12 +1,16 @@
-name: Build Brio TV (armeabi-v7a)
+name: Build Onda (armeabi-v7a)
 
 on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Release version name (e.g. 0.1.0)"
+        description: "Release version name"
         required: false
-        default: "0.1.0"
+        default: "2.0.0"
+      version_code:
+        description: "Release version code"
+        required: false
+        default: "30"
   push:
     branches: [ main ]
     tags: [ "v*" ]
@@ -37,20 +41,19 @@ jobs:
 
       - name: Assemble 32-bit armeabi-v7a Release APK
         run: |
-          VERSION="${{ github.event.inputs.version_name || '0.1.0' }}"
-          gradle :app:assembleRelease -PBRIO_VERSION_NAME="$VERSION" --stacktrace
+          VERSION="${{ github.event.inputs.version_name || '2.0.0' }}"
+          VCODE="${{ github.event.inputs.version_code || '30' }}"
+          gradle :app:assembleRelease -PONDA_VERSION_NAME="$VERSION" -PONDA_VERSION_CODE="$VCODE" --stacktrace
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          APK_OUT="app/build/outputs/apk/release/Brio-TV-v${VERSION}-armeabi-v7a-release.apk"
+          APK_OUT="app/build/outputs/apk/release/Onda-v${VERSION}-armeabi-v7a-release.apk"
           cp "$APK_SRC" "$APK_OUT"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK_OUT=$APK_OUT" >> "$GITHUB_ENV"
-          echo "=== Verifying native ABIs in APK ==="
-          unzip -l "$APK_OUT" | grep "lib/" || echo "Pure Java/Kotlin/Compose APK (no 64-bit .so)"
 
       - name: Upload TV APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Brio-TV-armeabi-v7a-APK
+          name: Onda-armeabi-v7a-APK
           path: ${{ env.APK_OUT }}
           retention-days: 30
 
@@ -63,6 +66,6 @@ jobs:
             gh release upload "$TAG" "$APK_OUT" --clobber
           else
             gh release create "$TAG" "$APK_OUT" \
-              --title "Brio TV ${TAG}" \
-              --notes "$(python3 -c 'import json; d=json.load(open("latest.json", encoding="utf-8")); print(d.get("notes") or "Android TV client release.")')"
+              --title "Onda ${TAG}" \
+              --notes "$(python3 -c 'import json; d=json.load(open("latest.json", encoding="utf-8")); print(d.get("notes") or "Onda release.")')"
           fi

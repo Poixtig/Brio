@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Brio"
+rootProject.name = "Onda"
 include(":app")

@@ -4,15 +4,15 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionName = (findProperty("BRIO_VERSION_NAME") as String?) ?: "1.9.0"
-val appVersionCode = (findProperty("BRIO_VERSION_CODE") as String?)?.toIntOrNull() ?: 29
+val appVersionName = (findProperty("ONDA_VERSION_NAME") as String?) ?: "2.0.0"
+val appVersionCode = (findProperty("ONDA_VERSION_CODE") as String?)?.toIntOrNull() ?: 30
 
 android {
-    namespace = "com.poixtig.brio"
+    namespace = "com.poixtig.onda"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.poixtig.brio"
+        applicationId = "com.poixtig.onda"
         minSdk = 26
         targetSdk = 34
         versionCode = appVersionCode
@@ -21,11 +21,11 @@ android {
     }
 
     signingConfigs {
-        create("brioFixed") {
-            storeFile = file("brio-signing.jks")
-            storePassword = "brio2026tv"
-            keyAlias = "brio"
-            keyPassword = "brio2026tv"
+        create("ondaFixed") {
+            storeFile = file("onda-signing.jks")
+            storePassword = "onda2026tv"
+            keyAlias = "onda"
+            keyPassword = "onda2026tv"
         }
     }
 
@@ -34,7 +34,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("brioFixed")
+            signingConfig = signingConfigs.getByName("ondaFixed")
         }
     }
 

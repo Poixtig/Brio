@@ -1,0 +1,278 @@
+package com.poixtig.onda.data.api
+
+import com.poixtig.onda.diag.OndaDiagnostics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+data class BiliChapter(val fromSec: Long, val toSec: Long, val title: String)
+data class BiliSubtitleTrack(val lan: String, val lanDoc: String, val url: String)
+data class BiliSubtitleCue(val fromMs: Long, val toMs: Long, val content: String)
+data class BiliPlayerV2Meta(
+    val chapters: List<BiliChapter> = emptyList(),
+    val subtitles: List<BiliSubtitleTrack> = emptyList()
+)
+data class BiliAiPoint(val timestampSec: Long, val title: String, val content: String)
+data class BiliAiSummary(val summary: String, val points: List<BiliAiPoint> = emptyList(), val errorHint: String? = null)
+data class SponsorSegment(val startMs: Long, val endMs: Long, val category: String)
+
+object BiliPlayerExtras {
+    private const val UA = BiliApiClient.USER_AGENT
+
+    /** Fetch official chapters (view_points) and CC/AI subtitle tracks via WBI /x/player/wbi/v2. */
+    suspend fun fetchPlayerV2Meta(
+        client: OkHttpClient,
+        bvid: String,
+        aid: Long,
+        cid: Long,
+        cookieHeader: String
+    ): BiliPlayerV2Meta = withContext(Dispatchers.IO) {
+        if ((bvid.isBlank() && aid <= 0L) || cid <= 0L) return@withContext BiliPlayerV2Meta()
+        val params = LinkedHashMap<String, String>()
+        if (bvid.isNotBlank()) params["bvid"] = bvid
+        if (aid > 0L) params["aid"] = aid.toString()
+        params["cid"] = cid.toString()
+
+        val urls = buildList {
+            if (BiliWbiSigner.hasValidKey()) {
+                add("https://api.bilibili.com/x/player/wbi/v2?${BiliWbiSigner.signQuery(params)}")
+            }
+            val plain = params.entries.joinToString("&") { "${it.key}=${it.value}" }
+            add("https://api.bilibili.com/x/player/v2?$plain")
+        }
+
+        for (url in urls) {
+            val res = runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", UA)
+                    .header("Referer", BiliApiClient.REFERER)
+                    .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: return@use null
+
+                    val chapters = ArrayList<BiliChapter>()
+                    val vps = data.optJSONArray("view_points")
+                    if (vps != null) {
+                        for (i in 0 until vps.length()) {
+                            val o = vps.optJSONObject(i) ?: continue
+                            val title = o.optString("content").trim()
+                            val from = o.optLong("from", -1L)
+                            val to = o.optLong("to", 0L)
+                            if (title.isNotBlank() && from >= 0L) {
+                                chapters.add(BiliChapter(from, to, title))
+                            }
+                        }
+                    }
+
+                    val subs = ArrayList<BiliSubtitleTrack>()
+                    val subArr = data.optJSONObject("subtitle")?.optJSONArray("subtitles")
+                    if (subArr != null) {
+                        for (i in 0 until subArr.length()) {
+                            val o = subArr.optJSONObject(i) ?: continue
+                            val rawUrl = o.optString("subtitle_url").trim()
+                            if (rawUrl.isBlank()) continue
+                            val fullUrl = if (rawUrl.startsWith("//")) "https:$rawUrl" else rawUrl
+                            subs.add(
+                                BiliSubtitleTrack(
+                                    lan = o.optString("lan").trim(),
+                                    lanDoc = o.optString("lan_doc").trim().ifBlank { o.optString("lan") },
+                                    url = fullUrl
+                                )
+                            )
+                        }
+                    }
+                    // Prioritize Chinese subtitles first
+                    val sortedSubs = subs.sortedBy {
+                        when {
+                            it.lan.equals("zh-CN", true) -> 0
+                            it.lan.equals("ai-zh", true) -> 1
+                            it.lan.startsWith("zh", true) -> 2
+                            else -> 3
+                        }
+                    }
+                    if (chapters.isNotEmpty() || sortedSubs.isNotEmpty()) {
+                        OndaDiagnostics.log("Extras", "v2meta cid=$cid chapters=${chapters.size} subs=${sortedSubs.size}")
+                    }
+                    BiliPlayerV2Meta(chapters = chapters, subtitles = sortedSubs)
+                }
+            }.getOrNull()
+            if (res != null && (res.chapters.isNotEmpty() || res.subtitles.isNotEmpty())) {
+                return@withContext res
+            }
+        }
+        BiliPlayerV2Meta()
+    }
+
+    /** Download & parse Bilibili JSON subtitle cues. */
+    suspend fun fetchSubtitleCues(client: OkHttpClient, subtitleUrl: String): List<BiliSubtitleCue> = withContext(Dispatchers.IO) {
+        if (subtitleUrl.isBlank()) return@withContext emptyList()
+        runCatching {
+            val req = Request.Builder()
+                .url(subtitleUrl)
+                .header("User-Agent", UA)
+                .header("Referer", BiliApiClient.REFERER)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("body") ?: return@use emptyList()
+                val out = ArrayList<BiliSubtitleCue>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val fromMs = (o.optDouble("from", -1.0) * 1000.0).toLong()
+                    val toMs = (o.optDouble("to", -1.0) * 1000.0).toLong()
+                    val txt = o.optString("content").trim()
+                    if (fromMs >= 0L && toMs > fromMs && txt.isNotBlank()) {
+                        out.add(BiliSubtitleCue(fromMs, toMs, txt))
+                    }
+                }
+                out.sortBy { it.fromMs }
+                out
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun findActiveCue(cues: List<BiliSubtitleCue>, posMs: Long): String? {
+        if (cues.isEmpty()) return null
+        var lo = 0
+        var hi = cues.size - 1
+        var best = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (cues[mid].fromMs <= posMs) {
+                best = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        if (best >= 0 && posMs <= cues[best].toMs) return cues[best].content
+        return null
+    }
+
+    /** Fetch concurrent viewers count ("同时在看人数"). */
+    suspend fun fetchOnlineTotal(client: OkHttpClient, bvid: String, cid: Long, cookieHeader: String): String = withContext(Dispatchers.IO) {
+        if (bvid.isBlank() || cid <= 0L) return@withContext ""
+        runCatching {
+            val req = Request.Builder()
+                .url("https://api.bilibili.com/x/player/online/total?bvid=$bvid&cid=$cid")
+                .header("User-Agent", UA)
+                .header("Referer", BiliApiClient.REFERER)
+                .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use ""
+                JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optString("total").orEmpty().trim()
+            }
+        }.getOrDefault("")
+    }
+
+    /** On-demand official Bilibili AI video summary (called ONLY on explicit user click). */
+    suspend fun fetchAiSummary(
+        client: OkHttpClient,
+        bvid: String,
+        cid: Long,
+        upMid: Long,
+        cookieHeader: String
+    ): BiliAiSummary = withContext(Dispatchers.IO) {
+        if (bvid.isBlank() || cid <= 0L) return@withContext BiliAiSummary("", emptyList(), "当前视频不支持 AI 总结")
+        if (cookieHeader.isBlank() || !cookieHeader.contains("SESSDATA=")) {
+            return@withContext BiliAiSummary("", emptyList(), "请先登录 B 站账号后再查看官方 AI 总结")
+        }
+        runCatching {
+            val params = LinkedHashMap<String, String>().apply {
+                put("bvid", bvid)
+                put("cid", cid.toString())
+                if (upMid > 0L) put("up_mid", upMid.toString())
+            }
+            val query = if (BiliWbiSigner.hasValidKey()) BiliWbiSigner.signQuery(params)
+            else params.entries.joinToString("&") { "${it.key}=${it.value}" }
+            val req = Request.Builder()
+                .url("https://api.bilibili.com/x/web-interface/view/conclusion/get?$query")
+                .header("User-Agent", UA)
+                .header("Referer", BiliApiClient.REFERER)
+                .header("Cookie", cookieHeader)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use BiliAiSummary("", emptyList(), "官方 AI 接口暂不可用 (HTTP ${resp.code})")
+                val root = JSONObject(resp.body?.string().orEmpty())
+                val code = root.optInt("code", -1)
+                if (code != 0) return@use BiliAiSummary("", emptyList(), "暂无官方 AI 总结（code=$code）")
+                val data = root.optJSONObject("data") ?: return@withContext BiliAiSummary("", emptyList(), "该视频暂无官方 AI 总结")
+                val modelRes = data.optJSONObject("model_result")
+                val summary = modelRes?.optString("summary").orEmpty().trim()
+                val points = ArrayList<BiliAiPoint>()
+                val outline = modelRes?.optJSONArray("outline")
+                if (outline != null) {
+                    for (i in 0 until outline.length()) {
+                        val sec = outline.optJSONObject(i) ?: continue
+                        val secTitle = sec.optString("title").trim()
+                        val secTs = sec.optLong("timestamp", 0L)
+                        val parts = sec.optJSONArray("part_outline")
+                        if (parts != null && parts.length() > 0) {
+                            for (j in 0 until parts.length()) {
+                                val pt = parts.optJSONObject(j) ?: continue
+                                val c = pt.optString("content").trim()
+                                val ts = pt.optLong("timestamp", secTs)
+                                if (c.isNotBlank()) points.add(BiliAiPoint(ts, secTitle, c))
+                            }
+                        } else if (secTitle.isNotBlank()) {
+                            points.add(BiliAiPoint(secTs, "", secTitle))
+                        }
+                    }
+                }
+                if (summary.isBlank() && points.isEmpty()) {
+                    BiliAiSummary("", emptyList(), "该视频暂无官方 AI 总结（或今日配额已达上限）")
+                } else {
+                    BiliAiSummary(summary, points, null)
+                }
+            }
+        }.getOrElse {
+            BiliAiSummary("", emptyList(), "拉取 AI 总结失败：${it.message?.take(40) ?: "网络异常"}")
+        }
+    }
+
+    /** Fetch community sponsor/ad skip segments from BilibiliSponsorBlock (bsbsb.top) with strict 4s timeout. */
+    suspend fun fetchSponsorSegments(client: OkHttpClient, bvid: String): List<SponsorSegment> = withContext(Dispatchers.IO) {
+        if (bvid.isBlank()) return@withContext emptyList()
+        runCatching {
+            val fastClient = client.newBuilder()
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .build()
+            val url = "https://bsbsb.top/api/skipSegments?videoID=$bvid&categories=%5B%22sponsor%22%5D"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "OndaTV/1.4")
+                .get()
+                .build()
+            fastClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val arr = JSONArray(resp.body?.string().orEmpty())
+                val out = ArrayList<SponsorSegment>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val seg = o.optJSONArray("segment") ?: continue
+                    if (seg.length() < 2) continue
+                    val startMs = (seg.optDouble(0, -1.0) * 1000.0).toLong()
+                    val endMs = (seg.optDouble(1, -1.0) * 1000.0).toLong()
+                    if (startMs >= 0L && endMs > startMs + 1_500L) {
+                        out.add(SponsorSegment(startMs, endMs, o.optString("category", "sponsor")))
+                    }
+                }
+                if (out.isNotEmpty()) OndaDiagnostics.log("SponsorBlock", "Found ${out.size} sponsor segs for $bvid")
+                out.sortedBy { it.startMs }
+            }
+        }.getOrDefault(emptyList())
+    }
+}

@@ -1,0 +1,259 @@
+package com.poixtig.onda.ui.player
+
+import android.view.KeyEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Text
+import com.poixtig.onda.OndaApp
+import com.poixtig.onda.data.api.BiliFavFolderWithState
+import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.theme.LocalOndaPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaCoinDialog(
+    currentCoins: Int,
+    onConfirm: (multiply: Int, selectLike: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalOndaPalette.current
+    val firstFocus = remember { FocusRequester() }
+    var alsoLike by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        delay(50)
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    Box(
+        Modifier.fillMaxSize()
+            .background(Color(0x88000000))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                    onDismiss(); true
+                } else false
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.width(420.dp)
+                .background(Color(0xF5161922), RoundedCornerShape(20.dp))
+                .border(1.dp, Color(0x2AFFFFFF), RoundedCornerShape(20.dp))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text("给 UP 主投上硬币", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (currentCoins > 0) {
+                Text("当前已投 $currentCoins 枚硬币（最多 2 枚）", color = p.pink, fontSize = 12.sp)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                CoinChoiceCard(
+                    title = "投 1 枚硬币",
+                    subtitle = "表达支持",
+                    modifier = Modifier.weight(1f).focusRequester(firstFocus)
+                ) { onConfirm(1, alsoLike) }
+                CoinChoiceCard(
+                    title = "投 2 枚硬币",
+                    subtitle = "超级认可",
+                    modifier = Modifier.weight(1f)
+                ) { onConfirm(2, alsoLike) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                OndaFocusPill(
+                    label = if (alsoLike) "☑ 同时点赞" else "☐ 同时点赞",
+                    active = alsoLike
+                ) { alsoLike = !alsoLike }
+                OndaFocusPill("取消") { onDismiss() }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun CoinChoiceCard(title: String, subtitle: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalOndaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .background(if (focused) p.pink.copy(alpha = 0.22f) else Color(0x18FFFFFF), RoundedCornerShape(14.dp))
+            .border(if (focused) 2.dp else 1.dp, if (focused) p.pink else Color(0x28FFFFFF), RoundedCornerShape(14.dp))
+            .padding(vertical = 18.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(title, color = if (focused) Color.White else Color(0xEEFFFFFF), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(subtitle, color = if (focused) p.pink else Color(0x99FFFFFF), fontSize = 11.5.sp)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaFavPickerDialog(
+    app: OndaApp,
+    aid: Long,
+    onSaved: (isFavouredNow: Boolean, message: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalOndaPalette.current
+    val scope = rememberCoroutineScope()
+    val firstFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
+
+    var folders by remember { mutableStateOf<List<BiliFavFolderWithState>>(emptyList()) }
+    var initialSelected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(aid) {
+        loading = true; err = null
+        app.apiClient.fetchFavFoldersForVideo(aid)
+            .onSuccess { list ->
+                folders = list
+                val init = list.filter { it.isFavoured }.map { it.id }.toSet()
+                initialSelected = init
+                selected = init
+            }
+            .onFailure { err = it.message ?: "获取收藏夹失败" }
+        loading = false
+        delay(60)
+        if (folders.isNotEmpty()) runCatching { firstFocus.requestFocus() }
+        else runCatching { cancelFocus.requestFocus() }
+    }
+
+    Box(
+        Modifier.fillMaxSize()
+            .background(Color(0x88000000))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                    onDismiss(); true
+                } else false
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.width(460.dp).heightIn(max = 420.dp)
+                .background(Color(0xF5161922), RoundedCornerShape(20.dp))
+                .border(1.dp, Color(0x2AFFFFFF), RoundedCornerShape(20.dp))
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("选择收藏夹", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("按确认键勾选 / 取消", color = Color(0x99FFFFFF), fontSize = 11.sp)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x22FFFFFF)))
+
+            when {
+                loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                    Text("正在拉取收藏夹列表...", color = Color(0xBBFFFFFF), fontSize = 14.sp)
+                }
+                !err.isNullOrBlank() -> Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
+                    Text(err!!, color = Color(0xCCFFFFFF), fontSize = 14.sp)
+                }
+                folders.isEmpty() -> Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
+                    Text("暂无可用收藏夹", color = Color(0xBBFFFFFF), fontSize = 14.sp)
+                }
+                else -> {
+                    LazyColumn(
+                        Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 240.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(folders, key = { _, f -> f.id }) { idx, f ->
+                            val checked = f.id in selected
+                            var focused by remember { mutableStateOf(false) }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .let { if (idx == 0) it.focusRequester(firstFocus) else it }
+                                    .onFocusChanged { focused = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            selected = if (checked) selected - f.id else selected + f.id
+                                            true
+                                        } else false
+                                    }
+                                    .background(if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(10.dp))
+                                    .border(if (focused) 1.5.dp else 1.dp, if (focused) p.pink else Color(0x20FFFFFF), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                                    Text(if (checked) "☑" else "☐", color = if (checked) p.pink else Color(0x99FFFFFF), fontSize = 16.sp)
+                                    Text(f.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text("${f.mediaCount} 个内容", color = Color(0x99FFFFFF), fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                OndaFocusPill("取消", modifier = Modifier.focusRequester(cancelFocus)) { onDismiss() }
+                Spacer(Modifier.width(10.dp))
+                if (folders.isNotEmpty()) {
+                    OndaFocusPill(if (saving) "保存中..." else "确认保存", active = true) {
+                        if (saving) return@OndaFocusPill
+                        val addIds = (selected - initialSelected).toList()
+                        val delIds = (initialSelected - selected).toList()
+                        if (addIds.isEmpty() && delIds.isEmpty()) {
+                            onDismiss()
+                            return@OndaFocusPill
+                        }
+                        saving = true
+                        scope.launch {
+                            app.apiClient.updateVideoFavorites(aid, addIds, delIds)
+                                .onSuccess {
+                                    val nowFav = selected.isNotEmpty()
+                                    val msg = when {
+                                        addIds.isNotEmpty() && delIds.isEmpty() -> "已收藏到 ${addIds.size} 个收藏夹"
+                                        delIds.isNotEmpty() && addIds.isEmpty() -> if (nowFav) "已移出 ${delIds.size} 个收藏夹" else "已取消收藏"
+                                        else -> "已更新收藏夹"
+                                    }
+                                    onSaved(nowFav, msg)
+                                }
+                                .onFailure { e ->
+                                    err = e.message ?: "保存收藏失败"
+                                    saving = false
+                                }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

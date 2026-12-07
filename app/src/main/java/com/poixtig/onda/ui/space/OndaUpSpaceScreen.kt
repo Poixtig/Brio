@@ -1,0 +1,314 @@
+package com.poixtig.onda.ui.space
+
+import android.graphics.Bitmap
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.poixtig.onda.OndaApp
+import com.poixtig.onda.data.api.BiliUpProfile
+import com.poixtig.onda.data.api.BiliVideoCard
+import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.components.OndaSkeletonGrid
+import com.poixtig.onda.ui.components.formatPubDate
+import com.poixtig.onda.ui.theme.LocalOndaPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+enum class UpSortOrder(val label: String, val apiKey: String) {
+    NEWEST("最新发布", "pubdate"),
+    MOST_PLAYED("最多播放", "click"),
+    OLDEST("最早发布", "oldest")
+}
+
+@Stable
+class OndaUpSpaceState(val mid: Long) {
+    var profile by mutableStateOf<BiliUpProfile?>(null)
+    var sortOrder by mutableStateOf(UpSortOrder.NEWEST)
+    var videos by mutableStateOf<List<BiliVideoCard>>(emptyList())
+    var page by mutableIntStateOf(1)
+    var totalCount by mutableIntStateOf(0)
+    var loading by mutableStateOf(true)
+    var loadingMore by mutableStateOf(false)
+    var hasMore by mutableStateOf(true)
+    var err by mutableStateOf<String?>(null)
+    var loadedSortKey by mutableStateOf("")
+    var lastClickedIndex by mutableIntStateOf(-1)
+    val gridState = LazyGridState()
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaUpSpaceScreen(
+    app: OndaApp,
+    upState: OndaUpSpaceState,
+    initialName: String,
+    onOpenPlayer: (List<BiliVideoCard>, Int) -> Unit,
+    onBack: () -> Unit
+) {
+    val p = LocalOndaPalette.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val backFocus = remember { FocusRequester() }
+    val sortFirstFocus = remember { FocusRequester() }
+    var inVideoGrid by remember { mutableStateOf(false) }
+    val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+
+    fun jumpToSortBar() {
+        scope.launch {
+            runCatching { upState.gridState.animateScrollToItem(0) }
+            delay(40)
+            inVideoGrid = false
+            runCatching { sortFirstFocus.requestFocus() }
+        }
+    }
+
+    // Two-step BACK: 1st BACK from video grid returns to top Sort Bar; 2nd BACK exits UP Space!
+    BackHandler(enabled = true) {
+        if (inVideoGrid || upState.gridState.firstVisibleItemIndex > 0) {
+            jumpToSortBar()
+        } else {
+            onBack()
+        }
+    }
+
+    val sortKey = "${upState.mid}|${upState.sortOrder.apiKey}"
+
+    LaunchedEffect(sortKey) {
+        if (upState.profile == null) {
+            launch { upState.profile = app.apiClient.fetchUpProfile(upState.mid).getOrNull() }
+        }
+        // Preserve already-loaded list & restore focus to exact clicked video when returning from Player!
+        if (upState.loadedSortKey == sortKey && upState.videos.isNotEmpty()) {
+            upState.loading = false
+            delay(70)
+            val targetIdx = upState.lastClickedIndex.coerceIn(0, upState.videos.lastIndex)
+            runCatching { cardRequesters[targetIdx]?.requestFocus() ?: backFocus.requestFocus() }
+            return@LaunchedEffect
+        }
+        upState.loading = true; upState.err = null; upState.page = 1; upState.hasMore = true; upState.videos = emptyList()
+        app.apiClient.fetchUpVideos(upState.mid, 1, upState.sortOrder.apiKey, upState.totalCount)
+            .onSuccess { (list, total) ->
+                upState.videos = list
+                upState.totalCount = total
+                upState.loadedSortKey = sortKey
+                upState.lastClickedIndex = 0
+                if (list.size < 20) upState.hasMore = false
+                if (list.isEmpty()) upState.err = "该 UP 主暂无公开投稿"
+            }
+            .onFailure { upState.err = it.message ?: "加载投稿失败"; upState.hasMore = false }
+        upState.loading = false
+        delay(80)
+        if (upState.videos.isNotEmpty()) runCatching { cardRequesters[0]?.requestFocus() } else runCatching { backFocus.requestFocus() }
+    }
+
+    fun loadMore() {
+        if (upState.loading || upState.loadingMore || !upState.hasMore) return
+        upState.loadingMore = true
+        val next = upState.page + 1
+        val curOrder = upState.sortOrder.apiKey
+        scope.launch {
+            try {
+                app.apiClient.fetchUpVideos(upState.mid, next, curOrder, upState.totalCount).onSuccess { (more, total) ->
+                    upState.totalCount = total
+                    val seen = upState.videos.map { it.bvid }.toHashSet()
+                    val fresh = more.filter { it.bvid !in seen }
+                    if (fresh.isNotEmpty()) { upState.videos = upState.videos + fresh; upState.page = next }
+                    else upState.hasMore = false
+                }
+            } finally {
+                upState.loadingMore = false
+            }
+        }
+    }
+
+    val nearBottom by remember {
+        derivedStateOf {
+            val last = upState.gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val total = upState.gridState.layoutInfo.totalItemsCount
+            total > 0 && last >= total - 8
+        }
+    }
+    LaunchedEffect(nearBottom, upState.videos.size) { if (nearBottom) loadMore() }
+
+    Column(
+        Modifier.fillMaxSize().background(p.background)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
+                    jumpToSortBar(); true
+                } else false
+            }
+            .padding(horizontal = 28.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Mobile-inspired rich UP Space Profile Header
+        Row(
+            Modifier.fillMaxWidth()
+                .shadow(6.dp, RoundedCornerShape(20.dp))
+                .background(p.surface, RoundedCornerShape(20.dp))
+                .border(1.dp, p.border, RoundedCornerShape(20.dp))
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            AsyncImage(
+                model = remember(upState.profile?.faceUrl) { ImageRequest.Builder(ctx).data(upState.profile?.faceUrl.orEmpty()).size(144, 144).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() },
+                contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(54.dp).clip(CircleShape).background(p.surfaceElevated).border(2.5.dp, p.pink, CircleShape)
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(upState.profile?.name ?: initialName.ifBlank { "UP 主空间" }, color = p.textPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    val lv = upState.profile?.level ?: 0
+                    if (lv > 0) {
+                        Box(Modifier.background(p.pink.copy(alpha = 0.16f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                            Text("LV$lv", color = p.pink, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    val off = upState.profile?.officialTitle.orEmpty()
+                    if (off.isNotBlank()) {
+                        Text(off, color = p.blue, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    upState.profile?.let { prof ->
+                        Text("粉丝 ${formatUpStat(prof.fansCount)}", color = p.pink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("关注 ${formatUpStat(prof.followingCount)}", color = p.textSecondary, fontSize = 13.sp)
+                        Text("投稿 ${prof.archiveCount}", color = p.textSecondary, fontSize = 13.sp)
+                    }
+                }
+                Text(
+                    upState.profile?.sign?.ifBlank { "这个 UP 主还没有填写简介" } ?: "正在加载 UP 主资料...",
+                    color = p.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
+            OndaFocusPill("返回", modifier = Modifier.focusRequester(backFocus)) { onBack() }
+        }
+
+        // Sort Bar: 最新发布 | 最多播放 | 最早发布 (with guaranteed DPAD_DOWN entry into video grid)
+        Row(
+            Modifier.onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val t = cardRequesters[0]
+                    if (t != null) { runCatching { t.requestFocus() }; true } else false
+                } else false
+            },
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("投稿排序：", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            UpSortOrder.values().forEachIndexed { sIdx, order ->
+                OndaFocusPill(order.label, active = (upState.sortOrder == order), modifier = if (sIdx == 0) Modifier.focusRequester(sortFirstFocus) else Modifier) {
+                    if (upState.sortOrder != order) {
+                        upState.sortOrder = order
+                        upState.lastClickedIndex = 0
+                    }
+                }
+            }
+            if (upState.totalCount > 0) {
+                Spacer(Modifier.weight(1f))
+                Text("共 ${upState.totalCount} 个视频", color = p.textSecondary, fontSize = 12.sp)
+            }
+        }
+
+        when {
+            upState.loading && upState.videos.isEmpty() -> OndaSkeletonGrid()
+            !upState.err.isNullOrBlank() && upState.videos.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(upState.err!!, color = p.textSecondary, fontSize = 15.sp) }
+            else -> {
+                LazyVerticalGrid(
+                    state = upState.gridState,
+                    columns = GridCells.Fixed(4),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(upState.videos, key = { i, v -> "${v.bvid}_$i" }) { idx, card ->
+                        val req = remember(idx) { cardRequesters.getOrPut(idx) { FocusRequester() } }
+                        var f by remember { mutableStateOf(false) }
+                        val sc by animateFloatAsState(if (f) 1.045f else 1f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow), label = "up_sc")
+                        val coverReq = remember(card.coverUrl) { ImageRequest.Builder(ctx).data(card.coverUrl).size(360, 202).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build() }
+                        val pt = remember(card.pubDate) { formatPubDate(card.pubDate) }
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .focusRequester(req)
+                                .onFocusChanged { f = it.isFocused; if (it.isFocused) inVideoGrid = true }
+                                .focusable()
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        upState.lastClickedIndex = idx
+                                        onOpenPlayer(upState.videos, idx)
+                                        true
+                                    } else false
+                                },
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                                    .graphicsLayer { scaleX = sc; scaleY = sc }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(2.dp, if (f) (if (p.isDark) Color.White else p.pink) else Color.Transparent, RoundedCornerShape(10.dp))
+                            ) {
+                                AsyncImage(
+                                    model = coverReq,
+                                    contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Text(card.title, color = if (f) p.pink else p.textPrimary, fontSize = 13.sp, fontWeight = if (f) FontWeight.SemiBold else FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.5.sp)
+                            Text("▶ ${formatUpStat(card.viewCount)}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 10.5.sp)
+                        }
+                    }
+                    if (upState.hasMore) {
+                        item(span = { GridItemSpan(4) }) {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                if (upState.loadingMore) Text("正在加载更多投稿...", color = p.pink, fontSize = 13.sp)
+                                else OndaFocusPill("加载更多投稿") { loadMore() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatUpStat(v: Long): String = when {
+    v >= 100_000_000L -> "%.1f亿".format(v / 100_000_000.0)
+    v >= 10_000L -> "%.1f万".format(v / 10_000.0)
+    else -> v.toString()
+}
