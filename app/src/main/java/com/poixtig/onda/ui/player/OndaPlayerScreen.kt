@@ -418,19 +418,19 @@ fun OndaPlayerScreen(
         triedDurlFallback = false
         restartPromptJob?.cancel()
         restartPromptVisible = false
-        val estDurMs = (detail?.durationSec?.takeIf { it > 0L } ?: card.durationSec) * 1000L
-        val nearEnd = estDurMs > 20_000L && (bundle.resumeMs >= estDurMs - 15_000L || bundle.resumeMs.toFloat() / estDurMs.toFloat() >= 0.95f)
+        val estDurMs = card.durationSec * 1000L
+        val nearEnd = estDurMs > 25_000L && (bundle.resumeMs >= estDurMs - 20_000L || bundle.resumeMs.toFloat() / estDurMs.toFloat() >= 0.92f)
         val startMs = when {
             bundle.resumeMs <= 3_000L -> 0L
             nearEnd -> {
-                showToast("上次已接近播完，已从头开始播放")
+                showToast("上次已接近播完，已从头播放")
                 0L
             }
             else -> {
                 restartPromptFromMs = bundle.resumeMs
                 restartPromptVisible = true
                 restartPromptJob = scope.launch {
-                    delay(6_000L)
+                    delay(5_000L)
                     restartPromptVisible = false
                 }
                 bundle.resumeMs
@@ -1654,7 +1654,16 @@ fun OndaPlayerScreen(
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (curCard?.isLive != true) {
                                         item {
-                                            OndaFocusPill("视频详情 / 简介", modifier = Modifier.focusRequester(subPanelFirstFocus)) {
+                                            OndaFocusPill("从头播放", modifier = Modifier.focusRequester(subPanelFirstFocus)) {
+                                                verticalPickerKey = ""; activeSubPanel = ""; menuDrawerOpen = false
+                                                restartPromptJob?.cancel(); restartPromptVisible = false
+                                                playerHost.seekTo(0L); currentPosMs = 0L
+                                                if (!playerState.isPlaying) playerHost.exoPlayer.playWhenReady = true
+                                                showToast("已从头开始播放")
+                                            }
+                                        }
+                                        item {
+                                            OndaFocusPill("视频详情 / 简介") {
                                                 verticalPickerKey = ""; activeSubPanel = ""; menuDrawerOpen = false; detailSheetOpen = true
                                             }
                                         }

@@ -204,9 +204,14 @@ fun OndaCommentDrawer(
         }
         scope.launch {
             app.apiClient.fetchCommentRepliesPaged(aid, parentRpid, safePage).onSuccess { (reps, totalCnt) ->
-                expandedReplies = expandedReplies + (parentRpid to reps)
-                replyPages = replyPages + (parentRpid to safePage)
-                if (totalCnt > 0) replyTotals = replyTotals + (parentRpid to totalCnt)
+                if (reps.isEmpty() && safePage > 1) {
+                    // Bilibili ghost last page (deleted/folded replies counted in total): clamp max pages without blanking current view!
+                    replyTotals = replyTotals + (parentRpid to ((safePage - 1) * 10))
+                } else {
+                    expandedReplies = expandedReplies + (parentRpid to reps)
+                    replyPages = replyPages + (parentRpid to safePage)
+                    if (totalCnt > 0) replyTotals = replyTotals + (parentRpid to totalCnt)
+                }
             }
             loadingReplyId = 0L
         }
@@ -428,13 +433,13 @@ fun OndaCommentDrawer(
                                             Text("正在翻页加载...", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                                         } else {
                                             if (row.currentPage > 1) {
-                                                OndaFocusPill("上一页") {
+                                                OndaFocusPill("‹ 上页") {
                                                     loadSubReplyPage(row.parentRpid, row.currentPage - 1, focusFirst = true)
                                                 }
                                             }
                                             if (row.totalPages >= 3) {
                                                 OndaFocusPill(
-                                                    "${row.currentPage}/${row.totalPages}页 ▾",
+                                                    "${row.currentPage}/${row.totalPages} ▾",
                                                     active = true,
                                                     modifier = Modifier.focusRequester(triggerReq)
                                                 ) {
@@ -449,7 +454,7 @@ fun OndaCommentDrawer(
                                                 )
                                             }
                                             if (row.currentPage < row.totalPages) {
-                                                OndaFocusPill("下一页") {
+                                                OndaFocusPill("下页 ›") {
                                                     loadSubReplyPage(row.parentRpid, row.currentPage + 1, focusFirst = true)
                                                 }
                                             }
@@ -507,37 +512,45 @@ fun OndaCommentDrawer(
                         Text("选择二级评论页码 (共 $totalPages 页)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         Text("返回取消", color = Color(0x99FFFFFF), fontSize = 11.sp)
                     }
-                    if (totalPages > 15) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OndaFocusPill("跳到首页 (1)") {
-                                pagePickerRpid = 0L
-                                loadSubReplyPage(targetRpid, 1, focusFirst = true)
+                    var windowAnchor by remember(targetRpid, curPage) { mutableIntStateOf(curPage) }
+                    val winStart = (windowAnchor - 4).coerceIn(1, (totalPages - 9).coerceAtLeast(1))
+                    val winEnd = (winStart + 9).coerceAtMost(totalPages)
+                    val pageRows = remember(winStart, winEnd) { (winStart..winEnd).chunked(5) }
+                    if (totalPages > 10) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OndaFocusPill("首页", modifier = Modifier.weight(1f)) {
+                                pagePickerRpid = 0L; loadSubReplyPage(targetRpid, 1, focusFirst = true)
                             }
-                            OndaFocusPill("跳到末页 ($totalPages)") {
-                                pagePickerRpid = 0L
-                                loadSubReplyPage(targetRpid, totalPages, focusFirst = true)
+                            OndaFocusPill("-5页", modifier = Modifier.weight(1f)) {
+                                windowAnchor = (windowAnchor - 5).coerceAtLeast(1)
+                            }
+                            OndaFocusPill("+5页", modifier = Modifier.weight(1f)) {
+                                windowAnchor = (windowAnchor + 5).coerceAtMost(totalPages)
+                            }
+                            OndaFocusPill("末页", modifier = Modifier.weight(1f)) {
+                                pagePickerRpid = 0L; loadSubReplyPage(targetRpid, totalPages, focusFirst = true)
                             }
                         }
                     }
-                    val pageRows = remember(totalPages) { (1..totalPages).chunked(5) }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(pageRows.size) { rIdx ->
+                        pageRows.forEach { rowPages ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                pageRows[rIdx].forEach { pg ->
+                                rowPages.forEach { pg ->
                                     val isCur = (pg == curPage)
+                                    val isFocusTarget = isCur || (curPage !in winStart..winEnd && pg == winStart)
                                     OndaFocusPill(
                                         "$pg",
                                         active = isCur,
-                                        modifier = Modifier.weight(1f).then(if (isCur) Modifier.focusRequester(pagePickerActiveFocus) else Modifier)
+                                        modifier = Modifier.weight(1f).then(if (isFocusTarget) Modifier.focusRequester(pagePickerActiveFocus) else Modifier)
                                     ) {
                                         pagePickerRpid = 0L
                                         loadSubReplyPage(targetRpid, pg, focusFirst = true)
                                     }
                                 }
-                                repeat(5 - pageRows[rIdx].size) {
+                                repeat(5 - rowPages.size) {
                                     Spacer(Modifier.weight(1f))
                                 }
                             }
