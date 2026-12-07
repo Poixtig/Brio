@@ -1,4 +1,7 @@
 package com.poixtig.onda.ui.home
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 
 import android.graphics.Bitmap
 import android.view.KeyEvent
