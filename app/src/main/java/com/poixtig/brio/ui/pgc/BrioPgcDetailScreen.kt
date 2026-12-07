@@ -174,16 +174,22 @@ fun BrioPgcDetailScreen(
 
                 // Unified vertically scrollable 4-col grid:
                 // Opens cleanly to Hero + 正片选集 (full spacious area); scroll down naturally for 特别/花絮/预告/专题!
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(5),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                val mainEpRowState = androidx.compose.foundation.lazy.rememberLazyListState(
+                    initialFirstVisibleItemIndex = resumeEpIdx.coerceAtLeast(0)
+                )
+                val visibleChunk by remember(mainEpRowState, chunkSize) {
+                    derivedStateOf { (mainEpRowState.firstVisibleItemIndex / chunkSize).coerceIn(0, (chunkCount - 1).coerceAtLeast(0)) }
+                }
+                LaunchedEffect(visibleChunk) {
+                    activeChunk = visibleChunk
+                }
+                androidx.compose.foundation.lazy.LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     // 1. Compact Hero Header (full width)
-                    item(span = { GridItemSpan(5) }, key = "hero_header") {
+                    item(key = "hero_header") {
                         Row(
                             Modifier.fillMaxWidth()
                                 .background(Color(0xB8181B24), RoundedCornerShape(16.dp))
