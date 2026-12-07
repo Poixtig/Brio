@@ -1587,7 +1587,7 @@ fun OndaPlayerScreen(
                     if (curCard?.isLive != true) {
                         item {
                             OndaFocusPill("查看评论（边播边看）", active = true, modifier = Modifier.fillMaxWidth()) {
-                                settingsDrawerOpen = false
+                                menuDrawerOpen = false
                                 commentDrawerOpen = true
                             }
                         }

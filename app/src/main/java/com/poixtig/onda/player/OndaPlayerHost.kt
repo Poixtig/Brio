@@ -150,7 +150,6 @@ class OndaPlayerHost(
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         .setEnableDecoderFallback(true)
 
-    val exoPlayer: ExoPlayer
     @Volatile var isAppForeground: Boolean = true
     fun pauseForBackground() {
         isAppForeground = false
@@ -161,7 +160,9 @@ class OndaPlayerHost(
     fun resumeForeground() {
         isAppForeground = true
         exoPlayer.volume = 1f
-    } = ExoPlayer.Builder(context, renderersFactory)
+    }
+
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
         .setLoadControl(loadControl)
         .setBandwidthMeter(bandwidthMeter)
         .experimentalSetDynamicSchedulingEnabled(true)
