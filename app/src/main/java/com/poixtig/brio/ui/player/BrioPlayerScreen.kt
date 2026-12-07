@@ -1118,9 +1118,9 @@ fun BrioPlayerScreen(
                     }
                 }
                 // SmartTube-style Up-Next / Related Suggestions horizontal 16:9 rail (press DOWN from controls!)
-                val upNextList: List<BiliVideoCard> = remember(queue, currentIdx, related) {
+                val upNextList: List<BiliVideoCard> = remember(queue, currentIdx, detail?.ugcSeasonEpisodes) {
                     val tail = if (currentIdx + 1 < queue.size) queue.subList(currentIdx + 1, (currentIdx + 11).coerceAtMost(queue.size)) else emptyList()
-                    if (tail.isNotEmpty()) tail else related.take(10)
+                    if (tail.isNotEmpty()) tail else detail?.ugcSeasonEpisodes.orEmpty().take(10)
                 }
                 if (!isLiveNow && upNextList.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
