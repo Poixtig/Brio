@@ -4,8 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionName = (findProperty("ONDA_VERSION_NAME") as String?) ?: "1.2.2"
-val appVersionCode = (findProperty("ONDA_VERSION_CODE") as String?)?.toIntOrNull() ?: 49
+val appVersionName = (findProperty("ONDA_VERSION_NAME") as String?) ?: "1.3.0"
+val appVersionCode = (findProperty("ONDA_VERSION_CODE") as String?)?.toIntOrNull() ?: 50
 
 android {
     namespace = "com.poixtig.onda"

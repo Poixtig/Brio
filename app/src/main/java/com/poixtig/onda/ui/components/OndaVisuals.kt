@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -649,51 +650,61 @@ fun OndaInteractIconButton(
  * Apple tvOS Liquid / Frosted Glass surface tuned for zero-OOM 60fps Android TV rendering:
  * layered translucent smoked-glass depth + crisp top-to-bottom specular perimeter rim.
  */
+@Composable
 fun Modifier.tvOsGlassSurface(
     shape: Shape = RoundedCornerShape(22.dp),
     dark: Boolean = true,
     focused: Boolean = false
 ): Modifier {
+    val gMode = com.poixtig.onda.ui.theme.LocalOndaGlassMode.current
     val bgBrush = if (dark) {
         Brush.verticalGradient(
             listOf(
-                Color(0xDE1F2430),
-                Color(0xEA12151D)
+                Color(0xFF141927).copy(alpha = gMode.alphaTopDark),
+                Color(0xFF0A0D16).copy(alpha = gMode.alphaBottomDark)
             )
         )
     } else {
         Brush.verticalGradient(
             listOf(
-                Color(0xEEFFFFFF),
-                Color(0xDEF0F3F8)
+                Color(0xFFFFFFFF).copy(alpha = gMode.alphaTopLight),
+                Color(0xFFEEF2F8).copy(alpha = gMode.alphaBottomLight)
             )
         )
     }
     val rimBrush = if (focused) {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xEEFFFFFF),
-                Color(0x88FFFFFF)
-            )
+        Brush.linearGradient(
+            colors = listOf(Color(0xF2FFFFFF), Color(0x55FFFFFF), Color(0xB8FFFFFF))
         )
     } else if (dark) {
-        Brush.verticalGradient(
-            listOf(
-                Color(0x40FFFFFF),
-                Color(0x10FFFFFF)
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = gMode.rimAlpha),
+                Color(0x16FFFFFF),
+                Color.White.copy(alpha = gMode.rimAlpha * 0.52f)
             )
         )
     } else {
-        Brush.verticalGradient(
-            listOf(
-                Color(0x38000000),
-                Color(0x12000000)
-            )
+        Brush.linearGradient(
+            colors = listOf(Color(0x44FFFFFF), Color(0x18000000), Color(0x2A000000))
         )
     }
     return this
         .clip(shape)
         .background(bgBrush, shape)
+        .then(
+            Modifier.drawWithCache {
+                val topSheen = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (dark) (if (focused) 0.16f else 0.10f) else 0.28f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = (size.height * 0.18f).coerceAtLeast(14f)
+                )
+                onDrawBehind { drawRect(brush = topSheen) }
+            }
+        )
         .border(if (focused) 1.5.dp else 1.dp, rimBrush, shape)
 }
 

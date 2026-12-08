@@ -41,6 +41,19 @@ enum class CodecPref(val label: String, val codecid: Int) {
     AVC("H.264 / AVC 优先", 7)
 }
 
+enum class LiquidGlassMode(
+    val label: String,
+    val alphaTopDark: Float,
+    val alphaBottomDark: Float,
+    val alphaTopLight: Float,
+    val alphaBottomLight: Float,
+    val rimAlpha: Float
+) {
+    CLEAR("通透", 0.68f, 0.78f, 0.76f, 0.84f, 0.52f),
+    BALANCED("均衡", 0.80f, 0.89f, 0.88f, 0.93f, 0.44f),
+    DEEP("深邃", 0.90f, 0.96f, 0.94f, 0.98f, 0.34f)
+}
+
 data class OndaSettings(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val dnsMode: DnsMode = DnsMode.IPV4_FIRST,
@@ -73,7 +86,8 @@ data class OndaSettings(
     val startupAutoPlayRecommend: Boolean = true,
     val showPlayerStats: Boolean = false,
     val subtitleSizeScale: Float = 1.0f,
-    val sleepTimerMinutes: Int = 0
+    val sleepTimerMinutes: Int = 0,
+    val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.BALANCED
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
     val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
@@ -96,6 +110,7 @@ class OndaPreferences(context: Context) {
 
     private fun load(): OndaSettings = OndaSettings(
         themeMode = runCatching { ThemeMode.valueOf(sp.getString("themeMode", ThemeMode.LIGHT.name)!!) }.getOrDefault(ThemeMode.LIGHT),
+        liquidGlassMode = runCatching { LiquidGlassMode.valueOf(sp.getString("liquidGlassMode", LiquidGlassMode.BALANCED.name)!!) }.getOrDefault(LiquidGlassMode.BALANCED),
         dnsMode = runCatching { DnsMode.valueOf(sp.getString("dnsMode", DnsMode.IPV4_FIRST.name)!!) }.getOrDefault(DnsMode.IPV4_FIRST),
         qualityPref = runCatching { QualityPref.valueOf(sp.getString("qualityPref", QualityPref.AUTO.name)!!) }.getOrDefault(QualityPref.AUTO),
         codecPref = runCatching { CodecPref.valueOf(sp.getString("codecPref", CodecPref.AUTO.name)!!) }.getOrDefault(CodecPref.AUTO),
@@ -165,6 +180,7 @@ class OndaPreferences(context: Context) {
             .putBoolean("showPlayerStats", next.showPlayerStats)
             .putFloat("subtitleSizeScale", next.subtitleSizeScale)
             .putInt("sleepTimerMinutes", next.sleepTimerMinutes)
+            .putString("liquidGlassMode", next.liquidGlassMode.name)
             .apply()
     }
 

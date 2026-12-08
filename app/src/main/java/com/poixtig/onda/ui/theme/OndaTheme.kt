@@ -53,15 +53,23 @@ val OndaDarkPalette = OndaPalette(
 )
 
 val LocalOndaPalette = staticCompositionLocalOf { OndaLightPalette }
+val LocalOndaGlassMode = staticCompositionLocalOf { com.poixtig.onda.data.prefs.LiquidGlassMode.BALANCED }
 
 @Composable
-fun OndaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+fun OndaTheme(
+    mode: ThemeMode,
+    glassMode: com.poixtig.onda.data.prefs.LiquidGlassMode = com.poixtig.onda.data.prefs.LiquidGlassMode.BALANCED,
+    content: @Composable () -> Unit
+) {
     val dark = when (mode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    CompositionLocalProvider(LocalOndaPalette provides if (dark) OndaDarkPalette else OndaLightPalette) {
+    CompositionLocalProvider(
+        LocalOndaPalette provides if (dark) OndaDarkPalette else OndaLightPalette,
+        LocalOndaGlassMode provides glassMode
+    ) {
         content()
     }
 }

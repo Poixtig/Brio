@@ -1268,6 +1268,14 @@ fun OndaSettingsDialog(
                     }
                 }
                 item {
+                    SettingRow("液态玻璃质感", settings.liquidGlassMode.label) {
+                        val all = com.poixtig.onda.data.prefs.LiquidGlassMode.values()
+                        val next = all[(all.indexOf(settings.liquidGlassMode) + 1) % all.size]
+                        app.preferences.update { it.copy(liquidGlassMode = next) }
+                        onToast("液态玻璃质感：${next.label}")
+                    }
+                }
+                item {
                     SettingRow("网络 DNS 策略", settings.dnsMode.label) {
                         val all = DnsMode.values()
                         val next = all[(all.indexOf(settings.dnsMode) + 1) % all.size]
