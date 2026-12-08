@@ -125,6 +125,7 @@ class OndaHomeState {
     var pageNum by mutableIntStateOf(1)
     var historyCursorMax by mutableLongStateOf(0L)
     var historyCursorViewAt by mutableLongStateOf(0L)
+    var dynamicOffset by mutableStateOf("")
     var items by mutableStateOf<List<BiliVideoCard>>(emptyList())
     var pgcItems by mutableStateOf<List<BiliPgcSearchItem>>(emptyList())
     var loading by mutableStateOf(true)
@@ -271,7 +272,7 @@ fun OndaHomeScreen(
     val currentKey = "$cacheKey|${homeState.refreshNonce}"
 
     fun supportsPaging(): Boolean = when (homeState.activeTab) {
-        HomeTab.HOME -> homeState.activeHomeSub == HomeSubTab.RECOMMEND || homeState.activeHomeSub == HomeSubTab.POPULAR
+        HomeTab.HOME -> homeState.activeHomeSub == HomeSubTab.RECOMMEND || homeState.activeHomeSub == HomeSubTab.POPULAR || homeState.activeHomeSub == HomeSubTab.DYNAMIC
         HomeTab.PARTITION, HomeTab.LIVE -> true
         HomeTab.PGC -> activePgcSeasonType != null
         HomeTab.MINE -> homeState.activeMineSub == MineSubTab.HISTORY || homeState.activeMineSub == MineSubTab.FAV || homeState.activeMineSub == MineSubTab.FOLLOW_BANGUMI || homeState.activeMineSub == MineSubTab.FOLLOW_CINEMA
@@ -321,7 +322,13 @@ fun OndaHomeScreen(
                         HomeTab.HOME -> when (homeState.activeHomeSub) {
                             HomeSubTab.RECOMMEND -> app.apiClient.fetchRecommend(page + homeState.recommendRefreshOffset * 4)
                             HomeSubTab.POPULAR -> app.apiClient.fetchPopular(page)
-                            HomeSubTab.DYNAMIC -> app.apiClient.fetchDynamic()
+                            HomeSubTab.DYNAMIC -> {
+                                val off = if (isLoadMore) homeState.dynamicOffset else ""
+                                app.apiClient.fetchDynamicPaged(off).map { (itemsPage, nextOff, _) ->
+                                    homeState.dynamicOffset = nextOff
+                                    itemsPage
+                                }
+                            }
                         }
                         HomeTab.PARTITION -> app.apiClient.fetchPartition(homeState.activePartition.rid, page)
                         HomeTab.LIVE -> app.apiClient.fetchLiveList(homeState.activeLiveArea.parentAreaId, page)
@@ -346,7 +353,11 @@ fun OndaHomeScreen(
                         else -> Result.success(emptyList())
                     }
                     if (currentKey != targetKey) return@launch
-                    res.onSuccess { list ->
+                    res.onSuccess { rawList ->
+                        val shouldFilterDisliked = (homeState.activeTab == HomeTab.PARTITION) ||
+                            (homeState.activeTab == HomeTab.HOME && (homeState.activeHomeSub == HomeSubTab.RECOMMEND || homeState.activeHomeSub == HomeSubTab.POPULAR))
+                        val dislikedSet = if (shouldFilterDisliked) app.preferences.settings.value.dislikedBvids.toHashSet() else emptySet()
+                        val list = if (dislikedSet.isNotEmpty()) rawList.filterNot { it.bvid in dislikedSet } else rawList
                         val merged = if (isLoadMore) {
                             val seen = homeState.items.map { it.bvid }.toHashSet()
                             homeState.items + list.filter { it.bvid !in seen }
@@ -376,6 +387,8 @@ fun OndaHomeScreen(
 
     // Zero-flicker cache-first tab loading (Recommend pinned for entire session; History always fresh)
     LaunchedEffect(currentKey) {
+        cardRequesters.clear()
+        bvidFocusMap.clear()
         val isHistoryTab = (homeState.activeTab == HomeTab.MINE && homeState.activeMineSub == MineSubTab.HISTORY)
         if (!isHistoryTab && homeState.loadedKey == currentKey) return@LaunchedEffect
         val isRecommendTab = (homeState.activeTab == HomeTab.HOME && homeState.activeHomeSub == HomeSubTab.RECOMMEND)
@@ -761,30 +774,44 @@ fun OndaHomeScreen(
                                 card = item,
                                 modifier = Modifier.animateItem().focusRequester(req).focusRequester(bvidReq),
                                 onLongClick = {
-                                    if (!item.isLive && item.bvid.isNotBlank()) {
+                                    val canDislikeHere = (homeState.activeTab == HomeTab.PARTITION) ||
+                                        (homeState.activeTab == HomeTab.HOME && (homeState.activeHomeSub == HomeSubTab.RECOMMEND || homeState.activeHomeSub == HomeSubTab.POPULAR))
+                                    val isWatchLaterTab = (homeState.activeTab == HomeTab.MINE && homeState.activeMineSub == MineSubTab.WATCH_LATER)
+                                    if (!item.isLive && item.bvid.isNotBlank() && (canDislikeHere || isWatchLaterTab)) {
                                         suppressOkUntilMs = System.currentTimeMillis() + 650L
                                         val bvid = item.bvid
                                         val neighbor = homeState.items.getOrNull(idx + 1) ?: homeState.items.getOrNull(idx - 1)
                                         val neighborKey = neighbor?.let { it.bvid.ifBlank { "${it.liveRoomId}_${it.title.hashCode()}" } }
-                                        // Transfer focus BEFORE removing the focused card so FocusManager never jumps to top bar / Mine!
                                         if (neighborKey != null) {
                                             runCatching { bvidFocusMap[neighborKey]?.requestFocus() }
-                                        }
-                                        app.preferences.update { st ->
-                                            st.copy(dislikedBvids = (listOf(bvid) + st.dislikedBvids).distinct().take(120))
                                         }
                                         val nextItems = homeState.items.filterNot { it.bvid == bvid }
                                         homeState.items = nextItems
                                         homeState.tabCache[cacheKey]?.let { prev ->
                                             homeState.tabCache[cacheKey] = prev.copy(items = nextItems)
                                         }
-                                        if (homeState.activeTab == HomeTab.HOME && homeState.activeHomeSub == HomeSubTab.RECOMMEND) {
-                                            homeState.pinnedRecommendFeed = homeState.pinnedRecommendFeed?.copy(items = nextItems)
-                                        }
-                                        lastPagedAtLastIdx = (lastPagedAtLastIdx - 2).coerceAtLeast(-1)
-                                        onToast("已标记不感兴趣，减少此类推荐")
-                                        if (nextItems.size <= 12 && supportsPaging() && homeState.hasMore && !homeState.loadingMore) {
-                                            fetchPage(homeState.pageNum + 1, isLoadMore = true)
+                                        if (isWatchLaterTab) {
+                                            if (item.aid > 0L) {
+                                                scope.launch {
+                                                    app.apiClient.removeFromWatchLater(item.aid)
+                                                        .onSuccess { onToast(it) }
+                                                        .onFailure { onToast(it.message ?: "移出稍后再看失败") }
+                                                }
+                                            } else {
+                                                onToast("已从当前列表移除")
+                                            }
+                                        } else {
+                                            app.preferences.update { st ->
+                                                st.copy(dislikedBvids = (listOf(bvid) + st.dislikedBvids).distinct().take(120))
+                                            }
+                                            if (homeState.activeTab == HomeTab.HOME && homeState.activeHomeSub == HomeSubTab.RECOMMEND) {
+                                                homeState.pinnedRecommendFeed = homeState.pinnedRecommendFeed?.copy(items = nextItems)
+                                            }
+                                            lastPagedAtLastIdx = (lastPagedAtLastIdx - 2).coerceAtLeast(-1)
+                                            onToast("已标记不感兴趣，减少此类推荐")
+                                            if (nextItems.size <= 12 && supportsPaging() && homeState.hasMore && !homeState.loadingMore) {
+                                                fetchPage(homeState.pageNum + 1, isLoadMore = true)
+                                            }
                                         }
                                         scope.launch {
                                             delay(50)

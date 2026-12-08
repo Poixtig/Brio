@@ -1222,9 +1222,11 @@ fun OndaPlayerScreen(
                                         st.copy(dislikedBvids = (listOf(bv) + st.dislikedBvids).distinct().take(120))
                                     }
                                     pausedBarVisible = false
-                                    if (currentIdx + 1 < queue.size) {
+                                    val disSet = app.preferences.settings.value.dislikedBvids.toHashSet() + bv
+                                    val nextPlayable = findNextNonDislikedIndex(queue, currentIdx, disSet)
+                                    if (nextPlayable >= 0) {
                                         showToast("已标记不感兴趣，已切换下一条")
-                                        currentIdx++
+                                        currentIdx = nextPlayable
                                     } else {
                                         showToast("已标记不感兴趣")
                                         onExit(bv)
@@ -1953,9 +1955,11 @@ fun OndaPlayerScreen(
                                         }
                                         verticalPickerKey = ""; activeSubPanel = ""
                                         menuDrawerOpen = false
-                                        if (currentIdx + 1 < queue.size) {
+                                        val disSet = app.preferences.settings.value.dislikedBvids.toHashSet() + bv
+                                        val nextPlayable = findNextNonDislikedIndex(queue, currentIdx, disSet)
+                                        if (nextPlayable >= 0) {
                                             showToast("已标记不感兴趣，已切换下一条")
-                                            currentIdx++
+                                            currentIdx = nextPlayable
                                         } else {
                                             showToast("已标记不感兴趣")
                                             onExit(bv)
@@ -2474,19 +2478,3 @@ fun OndaPlayerScreen(
     }
 }
 
-private fun formatTime(ms: Long): String {
-    val s = (ms / 1000L).coerceAtLeast(0L)
-    val m = s / 60L
-    val rem = s % 60L
-    return "%02d:%02d".format(m, rem)
-}
-
-private fun formatDate(sec: Long): String = runCatching {
-    SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(Date(sec * 1000L))
-}.getOrDefault("")
-
-private fun formatStat(v: Long): String = when {
-    v >= 100_000_000L -> "%.1f亿".format(v / 100_000_000.0)
-    v >= 10_000L -> "%.1f万".format(v / 10_000.0)
-    else -> v.toString()
-}

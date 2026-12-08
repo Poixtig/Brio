@@ -1,7 +1,7 @@
 {
-  "versionName": "1.3.9",
-  "versionCode": 59,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.9/Onda-v1.3.9-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.9/Onda-v1.3.9-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.3.9：播放页暂停栏与菜单坞均在「评论」旁新增「不感兴趣」（点击立即屏蔽并切到下一条）；为全部播控与菜单横向胶囊栏补足内边距彻底解决按钮被裁切；菜单坞无操作 6.5 秒自动平滑消退并归还焦点；完整包含 v1.3.8 的首页长按防失焦/防误播与观看历史全量游标分页。"
+  "versionName": "1.4.0",
+  "versionCode": 60,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.4.0/Onda-v1.4.0-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.4.0/Onda-v1.4.0-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.4.0（体验补洞 + 底层架构瘦身）：推荐/热门/分区拉流自动过滤 dislikedBvids 屏蔽永不复活；限定长按「不感兴趣」作用域防误伤收藏与历史（在「稍后再看」长按可直接移出）；「首页 → 动态」接入全量 offset 游标分页；播放队列跳过已屏蔽视频；切 Tab 自动清理 FocusRequester 防内存缓涨；拆分 BiliApiModels.kt 与 OndaPlayerHelpers.kt 解耦巨石文件。"
 }
