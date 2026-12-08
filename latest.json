@@ -1,7 +1,7 @@
 {
-  "versionName": "1.3.7",
-  "versionCode": 57,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.7/Onda-v1.3.7-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.7/Onda-v1.3.7-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.3.7：极简长按交互——首页视频卡片长按 OK 键直接标记「不感兴趣」并立刻移除（取消多余弹窗），同步修复删除后分页游标锁死与推荐流自动补拉下一页保持 4 列饱满。"
+  "versionName": "1.3.8",
+  "versionCode": 58,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.8/Onda-v1.3.8-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.8/Onda-v1.3.8-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.3.8：彻底根治长按「不感兴趣」后失焦跳顶部/误进「我的」以及松手误播下一条视频的连环 Bug（稳定 bvid 键 + animateItem 原位平滑补位 + 先移焦后删卡 + 孤儿 KeyUp 拦截）；「我的 → 观看历史」接入官方 cursor 全量无限分页加载，不再止步前 6 排。"
 }

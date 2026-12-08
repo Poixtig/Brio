@@ -404,14 +404,19 @@ class BiliApiClient(
         }
     }
 
-    suspend fun fetchHistory(): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
+    suspend fun fetchHistoryPaged(maxOid: Long = 0L, viewAt: Long = 0L): Result<Triple<List<BiliVideoCard>, Long, Long>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         if (!prefs.settings.value.isLoggedIn) return@withContext Result.failure(IllegalStateException("请先扫码登录查看观看历史"))
         runCatching {
-            val url = "https://api.bilibili.com/x/web-interface/history/cursor?ps=24&type=archive"
+            val cursorParams = if (maxOid > 0L && viewAt > 0L) "&max=$maxOid&view_at=$viewAt" else ""
+            val url = "https://api.bilibili.com/x/web-interface/history/cursor?ps=24&type=archive$cursorParams"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val list = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("list") ?: return@use emptyList()
+                val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")
+                val cursor = data?.optJSONObject("cursor")
+                val nextMax = cursor?.optLong("max", 0L) ?: 0L
+                val nextViewAt = cursor?.optLong("view_at", 0L) ?: 0L
+                val list = data?.optJSONArray("list") ?: return@use Triple(emptyList<BiliVideoCard>(), 0L, 0L)
                 val out = ArrayList<BiliVideoCard>(list.length())
                 for (i in 0 until list.length()) {
                     val o = list.optJSONObject(i) ?: continue
@@ -430,10 +435,12 @@ class BiliApiClient(
                         pubDate = o.optLong("pubdate", 0L).let { if (it > 0L) it else o.optLong("view_at", 0L) }
                     ))
                 }
-                out
+                Triple(out, nextMax, nextViewAt)
             }
         }
     }
+
+    suspend fun fetchHistory(): Result<List<BiliVideoCard>> = fetchHistoryPaged(0L, 0L).map { it.first }
 
     suspend fun fetchWatchLater(): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
         ensureBootstrap()

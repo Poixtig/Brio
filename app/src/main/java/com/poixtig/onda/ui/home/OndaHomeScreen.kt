@@ -123,6 +123,8 @@ class OndaHomeState {
     var recommendRefreshOffset by mutableIntStateOf(0)
     var pinnedRecommendFeed: CachedFeed? = null
     var pageNum by mutableIntStateOf(1)
+    var historyCursorMax by mutableLongStateOf(0L)
+    var historyCursorViewAt by mutableLongStateOf(0L)
     var items by mutableStateOf<List<BiliVideoCard>>(emptyList())
     var pgcItems by mutableStateOf<List<BiliPgcSearchItem>>(emptyList())
     var loading by mutableStateOf(true)
@@ -179,6 +181,8 @@ fun OndaHomeScreen(
     val settingsFocus = remember { FocusRequester() }
     val subBarFirstFocus = remember { FocusRequester() }
     val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+    val bvidFocusMap = remember { mutableMapOf<String, FocusRequester>() }
+    var suppressOkUntilMs by remember { mutableLongStateOf(0L) }
     var upPressTimes by remember { mutableStateOf<List<Long>>(emptyList()) }
     var selfAvatarUrl by remember(settings.dedeUserId) { mutableStateOf("") }
     LaunchedEffect(settings.isLoggedIn, settings.dedeUserId) {
@@ -270,7 +274,7 @@ fun OndaHomeScreen(
         HomeTab.HOME -> homeState.activeHomeSub == HomeSubTab.RECOMMEND || homeState.activeHomeSub == HomeSubTab.POPULAR
         HomeTab.PARTITION, HomeTab.LIVE -> true
         HomeTab.PGC -> activePgcSeasonType != null
-        HomeTab.MINE -> homeState.activeMineSub == MineSubTab.FAV || homeState.activeMineSub == MineSubTab.FOLLOW_BANGUMI || homeState.activeMineSub == MineSubTab.FOLLOW_CINEMA
+        HomeTab.MINE -> homeState.activeMineSub == MineSubTab.HISTORY || homeState.activeMineSub == MineSubTab.FAV || homeState.activeMineSub == MineSubTab.FOLLOW_BANGUMI || homeState.activeMineSub == MineSubTab.FOLLOW_CINEMA
     }
 
     fun fetchPage(page: Int, isLoadMore: Boolean) {
@@ -322,7 +326,15 @@ fun OndaHomeScreen(
                         HomeTab.PARTITION -> app.apiClient.fetchPartition(homeState.activePartition.rid, page)
                         HomeTab.LIVE -> app.apiClient.fetchLiveList(homeState.activeLiveArea.parentAreaId, page)
                         HomeTab.MINE -> when (homeState.activeMineSub) {
-                            MineSubTab.HISTORY -> app.apiClient.fetchHistory()
+                            MineSubTab.HISTORY -> {
+                                val mMax = if (isLoadMore) homeState.historyCursorMax else 0L
+                                val mView = if (isLoadMore) homeState.historyCursorViewAt else 0L
+                                app.apiClient.fetchHistoryPaged(mMax, mView).map { (itemsPage, nMax, nView) ->
+                                    homeState.historyCursorMax = nMax
+                                    homeState.historyCursorViewAt = nView
+                                    itemsPage
+                                }
+                            }
                             MineSubTab.WATCH_LATER -> app.apiClient.fetchWatchLater()
                             MineSubTab.FAV -> {
                                 val fid = homeState.activeFavId
@@ -412,7 +424,11 @@ fun OndaHomeScreen(
             .fillMaxSize()
             .background(p.background)
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
+                val kc = ev.nativeKeyEvent.keyCode
+                if ((kc == KeyEvent.KEYCODE_DPAD_CENTER || kc == KeyEvent.KEYCODE_ENTER) && System.currentTimeMillis() < suppressOkUntilMs) {
+                    return@onPreviewKeyEvent true
+                }
+                if (ev.type == KeyEventType.KeyDown && kc == KeyEvent.KEYCODE_MENU) {
                     jumpToTopNav(showHint = true)
                     return@onPreviewKeyEvent true
                 }
@@ -737,14 +753,23 @@ fun OndaHomeScreen(
                         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        itemsIndexed(homeState.items, key = { i, item -> "${item.bvid}_$i" }, contentType = { _, _ -> "video" }) { idx, item ->
+                        itemsIndexed(homeState.items, key = { _, item -> item.bvid.ifBlank { "${item.liveRoomId}_${item.title.hashCode()}" } }, contentType = { _, _ -> "video" }) { idx, item ->
                             val req = cardRequesters.getOrPut(idx) { FocusRequester() }
+                            val bvidKey = item.bvid.ifBlank { "${item.liveRoomId}_${item.title.hashCode()}" }
+                            val bvidReq = bvidFocusMap.getOrPut(bvidKey) { FocusRequester() }
                             HomeVideoCard(
                                 card = item,
-                                modifier = Modifier.focusRequester(req),
+                                modifier = Modifier.animateItem().focusRequester(req).focusRequester(bvidReq),
                                 onLongClick = {
                                     if (!item.isLive && item.bvid.isNotBlank()) {
+                                        suppressOkUntilMs = System.currentTimeMillis() + 650L
                                         val bvid = item.bvid
+                                        val neighbor = homeState.items.getOrNull(idx + 1) ?: homeState.items.getOrNull(idx - 1)
+                                        val neighborKey = neighbor?.let { it.bvid.ifBlank { "${it.liveRoomId}_${it.title.hashCode()}" } }
+                                        // Transfer focus BEFORE removing the focused card so FocusManager never jumps to top bar / Mine!
+                                        if (neighborKey != null) {
+                                            runCatching { bvidFocusMap[neighborKey]?.requestFocus() }
+                                        }
                                         app.preferences.update { st ->
                                             st.copy(dislikedBvids = (listOf(bvid) + st.dislikedBvids).distinct().take(120))
                                         }
@@ -762,10 +787,9 @@ fun OndaHomeScreen(
                                             fetchPage(homeState.pageNum + 1, isLoadMore = true)
                                         }
                                         scope.launch {
-                                            delay(45)
-                                            if (nextItems.isNotEmpty()) {
-                                                val safeIdx = idx.coerceIn(0, nextItems.lastIndex)
-                                                runCatching { cardRequesters[safeIdx]?.requestFocus() }
+                                            delay(50)
+                                            if (neighborKey != null) {
+                                                runCatching { bvidFocusMap[neighborKey]?.requestFocus() }
                                             }
                                         }
                                     }
@@ -840,10 +864,12 @@ private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, on
                     } else if (ev.type == KeyEventType.KeyUp) {
                         longPressJob?.cancel()
                         longPressJob = null
-                        val elapsed = if (okDownTime > 0L) System.currentTimeMillis() - okDownTime else 0L
+                        val downAt = okDownTime
                         val wasLong = okLongFired
                         okDownTime = 0L
                         okLongFired = false
+                        if (downAt <= 0L) return@onPreviewKeyEvent true
+                        val elapsed = System.currentTimeMillis() - downAt
                         if (!wasLong) {
                             if (elapsed >= 480L) onLongClick() else onClick()
                         }
