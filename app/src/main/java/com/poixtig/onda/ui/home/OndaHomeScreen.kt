@@ -762,38 +762,59 @@ fun OndaHomeScreen(
                 }
             }
         }
-        // SmartTube-style long-press quick action menu on Home video cards
+        // Translucent iOS 27 Liquid Glass long-press quick action menu on Home video cards
         quickMenuCard?.let { (qIdx, qCard) ->
             val qFocus = remember { FocusRequester() }
-            LaunchedEffect(qCard.bvid) { delay(40); runCatching { qFocus.requestFocus() } }
-            BackHandler(enabled = true) { quickMenuCard = null }
-            Box(Modifier.fillMaxSize().background(Color(0xB80A0C12)), contentAlignment = Alignment.Center) {
+            LaunchedEffect(qCard.bvid) { delay(45); runCatching { qFocus.requestFocus() } }
+            fun dismissQuickMenu(restoreIdx: Int = qIdx) {
+                quickMenuCard = null
+                scope.launch {
+                    delay(45)
+                    val safeIdx = restoreIdx.coerceIn(0, (homeState.items.size - 1).coerceAtLeast(0))
+                    runCatching { cardRequesters[safeIdx]?.requestFocus() }
+                }
+            }
+            BackHandler(enabled = true) { dismissQuickMenu() }
+            Box(Modifier.fillMaxSize().background(Color(0x4606080E)), contentAlignment = Alignment.Center) {
                 Column(
                     Modifier.width(420.dp)
-                        .background(p.surface, RoundedCornerShape(16.dp))
-                        .border(1.dp, p.border, RoundedCornerShape(16.dp))
-                        .padding(20.dp),
+                        .tvOsGlassSurface(RoundedCornerShape(24.dp), dark = true, focused = true)
+                        .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(qCard.title, color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(qCard.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (qCard.authorName.isNotBlank()) {
-                        Text("UP：${qCard.authorName}", color = p.textSecondary, fontSize = 12.sp)
+                        Text("UP：${qCard.authorName}", color = Color(0xBBFFFFFF), fontSize = 12.sp)
                     }
-                    OndaFocusPill("▶ 立即播放", active = true, modifier = Modifier.fillMaxWidth().focusRequester(qFocus)) {
-                        quickMenuCard = null
-                        homeState.lastClickedIndex = qIdx
-                        homeState.lastClickedIndexByTab[cacheKey] = qIdx
-                        onOpenPlayer(homeState.items, qIdx)
-                    }
-                    OndaFocusPill("＋ 加入 B 站「稍后再看」", modifier = Modifier.fillMaxWidth()) {
-                        quickMenuCard = null
+                    OndaFocusPill("＋ 加入 B 站「稍后再看」", active = true, modifier = Modifier.fillMaxWidth().focusRequester(qFocus)) {
+                        dismissQuickMenu()
                         scope.launch {
                             app.apiClient.addToWatchLater(qCard.bvid)
                                 .onSuccess { onToast(it) }
                                 .onFailure { onToast(it.message ?: "加入稍后再看失败") }
                         }
                     }
-                    OndaFocusPill("取消", modifier = Modifier.fillMaxWidth()) { quickMenuCard = null }
+                    OndaFocusPill("✕ 不感兴趣", modifier = Modifier.fillMaxWidth()) {
+                        val bvid = qCard.bvid
+                        if (bvid.isNotBlank()) {
+                            app.preferences.update { st ->
+                                st.copy(dislikedBvids = (listOf(bvid) + st.dislikedBvids).distinct().take(120))
+                            }
+                            homeState.items = homeState.items.filterNot { it.bvid == bvid }
+                            homeState.tabCache[cacheKey]?.let { prev ->
+                                homeState.tabCache[cacheKey] = prev.copy(items = homeState.items)
+                            }
+                        }
+                        onToast("已标记不感兴趣，减少此类推荐")
+                        dismissQuickMenu(qIdx)
+                    }
+                    OndaFocusPill("▶ 立即播放", modifier = Modifier.fillMaxWidth()) {
+                        quickMenuCard = null
+                        homeState.lastClickedIndex = qIdx
+                        homeState.lastClickedIndexByTab[cacheKey] = qIdx
+                        onOpenPlayer(homeState.items, qIdx)
+                    }
+                    OndaFocusPill("取消", modifier = Modifier.fillMaxWidth()) { dismissQuickMenu() }
                 }
             }
         }
