@@ -2,6 +2,7 @@ package com.poixtig.onda.ui.player
 
 import android.graphics.Bitmap
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -83,6 +84,7 @@ private sealed interface CommentRow {
 fun OndaCommentDrawer(
     app: OndaApp,
     aid: Long,
+    initialTotalCount: Long = 0L,
     onDismiss: () -> Unit
 ) {
     val p = LocalOndaPalette.current
@@ -94,12 +96,34 @@ fun OndaCommentDrawer(
     val subReplyFocusMap = remember { mutableMapOf<Long, FocusRequester>() }
     var pendingExpandParentRpid by remember { mutableLongStateOf(0L) }
     var pendingExpandPrevCount by remember { mutableIntStateOf(0) }
+    var pendingCollapseFocusRpid by remember { mutableLongStateOf(0L) }
     var readingComment by remember { mutableStateOf<BiliCommentItem?>(null) }
     var readingReturnRpid by remember { mutableLongStateOf(0L) }
     val readerFocus = remember { FocusRequester() }
 
     var comments by remember { mutableStateOf<List<BiliCommentItem>>(emptyList()) }
-    var totalCommentCount by remember { mutableIntStateOf(0) }
+    var totalCommentCount by remember(aid, initialTotalCount) { mutableIntStateOf(initialTotalCount.toInt().coerceAtLeast(0)) }
+
+    fun handleLayeredBack() {
+        when {
+            readingComment != null -> {
+                val rpid = readingReturnRpid
+                readingComment = null
+                scope.launch {
+                    delay(50)
+                    runCatching { (rootFocusMap[rpid] ?: subReplyFocusMap[rpid])?.requestFocus() }
+                }
+            }
+            pagePickerRpid != 0L -> {
+                val backRpid = pagePickerRpid
+                pagePickerRpid = 0L
+                scope.launch { delay(50); runCatching { pageTriggerFocusMap[backRpid]?.requestFocus() } }
+            }
+            else -> onDismiss()
+        }
+    }
+
+    BackHandler(enabled = true) { handleLayeredBack() }
     var page by remember { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -230,20 +254,29 @@ fun OndaCommentDrawer(
         }
     }
 
+    LaunchedEffect(pendingCollapseFocusRpid, flatRows.size) {
+        val targetRpid = pendingCollapseFocusRpid
+        if (targetRpid == 0L) return@LaunchedEffect
+        val rowIdx = flatRows.indexOfFirst { it is CommentRow.Root && it.comment.rpid == targetRpid }
+        if (rowIdx >= 0) {
+            val vis = listState.layoutInfo.visibleItemsInfo.any { it.index == rowIdx }
+            if (!vis) runCatching { listState.scrollToItem((rowIdx - 1).coerceAtLeast(0)) }
+            delay(45)
+            val ok = runCatching { rootFocusMap[targetRpid]?.requestFocus(); true }.getOrDefault(false)
+            if (!ok) {
+                delay(70)
+                runCatching { rootFocusMap[targetRpid]?.requestFocus() }
+            }
+        }
+        pendingCollapseFocusRpid = 0L
+    }
+
     fun collapseSubReplies(parentRpid: Long) {
         expandedReplies = expandedReplies - parentRpid
         replyPages = replyPages - parentRpid
         replyTotals = replyTotals - parentRpid
         if (pagePickerRpid == parentRpid) pagePickerRpid = 0L
-        scope.launch {
-            val rowIdx = comments.indexOfFirst { it.rpid == parentRpid }
-            if (rowIdx >= 0) {
-                val vis = listState.layoutInfo.visibleItemsInfo.any { it.key == "root_$parentRpid" }
-                if (!vis) runCatching { listState.scrollToItem(rowIdx.coerceAtLeast(0)) }
-            }
-            delay(55)
-            runCatching { rootFocusMap[parentRpid]?.requestFocus() }
-        }
+        pendingCollapseFocusRpid = parentRpid
     }
 
     fun toggleSubReplies(c: BiliCommentItem) {
@@ -259,24 +292,7 @@ fun OndaCommentDrawer(
         Modifier.fillMaxSize()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                    when {
-                        readingComment != null -> {
-                            val rpid = readingReturnRpid
-                            readingComment = null
-                            scope.launch {
-                                delay(50)
-                                runCatching { (rootFocusMap[rpid] ?: subReplyFocusMap[rpid])?.requestFocus() }
-                            }
-                            true
-                        }
-                        pagePickerRpid != 0L -> {
-                            val backRpid = pagePickerRpid
-                            pagePickerRpid = 0L
-                            scope.launch { delay(50); runCatching { pageTriggerFocusMap[backRpid]?.requestFocus() } }
-                            true
-                        }
-                        else -> { onDismiss(); true }
-                    }
+                    handleLayeredBack(); true
                 } else false
             }
     ) {
@@ -290,8 +306,8 @@ fun OndaCommentDrawer(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(8.dp).background(p.pink, CircleShape))
-                    val totalStr = if (totalCommentCount >= 10_000) "%.1f万".format(totalCommentCount / 10_000f) else if (totalCommentCount > 0) "$totalCommentCount" else "${comments.size}"
-                    Text("热门评论 ($totalStr)", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    val totalStr = if (totalCommentCount >= 10_000) "%.1f万".format(totalCommentCount / 10_000f) else if (totalCommentCount > 0) "$totalCommentCount" else if (comments.isNotEmpty()) "${comments.size}" else ""
+                    Text(if (totalStr.isNotBlank()) "评论 ($totalStr)" else "评论", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
                 Text("确认展开/读全文 · 返回键关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
             }

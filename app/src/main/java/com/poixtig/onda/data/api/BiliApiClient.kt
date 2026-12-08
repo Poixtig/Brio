@@ -55,6 +55,7 @@ data class BiliVideoDetail(
     val coinCount: Long = 0L,
     val favCount: Long = 0L,
     val shareCount: Long = 0L,
+    val replyCount: Long = 0L,
     val tname: String = "",
     val dimWidth: Int = 0,
     val dimHeight: Int = 0,
@@ -661,6 +662,7 @@ class BiliApiClient(
                     coinCount = stat?.optLong("coin", 0L) ?: 0L,
                     favCount = stat?.optLong("favorite", 0L) ?: 0L,
                     shareCount = stat?.optLong("share", 0L) ?: 0L,
+                    replyCount = stat?.optLong("reply", 0L) ?: 0L,
                     tname = data.optString("tname"),
                     dimWidth = data.optJSONObject("dimension")?.optInt("width", 0) ?: 0,
                     dimHeight = data.optJSONObject("dimension")?.optInt("height", 0) ?: 0,
@@ -1262,7 +1264,7 @@ class BiliApiClient(
                     ?: error("暂无可用直播流")
                 val out = ArrayList<BiliStreamOption>()
                 // Prefer http_hls (protocol_name == "http_hls") first, then http_stream (flv)
-                val protoOrder = listOf("http_hls", "http_stream")
+                val protoOrder = listOf("http_stream", "http_hls")
                 for (targetProto in protoOrder) {
                     for (si in 0 until streams.length()) {
                         val sObj = streams.optJSONObject(si) ?: continue

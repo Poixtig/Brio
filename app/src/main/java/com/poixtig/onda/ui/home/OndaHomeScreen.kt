@@ -1,7 +1,14 @@
 package com.poixtig.onda.ui.home
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 
 import android.graphics.Bitmap
 import android.view.KeyEvent
@@ -959,52 +966,66 @@ private fun PgcFeaturedCarouselBanner(
     val ctx = LocalContext.current
     val stableKey = remember(items) { items.joinToString(",") { it.seasonId.toString() } }
     var idx by remember(stableKey) { mutableIntStateOf(0) }
+    var slideDir by remember(stableKey) { mutableIntStateOf(1) }
     var focused by remember { mutableStateOf(false) }
 
     LaunchedEffect(stableKey, focused) {
         if (items.size <= 1 || focused) return@LaunchedEffect
         while (true) {
-            delay(4_500L)
+            delay(4_800L)
+            slideDir = 1
             idx = (idx + 1) % items.size
         }
     }
 
     val cur = items[idx.coerceIn(0, items.lastIndex)]
-    val posterReq = remember(cur.coverUrl) {
-        ImageRequest.Builder(ctx).data(cur.coverUrl).size(300, 400).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
-    }
-    val bgReq = remember(cur.coverUrl) {
-        ImageRequest.Builder(ctx).data(cur.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
-    }
-    val scale by animateFloatAsState(if (focused) 1.015f else 1f, spring(0.78f, Spring.StiffnessMediumLow), label = "car_sc")
+    val scale by animateFloatAsState(if (focused) 1.016f else 1f, spring(0.76f, Spring.StiffnessMediumLow), label = "car_sc")
 
     Box(
         Modifier
             .fillMaxWidth()
             .height(210.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(Color(0xFF151823))
-            .border(if (focused) 2.4.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(16.dp))
+            .border(if (focused) 2.4.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(18.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
                     when (ev.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> { idx = (idx + 1) % items.size; true }
-                        KeyEvent.KEYCODE_DPAD_LEFT -> { idx = (idx - 1 + items.size) % items.size; true }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> { slideDir = 1; idx = (idx + 1) % items.size; true }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> { slideDir = -1; idx = (idx - 1 + items.size) % items.size; true }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { onOpenPgc(cur.seasonId); true }
                         else -> false
                     }
                 } else false
             }
     ) {
+        AnimatedContent(
+            targetState = idx.coerceIn(0, items.lastIndex),
+            transitionSpec = {
+                (fadeIn(tween(380, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 320f)) { (it / 7) * slideDir }) togetherWith
+                    (fadeOut(tween(240, easing = FastOutSlowInEasing)) +
+                        slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -(it / 9) * slideDir })
+            },
+            label = "pgc_carousel_anim"
+        ) { targetIdx ->
+        val itemCur = items[targetIdx]
+        val posterReq = remember(itemCur.coverUrl) {
+            ImageRequest.Builder(ctx).data(itemCur.coverUrl).size(300, 400).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+        }
+        val bgReq = remember(itemCur.coverUrl) {
+            ImageRequest.Builder(ctx).data(itemCur.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+        }
+        Box(Modifier.fillMaxSize()) {
         // Soft atmospheric backdrop (never squishes the real poster!)
         AsyncImage(
             model = bgReq,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.24f }
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.26f }
         )
         Box(
             Modifier.fillMaxSize().background(
@@ -1038,19 +1059,19 @@ private fun PgcFeaturedCarouselBanner(
                         Box(Modifier.background(p.pink, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
                             Text("精选轮播 ${idx + 1}/${items.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
-                        if (cur.badge.isNotBlank()) {
+                        if (itemCur.badge.isNotBlank()) {
                             Box(Modifier.background(Color(0x38FFFFFF), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                Text(cur.badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text(itemCur.badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             }
                         }
-                        if (cur.score.isNotBlank()) {
+                        if (itemCur.score.isNotBlank()) {
                             Box(Modifier.background(Color(0x33FFB84D), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                Text(cur.score, color = Color(0xFFFFC857), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(itemCur.score, color = Color(0xFFFFC857), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                     Text(
-                        cur.title,
+                        itemCur.title,
                         color = Color.White,
                         fontSize = 23.sp,
                         fontWeight = FontWeight.Bold,
@@ -1058,7 +1079,7 @@ private fun PgcFeaturedCarouselBanner(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        cur.desc.ifBlank { "高分热门精选剧集，按确认键直达剧集详情" },
+                        itemCur.desc.ifBlank { "高分热门精选剧集，按确认键直达剧集详情" },
                         color = Color(0xCCFFFFFF),
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
@@ -1089,6 +1110,8 @@ private fun PgcFeaturedCarouselBanner(
                     }
                 }
             }
+        }
+        }
         }
     }
 }

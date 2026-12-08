@@ -1,7 +1,7 @@
 {
-  "versionName": "1.3.2",
-  "versionCode": 52,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.2/Onda-v1.3.2-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.2/Onda-v1.3.2-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.3.2：彻底修复设置页背景模糊 RenderEffect.createBlurEffect nativePtr 闪退；评论区显示全量真实评论总数并分页加载；修复二级评论「收起」失焦与按左键误关评论抽屉冲突；新增长评论全文滚动阅读弹窗；修复首页视频卡片长按直接跳进播放的遥控器兼容问题。"
+  "versionName": "1.3.3",
+  "versionCode": 53,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.3/Onda-v1.3.3-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.3/Onda-v1.3.3-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.3.3：评论区内置分层 BackHandler（读全文/二级选页按返回精准回退不关评论区）、起播预显示评论总数并精简标题为「评论」、根治二级评论收起失焦；直播改为 HTTP-FLV 优先实现秒开；修复画质清晰度首尾胶囊放大被裁切；影视顶部轮播升级 Apple tvOS 27 交叉淡入滑移动效。"
 }

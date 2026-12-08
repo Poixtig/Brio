@@ -1136,7 +1136,11 @@ fun OndaPlayerScreen(
                                 app.preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
                             }
                         }
-                        item { OndaFocusPill("评论") { pausedBarVisible = false; commentDrawerOpen = true } }
+                        item {
+                            val rc = detail?.replyCount ?: 0L
+                            val cmLbl = if (rc >= 10_000L) "评论 %.1f万".format(rc / 10_000f) else if (rc > 0L) "评论 $rc" else "评论"
+                            OndaFocusPill(cmLbl) { pausedBarVisible = false; commentDrawerOpen = true }
+                        }
                         item { OndaFocusPill("详情") { pausedBarVisible = false; detailSheetOpen = true } }
                         item { OndaFocusPill("更多设置") { pausedBarVisible = false; menuDrawerOpen = true } }
                     }
@@ -1593,7 +1597,10 @@ fun OndaPlayerScreen(
                         when (activeSubPanel) {
                             "quality" -> {
                                 Text("选择画质清晰度", color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
                                     items(streams.size) { idx ->
                                         val opt = streams[idx]
                                         OndaFocusPill(
@@ -1821,8 +1828,10 @@ fun OndaPlayerScreen(
                             }
                         } else {
                             item {
+                                val rc2 = detail?.replyCount ?: 0L
+                                val cmLbl2 = if (rc2 >= 10_000L) "评论 %.1f万".format(rc2 / 10_000f) else if (rc2 > 0L) "评论 $rc2" else "评论"
                                 OndaFocusPill(
-                                    "评论",
+                                    cmLbl2,
                                     active = true,
                                     modifier = Modifier.focusRequester(drawerFirstFocus)
                                 ) {
