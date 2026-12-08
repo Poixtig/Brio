@@ -63,6 +63,8 @@ import com.poixtig.onda.data.api.BiliChapter
 import com.poixtig.onda.data.api.BiliPlayerExtras
 import com.poixtig.onda.data.api.BiliStreamOption
 import com.poixtig.onda.data.api.BiliSubtitleCue
+import com.poixtig.onda.data.api.BiliSubtitleTrack
+import com.poixtig.onda.data.api.BiliVideoshotInfo
 import com.poixtig.onda.data.api.SponsorSegment
 import com.poixtig.onda.data.api.BiliVideoCard
 import com.poixtig.onda.data.api.BiliVideoDetail
