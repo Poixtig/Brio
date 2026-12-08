@@ -96,8 +96,9 @@ fun OndaPlayerScreen(
     app: OndaApp,
     initialQueue: List<BiliVideoCard>,
     initialIndex: Int,
+    fromUpSpace: Boolean = false,
     isBackgrounded: Boolean = false,
-    onOpenUpSpace: (Long, String) -> Unit,
+    onOpenUpSpace: (Long, String, String) -> Unit,
     onExit: (OndaExitTarget) -> Unit
 ) {
     val ctx = LocalContext.current
@@ -228,6 +229,25 @@ fun OndaPlayerScreen(
                 if (stNow.sleepTimerMinutes == -1) {
                     app.preferences.update { it.copy(sleepTimerMinutes = 0) }
                     showToast("已播完本集，自动停止连播")
+                } else if (fromUpSpace) {
+                    when (stNow.upBingeMode) {
+                        com.poixtig.onda.data.prefs.UpBingeMode.ASCENDING -> {
+                            if (currentIdx > 0) {
+                                currentIdx--
+                                showToast("正序连播：下一条更新（剩余 ${currentIdx} 条）")
+                            } else {
+                                showToast("已追完该 UP 主全部最新更新")
+                            }
+                        }
+                        com.poixtig.onda.data.prefs.UpBingeMode.DESCENDING -> {
+                            if (currentIdx + 1 < queue.size) {
+                                currentIdx++
+                            } else {
+                                showToast("已是已加载的最早投稿")
+                            }
+                        }
+                        com.poixtig.onda.data.prefs.UpBingeMode.OFF -> Unit
+                    }
                 } else if (stNow.autoPlayNext && currentIdx + 1 < queue.size) {
                     currentIdx++
                 }
@@ -880,9 +900,17 @@ fun OndaPlayerScreen(
                 if (pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen || collectionSheetOpen || aiSummaryOpen || pagePickerOpen || chapterSheetOpen) return@onPreviewKeyEvent false
                     if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
                         if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                            if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } else showToast("正在加载更多推荐...")
+                            if (fromUpSpace && settings.upBingeMode == com.poixtig.onda.data.prefs.UpBingeMode.ASCENDING) {
+                                if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } else showToast("已是该 UP 主最新一条")
+                            } else {
+                                if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } else showToast(if (fromUpSpace) "已是已加载的最早投稿" else "正在加载更多推荐...")
+                            }
                         } else {
-                            if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } else showToast("已是第一条")
+                            if (fromUpSpace && settings.upBingeMode == com.poixtig.onda.data.prefs.UpBingeMode.ASCENDING) {
+                                if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } else showToast("已是已加载的最早投稿")
+                            } else {
+                                if (currentIdx > 0) { activeEpIdx = 0; currentIdx-- } else showToast("已是第一条")
+                            }
                         }
                     }
                     return@onPreviewKeyEvent true
@@ -1216,7 +1244,7 @@ fun OndaPlayerScreen(
                             item {
                                 OndaFocusPill("主播空间") {
                                     pausedBarVisible = false
-                                    onOpenUpSpace(liveUpMid, curCard?.authorName.orEmpty())
+                                    onOpenUpSpace(liveUpMid, curCard?.authorName.orEmpty(), curCard?.bvid.orEmpty())
                                 }
                             }
                         }
@@ -1369,7 +1397,7 @@ fun OndaPlayerScreen(
                             if (upMid > 0L) {
                                 OndaFocusPill("进入 UP 主主页") {
                                     detailSheetOpen = false
-                                    onOpenUpSpace(upMid, upName)
+                                    onOpenUpSpace(upMid, upName, curCard?.bvid.orEmpty())
                                 }
                             }
                             OndaFocusPill("关闭", active = true, modifier = Modifier.focusRequester(detailFirstFocus)) {
@@ -1835,7 +1863,7 @@ fun OndaPlayerScreen(
                                     if (upMid > 0L) {
                                         item {
                                             OndaFocusPill("UP 主：${upName.take(8)}", modifier = if (curCard?.isLive == true) Modifier.focusRequester(subPanelFirstFocus) else Modifier) {
-                                                verticalPickerKey = ""; activeSubPanel = ""; menuDrawerOpen = false; onOpenUpSpace(upMid, upName)
+                                                verticalPickerKey = ""; activeSubPanel = ""; menuDrawerOpen = false; onOpenUpSpace(upMid, upName, curCard?.bvid.orEmpty())
                                             }
                                         }
                                     }
@@ -1919,8 +1947,16 @@ fun OndaPlayerScreen(
                                         }
                                     }
                                     item {
-                                        OndaFocusPill("自动连播：${if (settings.autoPlayNext) "开" else "关"}", active = settings.autoPlayNext) {
-                                            app.preferences.update { it.copy(autoPlayNext = !it.autoPlayNext) }
+                                        if (fromUpSpace) {
+                                            OndaFocusPill("连播：${settings.upBingeMode.shortLabel}", active = settings.upBingeMode != com.poixtig.onda.data.prefs.UpBingeMode.OFF) {
+                                                val all = com.poixtig.onda.data.prefs.UpBingeMode.entries
+                                                val next = all[(all.indexOf(settings.upBingeMode) + 1) % all.size]
+                                                app.preferences.update { it.copy(upBingeMode = next) }
+                                            }
+                                        } else {
+                                            OndaFocusPill("自动连播：${if (settings.autoPlayNext) "开" else "关"}", active = settings.autoPlayNext) {
+                                                app.preferences.update { it.copy(autoPlayNext = !it.autoPlayNext) }
+                                            }
                                         }
                                     }
                                     item {

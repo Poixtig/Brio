@@ -83,10 +83,12 @@ fun OndaUpSpaceScreen(
     app: OndaApp,
     upState: OndaUpSpaceState,
     initialName: String,
+    focusBvid: String = "",
     onOpenPlayer: (List<BiliVideoCard>, Int) -> Unit,
     onBack: () -> Unit
 ) {
     val p = LocalOndaPalette.current
+    val settings by app.preferences.settings.collectAsState()
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val backFocus = remember { FocusRequester() }
@@ -126,9 +128,11 @@ fun OndaUpSpaceScreen(
         if (upState.profile == null) {
             launch { upState.profile = app.apiClient.fetchUpProfile(upState.mid).getOrNull() }
         }
-        // Preserve already-loaded list & restore focus to exact last-watched video when returning from Player!
+        // Preserve already-loaded list & restore focus to focusBvid (when entering from video) or last-watched video!
         if (upState.loadedSortKey == sortKey && upState.videos.isNotEmpty()) {
             upState.loading = false
+            val bvidMatch = if (focusBvid.isNotBlank()) upState.videos.indexOfFirst { it.bvid == focusBvid } else -1
+            if (bvidMatch >= 0) upState.lastClickedIndex = bvidMatch
             val targetIdx = upState.lastClickedIndex.coerceIn(0, upState.videos.lastIndex)
             val vis = upState.gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
             if (!vis) {
@@ -162,18 +166,49 @@ fun OndaUpSpaceScreen(
                         }
                     }
                 }
+                // If opened from a specific video (focusBvid), pull up to 3 extra pages to locate it automatically
+                var matchedIdx = if (focusBvid.isNotBlank()) combined.indexOfFirst { it.bvid == focusBvid } else -1
+                var extraTries = 0
+                while (focusBvid.isNotBlank() && matchedIdx < 0 && extraTries < 3 && combined.size < finalTotal) {
+                    extraTries++
+                    val nextP = curPage + 1
+                    val moreRes = app.apiClient.fetchUpVideos(upState.mid, nextP, upState.sortOrder.apiKey, finalTotal).getOrNull() ?: break
+                    val (more, tNext) = moreRes
+                    finalTotal = maxOf(finalTotal, tNext)
+                    val seen = combined.map { it.bvid }.toHashSet()
+                    val fresh = more.filter { it.bvid !in seen }
+                    if (fresh.isEmpty()) break
+                    combined = combined + fresh
+                    curPage = nextP
+                    matchedIdx = combined.indexOfFirst { it.bvid == focusBvid }
+                }
                 upState.videos = combined
                 upState.page = curPage
                 upState.totalCount = finalTotal
                 upState.loadedSortKey = sortKey
-                upState.lastClickedIndex = 0
+                upState.lastClickedIndex = if (matchedIdx >= 0) matchedIdx else 0
                 upState.hasMore = combined.isNotEmpty() && (combined.size < finalTotal || (upState.sortOrder != UpSortOrder.OLDEST && list.size >= 20))
                 if (combined.isEmpty()) upState.err = "该 UP 主暂无公开投稿"
             }
             .onFailure { upState.err = it.message ?: "加载投稿失败"; upState.hasMore = false }
         upState.loading = false
-        delay(80)
-        if (upState.videos.isNotEmpty()) runCatching { cardRequesters[0]?.requestFocus() } else runCatching { backFocus.requestFocus() }
+        val landIdx = upState.lastClickedIndex.coerceIn(0, (upState.videos.size - 1).coerceAtLeast(0))
+        if (upState.videos.isNotEmpty()) {
+            if (landIdx > 3) {
+                runCatching { upState.gridState.scrollToItem((landIdx - 4).coerceAtLeast(0)) }
+                delay(80)
+            } else {
+                delay(70)
+            }
+            val ok = runCatching { cardRequesters[landIdx]?.requestFocus(); true }.getOrDefault(false) && cardRequesters[landIdx] != null
+            if (!ok) {
+                delay(80)
+                runCatching { cardRequesters[landIdx]?.requestFocus() ?: cardRequesters[0]?.requestFocus() ?: backFocus.requestFocus() }
+            }
+        } else {
+            delay(60)
+            runCatching { backFocus.requestFocus() }
+        }
     }
 
     fun loadMore() {
@@ -293,6 +328,15 @@ fun OndaUpSpaceScreen(
                         upState.lastClickedIndex = 0
                     }
                 }
+            }
+            Spacer(Modifier.width(6.dp))
+            OndaFocusPill(
+                label = "连播：${settings.upBingeMode.label}",
+                active = settings.upBingeMode != com.poixtig.onda.data.prefs.UpBingeMode.OFF
+            ) {
+                val all = com.poixtig.onda.data.prefs.UpBingeMode.entries
+                val next = all[(all.indexOf(settings.upBingeMode) + 1) % all.size]
+                app.preferences.update { it.copy(upBingeMode = next) }
             }
             if (upState.totalCount > 0) {
                 Spacer(Modifier.weight(1f))

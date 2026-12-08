@@ -21,6 +21,12 @@ enum class CacheLimitTier(val label: String, val limitMb: Int) {
     }
 }
 
+enum class UpBingeMode(val label: String, val shortLabel: String) {
+    ASCENDING("正序连播 (旧→新)", "正序连播"),
+    DESCENDING("倒序连播 (新→旧)", "倒序连播"),
+    OFF("关闭连播", "关闭连播")
+}
+
 enum class ThemeMode(val label: String) {
     LIGHT("浅色模式"), DARK("深色模式"), SYSTEM("跟随系统")
 }
@@ -106,7 +112,8 @@ data class OndaSettings(
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.BALANCED,
     val homeGridColumns: Int = 4,
     val showClockCapsule: Boolean = true,
-    val cacheLimitTier: CacheLimitTier = CacheLimitTier.MB_256
+    val cacheLimitTier: CacheLimitTier = CacheLimitTier.MB_256,
+    val upBingeMode: UpBingeMode = UpBingeMode.ASCENDING
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
     val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
@@ -163,7 +170,8 @@ class OndaPreferences(context: Context) {
         sleepTimerMinutes = sp.getInt("sleepTimerMinutes", 0),
         homeGridColumns = sp.getInt("homeGridColumns", 4).coerceIn(3, 4),
         showClockCapsule = sp.getBoolean("showClockCapsule", true),
-        cacheLimitTier = runCatching { CacheLimitTier.valueOf(sp.getString("cacheLimitTier", CacheLimitTier.MB_256.name)!!) }.getOrDefault(CacheLimitTier.MB_256)
+        cacheLimitTier = runCatching { CacheLimitTier.valueOf(sp.getString("cacheLimitTier", CacheLimitTier.MB_256.name)!!) }.getOrDefault(CacheLimitTier.MB_256),
+        upBingeMode = runCatching { UpBingeMode.valueOf(sp.getString("upBingeMode", UpBingeMode.ASCENDING.name)!!) }.getOrDefault(UpBingeMode.ASCENDING)
     )
 
     fun update(transform: (OndaSettings) -> OndaSettings) {
@@ -206,6 +214,7 @@ class OndaPreferences(context: Context) {
             .putInt("homeGridColumns", next.homeGridColumns)
             .putBoolean("showClockCapsule", next.showClockCapsule)
             .putString("cacheLimitTier", next.cacheLimitTier.name)
+            .putString("upBingeMode", next.upBingeMode.name)
             .apply()
     }
 

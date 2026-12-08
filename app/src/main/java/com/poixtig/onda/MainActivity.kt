@@ -54,9 +54,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 private sealed interface OndaRoute {
     data object Home : OndaRoute
     data object Search : OndaRoute
-    data class UpSpace(val mid: Long, val name: String) : OndaRoute
+    data class UpSpace(val mid: Long, val name: String, val focusBvid: String = "") : OndaRoute
     data class PgcDetail(val seasonId: Long) : OndaRoute
-    data class Player(val queue: List<BiliVideoCard>, val index: Int) : OndaRoute
+    data class Player(val queue: List<BiliVideoCard>, val index: Int, val fromUpSpace: Boolean = false) : OndaRoute
     data class DlnaCast(val url: String, val title: String, val nonce: Long) : OndaRoute
 }
 
@@ -217,8 +217,9 @@ class MainActivity : ComponentActivity() {
                                     app = app,
                                     initialQueue = activePlayerRoute.queue,
                                     initialIndex = activePlayerRoute.index,
+                                    fromUpSpace = activePlayerRoute.fromUpSpace,
                                     isBackgrounded = isPlayerUnderUpSpace,
-                                    onOpenUpSpace = { mid, name -> pushRoute(OndaRoute.UpSpace(mid, name)) },
+                                    onOpenUpSpace = { mid, name, bvid -> pushRoute(OndaRoute.UpSpace(mid, name, bvid)) },
                                     onExit = { target ->
                                         val prevRoute = routeStack.dropLast(1).lastOrNull()
                                         val disliked = app.preferences.settings.value.dislikedBvids.toHashSet()
@@ -301,9 +302,10 @@ class MainActivity : ComponentActivity() {
                                     app = app,
                                     upState = upSt,
                                     initialName = r.name,
+                                    focusBvid = r.focusBvid,
                                     onOpenPlayer = { list, idx ->
                                         // Replace any backgrounded player cleanly when starting a new video from UP space
-                                        routeStack = routeStack.filterNot { it is OndaRoute.Player } + OndaRoute.Player(list, idx)
+                                        routeStack = routeStack.filterNot { it is OndaRoute.Player } + OndaRoute.Player(list, idx, fromUpSpace = true)
                                     },
                                     onBack = { popRoute() }
                                 )
