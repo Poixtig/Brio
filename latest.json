@@ -1,7 +1,7 @@
 {
-  "versionName": "1.5.0",
-  "versionCode": 62,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.5.0/Onda-v1.5.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.5.0/Onda-v1.5.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.5.0：1) 根治弹幕同分段重复拉取竞态并改为播至 75% 懒加载下一段，升级真亚像素平滑滚动；2) 竖屏与超 1.5MB 人像防挡蒙版自动跳过，保护低内存设备；3) 新增官方快进雪碧图实时预览（Canvas 零拷贝裁切）；4) 菜单页支持多轨字幕循环切换（中文优先）；5) 历史卡片新增 3dp 粉色已播进度条与「已看完」标记；6) 设置页新增首页 3/4 列网格切换、播放页右上角实时时钟开关与真实缓存占用一键清理。"
+  "versionName": "1.5.1",
+  "versionCode": 63,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.5.1/Onda-v1.5.1-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.5.1/Onda-v1.5.1-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.5.1：1) 评论区随视频切换/播完自动连播同步刷新并重置滚动位置；2) 新增 5 档缓存上限（64/128/256推荐/512MB/无限制）与实时占用展示，支持超限自动 LRU 裁剪与防爆盘护栏；3) 播放器暂停/恢复新增 STATE_IDLE 自愈兜底。"
 }

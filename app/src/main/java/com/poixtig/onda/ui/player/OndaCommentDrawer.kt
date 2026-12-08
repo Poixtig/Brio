@@ -140,12 +140,18 @@ fun OndaCommentDrawer(
     BackHandler(enabled = true) { handleLayeredBack() }
 
     LaunchedEffect(aid) {
-        if (aid <= 0L) { loading = false; err = "暂无评论数据"; return@LaunchedEffect }
-        loading = true; err = null; page = 1; hasMore = true
+        comments = emptyList()
+        readingComment = null
+        readingReturnRpid = 0L
+        pendingExpandParentRpid = 0L
+        pendingCollapseFocusRpid = 0L
         expandedReplies = emptyMap()
         replyPages = emptyMap()
         replyTotals = emptyMap()
         pagePickerRpid = 0L
+        runCatching { listState.scrollToItem(0) }
+        if (aid <= 0L) { loading = false; err = "暂无评论数据"; return@LaunchedEffect }
+        loading = true; err = null; page = 1; hasMore = true
         app.apiClient.fetchVideoComments(aid, 1)
             .onSuccess { (list, total) ->
                 comments = list

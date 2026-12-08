@@ -5,6 +5,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class CacheLimitTier(val label: String, val limitMb: Int) {
+    MB_64("64 MB", 64),
+    MB_128("128 MB", 128),
+    MB_256("256 MB（推荐）", 256),
+    MB_512("512 MB", 512),
+    UNLIMITED("无限制", 0);
+
+    fun effectiveCapBytes(cacheDir: java.io.File): Long {
+        val avail = runCatching { android.os.StatFs(cacheDir.absolutePath).availableBytes }.getOrDefault(1024L * 1024L * 1024L)
+        val safeFreeFloor = 500L * 1024L * 1024L
+        val maxByDisk = (avail - safeFreeFloor).coerceAtLeast(64L * 1024L * 1024L)
+        val raw = if (limitMb <= 0) 2048L * 1024L * 1024L else limitMb.toLong() * 1024L * 1024L
+        return minOf(raw, maxByDisk)
+    }
+}
+
 enum class ThemeMode(val label: String) {
     LIGHT("浅色模式"), DARK("深色模式"), SYSTEM("跟随系统")
 }
@@ -89,7 +105,8 @@ data class OndaSettings(
     val sleepTimerMinutes: Int = 0,
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.BALANCED,
     val homeGridColumns: Int = 4,
-    val showClockCapsule: Boolean = true
+    val showClockCapsule: Boolean = true,
+    val cacheLimitTier: CacheLimitTier = CacheLimitTier.MB_256
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
     val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
@@ -145,7 +162,8 @@ class OndaPreferences(context: Context) {
         subtitleSizeScale = sp.getFloat("subtitleSizeScale", 1.0f).coerceIn(0.9f, 1.6f),
         sleepTimerMinutes = sp.getInt("sleepTimerMinutes", 0),
         homeGridColumns = sp.getInt("homeGridColumns", 4).coerceIn(3, 4),
-        showClockCapsule = sp.getBoolean("showClockCapsule", true)
+        showClockCapsule = sp.getBoolean("showClockCapsule", true),
+        cacheLimitTier = runCatching { CacheLimitTier.valueOf(sp.getString("cacheLimitTier", CacheLimitTier.MB_256.name)!!) }.getOrDefault(CacheLimitTier.MB_256)
     )
 
     fun update(transform: (OndaSettings) -> OndaSettings) {
@@ -187,6 +205,7 @@ class OndaPreferences(context: Context) {
             .putString("liquidGlassMode", next.liquidGlassMode.name)
             .putInt("homeGridColumns", next.homeGridColumns)
             .putBoolean("showClockCapsule", next.showClockCapsule)
+            .putString("cacheLimitTier", next.cacheLimitTier.name)
             .apply()
     }
 

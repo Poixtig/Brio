@@ -403,6 +403,11 @@ class OndaPlayerHost(
     }
 
     fun togglePlayPause(): Boolean {
+        if (exoPlayer.playbackState == Player.STATE_IDLE && exoPlayer.mediaItemCount > 0) {
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+            return true
+        }
         val next = !exoPlayer.playWhenReady
         exoPlayer.playWhenReady = next
         return next

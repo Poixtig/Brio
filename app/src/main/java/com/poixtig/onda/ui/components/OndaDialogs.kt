@@ -1412,15 +1412,23 @@ fun OndaSettingsDialog(
                     }
                     var cacheSizeText by remember { mutableStateOf("计算中...") }
                     var isClearingCache by remember { mutableStateOf(false) }
-                    LaunchedEffect(Unit) {
+                    LaunchedEffect(settings.cacheLimitTier) {
                         cacheSizeText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            val bytes = runCatching {
-                                app.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-                            }.getOrDefault(0L)
+                            val bytes = app.getCacheSizeBytes()
                             String.format("%.1f MB", bytes / (1024.0 * 1024.0))
                         }
                     }
-                    SettingRow("清理图片与缓存", if (isClearingCache) "清理中..." else "$cacheSizeText · 点击清理") {
+                    SettingRow("缓存上限（自动清理）", settings.cacheLimitTier.label) {
+                        val tiers = com.poixtig.onda.data.prefs.CacheLimitTier.entries
+                        val next = tiers[(tiers.indexOf(settings.cacheLimitTier) + 1) % tiers.size]
+                        app.preferences.update { it.copy(cacheLimitTier = next) }
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            val rem = app.enforceCacheQuota()
+                            cacheSizeText = String.format("%.1f MB", rem / (1024.0 * 1024.0))
+                        }
+                    }
+                    val limitSuffix = if (settings.cacheLimitTier.limitMb > 0) " / ${settings.cacheLimitTier.limitMb} MB" else " / 无限制"
+                    SettingRow("当前缓存占用", if (isClearingCache) "清理中..." else "$cacheSizeText$limitSuffix · 点击清理") {
                         if (!isClearingCache) {
                             isClearingCache = true
                             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -1428,12 +1436,10 @@ fun OndaSettingsDialog(
                                     coil.Coil.imageLoader(app).memoryCache?.clear()
                                     coil.Coil.imageLoader(app).diskCache?.clear()
                                     app.cacheDir.listFiles()?.forEach { f ->
-                                        if (f.name != "onda_update.apk") runCatching { f.deleteRecursively() }
+                                        if (f.name != "onda-update.apk" && f.name != "updates") runCatching { f.deleteRecursively() }
                                     }
                                 }
-                                val rem = runCatching {
-                                    app.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-                                }.getOrDefault(0L)
+                                val rem = app.getCacheSizeBytes()
                                 cacheSizeText = String.format("%.1f MB", rem / (1024.0 * 1024.0))
                                 isClearingCache = false
                             }

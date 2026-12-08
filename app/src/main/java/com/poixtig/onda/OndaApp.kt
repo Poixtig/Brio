@@ -48,6 +48,35 @@ class OndaApp : Application(), ImageLoaderFactory {
             .build()
         apiClient = BiliApiClient(httpClient, preferences)
         OndaDiagnostics.log("App", "Onda v${BuildConfig.VERSION_NAME} started")
+        Thread {
+            runCatching {
+                Thread.sleep(5_000L)
+                enforceCacheQuota()
+            }
+        }.start()
+    }
+
+    fun getCacheSizeBytes(): Long = runCatching {
+        cacheDir.walkTopDown().filter { it.isFile && it.name != "onda-update.apk" }.sumOf { it.length() }
+    }.getOrDefault(0L)
+
+    fun enforceCacheQuota(): Long {
+        val cap = preferences.settings.value.cacheLimitTier.effectiveCapBytes(cacheDir)
+        val files = runCatching {
+            cacheDir.walkTopDown().filter { it.isFile && it.name != "onda-update.apk" }.toMutableList()
+        }.getOrDefault(mutableListOf())
+        var total = files.sumOf { it.length() }
+        if (total <= cap) return total
+        val target = (cap * 85L) / 100L
+        files.sortBy { it.lastModified() }
+        for (f in files) {
+            if (total <= target) break
+            val len = f.length()
+            if (runCatching { f.delete() }.getOrDefault(false)) {
+                total = (total - len).coerceAtLeast(0L)
+            }
+        }
+        return total
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
@@ -61,9 +90,10 @@ class OndaApp : Application(), ImageLoaderFactory {
                 .build()
         }
         .diskCache {
+            val capBytes = preferences.settings.value.cacheLimitTier.effectiveCapBytes(cacheDir)
             DiskCache.Builder()
                 .directory(cacheDir.resolve("onda_img_cache"))
-                .maxSizeBytes(48L * 1024L * 1024L)
+                .maxSizeBytes(capBytes)
                 .build()
         }
         .build()
