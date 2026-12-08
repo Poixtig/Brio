@@ -103,6 +103,20 @@ fun OndaCommentDrawer(
 
     var comments by remember { mutableStateOf<List<BiliCommentItem>>(emptyList()) }
     var totalCommentCount by remember(aid, initialTotalCount) { mutableIntStateOf(initialTotalCount.toInt().coerceAtLeast(0)) }
+    var page by remember { mutableIntStateOf(1) }
+    var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var hasMore by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    // Expanded sub-replies map: parentRpid -> list of loaded replies
+    var expandedReplies by remember { mutableStateOf<Map<Long, List<BiliCommentItem>>>(emptyMap()) }
+    var replyPages by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
+    var replyTotals by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
+    var loadingReplyId by remember { mutableLongStateOf(0L) }
+    var pagePickerRpid by remember { mutableLongStateOf(0L) }
+    val pagePickerActiveFocus = remember { FocusRequester() }
+    val pageTriggerFocusMap = remember { mutableMapOf<Long, FocusRequester>() }
 
     fun handleLayeredBack() {
         when {
@@ -124,20 +138,6 @@ fun OndaCommentDrawer(
     }
 
     BackHandler(enabled = true) { handleLayeredBack() }
-    var page by remember { mutableIntStateOf(1) }
-    var loading by remember { mutableStateOf(true) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var hasMore by remember { mutableStateOf(true) }
-    var err by remember { mutableStateOf<String?>(null) }
-
-    // Expanded sub-replies map: parentRpid -> list of loaded replies
-    var expandedReplies by remember { mutableStateOf<Map<Long, List<BiliCommentItem>>>(emptyMap()) }
-    var replyPages by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
-    var replyTotals by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
-    var loadingReplyId by remember { mutableLongStateOf(0L) }
-    var pagePickerRpid by remember { mutableLongStateOf(0L) }
-    val pagePickerActiveFocus = remember { FocusRequester() }
-    val pageTriggerFocusMap = remember { mutableMapOf<Long, FocusRequester>() }
 
     LaunchedEffect(aid) {
         if (aid <= 0L) { loading = false; err = "暂无评论数据"; return@LaunchedEffect }
