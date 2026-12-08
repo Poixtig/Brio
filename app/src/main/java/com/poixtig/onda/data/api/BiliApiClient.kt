@@ -1966,13 +1966,16 @@ class BiliApiClient(
         return out
     }
 
-    suspend fun fetchVideoComments(aid: Long, page: Int = 1): Result<List<BiliCommentItem>> = withContext(Dispatchers.IO) {
+    suspend fun fetchVideoComments(aid: Long, page: Int = 1): Result<Pair<List<BiliCommentItem>, Int>> = withContext(Dispatchers.IO) {
         ensureBootstrap()
         runCatching {
             val url = "https://api.bilibili.com/x/v2/reply?type=1&oid=$aid&sort=2&pn=$page&ps=20"
             httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("replies") ?: return@use emptyList()
+                val dataObj = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")
+                val pageObj = dataObj?.optJSONObject("page")
+                val totalCnt = pageObj?.optInt("acount", 0)?.takeIf { it > 0 } ?: pageObj?.optInt("count", 0) ?: 0
+                val arr = dataObj?.optJSONArray("replies") ?: return@use (emptyList<BiliCommentItem>() to totalCnt)
                 val out = ArrayList<BiliCommentItem>(arr.length())
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
@@ -1992,8 +1995,8 @@ class BiliApiClient(
                         emotes = parseCommentEmotes(c)
                     ))
                 }
-                OndaDiagnostics.log("Comment", "aid=$aid pn=$page count=${out.size}")
-                out
+                OndaDiagnostics.log("Comment", "aid=$aid pn=$page count=${out.size} total=$totalCnt")
+                out to totalCnt
             }
         }
     }

@@ -798,9 +798,11 @@ fun OndaHomeScreen(
 private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val p = LocalOndaPalette.current
     val ctx = LocalContext.current
+    val lpScope = rememberCoroutineScope()
     var focused by remember { mutableStateOf(false) }
     var okDownTime by remember { mutableLongStateOf(0L) }
     var okLongFired by remember { mutableStateOf(false) }
+    var longPressJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "hv_sc")
     val imgReq = remember(card.coverUrl) {
         ImageRequest.Builder(ctx).data(card.coverUrl).size(384, 216).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
@@ -810,7 +812,15 @@ private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, on
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .background(if (focused) p.surfaceElevated else p.surface, RoundedCornerShape(12.dp))
             .border(if (focused) 2.2.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(12.dp))
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (!it.isFocused) {
+                    longPressJob?.cancel()
+                    longPressJob = null
+                    okDownTime = 0L
+                    okLongFired = false
+                }
+            }
             .focusable()
             .onPreviewKeyEvent { ev ->
                 val k = ev.nativeKeyEvent.keyCode
@@ -819,16 +829,26 @@ private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, on
                         if (ev.nativeKeyEvent.repeatCount == 0) {
                             okDownTime = System.currentTimeMillis()
                             okLongFired = false
-                        } else if (!okLongFired && okDownTime > 0L && System.currentTimeMillis() - okDownTime >= 420L) {
-                            okLongFired = true
-                            onLongClick()
+                            longPressJob?.cancel()
+                            longPressJob = lpScope.launch {
+                                delay(480L)
+                                if (okDownTime > 0L && !okLongFired) {
+                                    okLongFired = true
+                                    onLongClick()
+                                }
+                            }
                         }
                         true
                     } else if (ev.type == KeyEventType.KeyUp) {
+                        longPressJob?.cancel()
+                        longPressJob = null
+                        val elapsed = if (okDownTime > 0L) System.currentTimeMillis() - okDownTime else 0L
                         val wasLong = okLongFired
                         okDownTime = 0L
                         okLongFired = false
-                        if (!wasLong) onClick()
+                        if (!wasLong) {
+                            if (elapsed >= 480L) onLongClick() else onClick()
+                        }
                         true
                     } else false
                 } else false

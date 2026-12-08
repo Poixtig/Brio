@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -87,11 +90,16 @@ fun OndaCommentDrawer(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val firstFocus = remember { FocusRequester() }
+    val rootFocusMap = remember { mutableMapOf<Long, FocusRequester>() }
     val subReplyFocusMap = remember { mutableMapOf<Long, FocusRequester>() }
     var pendingExpandParentRpid by remember { mutableLongStateOf(0L) }
     var pendingExpandPrevCount by remember { mutableIntStateOf(0) }
+    var readingComment by remember { mutableStateOf<BiliCommentItem?>(null) }
+    var readingReturnRpid by remember { mutableLongStateOf(0L) }
+    val readerFocus = remember { FocusRequester() }
 
     var comments by remember { mutableStateOf<List<BiliCommentItem>>(emptyList()) }
+    var totalCommentCount by remember { mutableIntStateOf(0) }
     var page by remember { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -115,7 +123,11 @@ fun OndaCommentDrawer(
         replyTotals = emptyMap()
         pagePickerRpid = 0L
         app.apiClient.fetchVideoComments(aid, 1)
-            .onSuccess { comments = it; if (it.size < 15) hasMore = false }
+            .onSuccess { (list, total) ->
+                comments = list
+                totalCommentCount = maxOf(total, list.size)
+                if (list.size < 15) hasMore = false
+            }
             .onFailure { err = it.message ?: "评论加载失败"; hasMore = false }
         loading = false
         delay(60)
@@ -178,7 +190,8 @@ fun OndaCommentDrawer(
             val next = page + 1
             try {
                 delay(200L)
-                app.apiClient.fetchVideoComments(aid, next).onSuccess { more ->
+                app.apiClient.fetchVideoComments(aid, next).onSuccess { (more, total) ->
+                    if (total > totalCommentCount) totalCommentCount = total
                     val seen = comments.map { it.rpid }.toHashSet()
                     val fresh = more.filter { it.rpid !in seen }
                     if (fresh.isNotEmpty()) {
@@ -222,6 +235,15 @@ fun OndaCommentDrawer(
         replyPages = replyPages - parentRpid
         replyTotals = replyTotals - parentRpid
         if (pagePickerRpid == parentRpid) pagePickerRpid = 0L
+        scope.launch {
+            val rowIdx = comments.indexOfFirst { it.rpid == parentRpid }
+            if (rowIdx >= 0) {
+                val vis = listState.layoutInfo.visibleItemsInfo.any { it.key == "root_$parentRpid" }
+                if (!vis) runCatching { listState.scrollToItem(rowIdx.coerceAtLeast(0)) }
+            }
+            delay(55)
+            runCatching { rootFocusMap[parentRpid]?.requestFocus() }
+        }
     }
 
     fun toggleSubReplies(c: BiliCommentItem) {
@@ -237,16 +259,24 @@ fun OndaCommentDrawer(
         Modifier.fillMaxSize()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                    if (pagePickerRpid != 0L) {
-                        val backRpid = pagePickerRpid
-                        pagePickerRpid = 0L
-                        scope.launch { delay(50); runCatching { pageTriggerFocusMap[backRpid]?.requestFocus() } }
-                        true
-                    } else {
-                        onDismiss(); true
+                    when {
+                        readingComment != null -> {
+                            val rpid = readingReturnRpid
+                            readingComment = null
+                            scope.launch {
+                                delay(50)
+                                runCatching { (rootFocusMap[rpid] ?: subReplyFocusMap[rpid])?.requestFocus() }
+                            }
+                            true
+                        }
+                        pagePickerRpid != 0L -> {
+                            val backRpid = pagePickerRpid
+                            pagePickerRpid = 0L
+                            scope.launch { delay(50); runCatching { pageTriggerFocusMap[backRpid]?.requestFocus() } }
+                            true
+                        }
+                        else -> { onDismiss(); true }
                     }
-                } else if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && pagePickerRpid == 0L) {
-                    onDismiss(); true
                 } else false
             }
     ) {
@@ -260,9 +290,10 @@ fun OndaCommentDrawer(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(8.dp).background(p.pink, CircleShape))
-                    Text("热门评论 (${comments.size})", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    val totalStr = if (totalCommentCount >= 10_000) "%.1f万".format(totalCommentCount / 10_000f) else if (totalCommentCount > 0) "$totalCommentCount" else "${comments.size}"
+                    Text("热门评论 ($totalStr)", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("上下逐条浏览 · 左键/返回关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                Text("确认展开/读全文 · 返回键关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1EFFFFFF)))
 
@@ -291,18 +322,31 @@ fun OndaCommentDrawer(
                             when (row) {
                                 is CommentRow.Root -> {
                                     val c = row.comment
+                                    val rootReq = remember(c.rpid) { rootFocusMap.getOrPut(c.rpid) { FocusRequester() } }
+                                    val isLongComment = remember(c.content) { c.content.length > 95 || c.content.count { it == '\n' } >= 4 }
                                     var focused by remember { mutableStateOf(false) }
                                     val avatarReq = remember(c.avatarUrl) {
                                         ImageRequest.Builder(ctx).data(c.avatarUrl).size(56, 56).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
                                     }
                                     Column(
                                         Modifier.fillMaxWidth()
+                                            .focusRequester(rootReq)
                                             .let { if (idx == 0) it.focusRequester(firstFocus) else it }
                                             .onFocusChanged { focused = it.isFocused }
                                             .focusable()
                                             .onPreviewKeyEvent { ev ->
-                                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                                    if (c.replyCount > 0) { toggleSubReplies(c); true } else false
+                                                if (ev.type == KeyEventType.KeyDown) {
+                                                    when (ev.nativeKeyEvent.keyCode) {
+                                                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                                            if (c.replyCount > 0) { toggleSubReplies(c); true }
+                                                            else if (isLongComment) { readingReturnRpid = c.rpid; readingComment = c; true }
+                                                            else false
+                                                        }
+                                                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                            if (isLongComment) { readingReturnRpid = c.rpid; readingComment = c; true } else false
+                                                        }
+                                                        else -> false
+                                                    }
                                                 } else false
                                             }
                                             .background(if (focused) Color(0x28FFFFFF) else Color(0x12FFFFFF), RoundedCornerShape(12.dp))
@@ -339,13 +383,20 @@ fun OndaCommentDrawer(
                                                 }
                                             }
                                         }
-                                        if (c.replyCount > 0) {
-                                            val hint = when {
-                                                row.isLoadingSub -> "正在展开回复..."
-                                                row.isExpanded -> "按确认键收起回复 ▲"
-                                                else -> "按确认键展开 ${c.replyCount} 条回复 ▾"
+                                        if (c.replyCount > 0 || isLongComment) {
+                                            Row(Modifier.padding(start = 38.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                if (c.replyCount > 0) {
+                                                    val hint = when {
+                                                        row.isLoadingSub -> "正在展开回复..."
+                                                        row.isExpanded -> "按确认收起回复 ▲"
+                                                        else -> "按确认展开 ${c.replyCount} 条回复 ▾"
+                                                    }
+                                                    Text(hint, color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                }
+                                                if (isLongComment) {
+                                                    Text(if (c.replyCount > 0) "按右键读全文 ›" else "按确认读全文 ›", color = Color(0xFF00AEEC), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                }
                                             }
-                                            Text(hint, color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
                                         }
                                     }
                                 }
@@ -369,11 +420,17 @@ fun OndaCommentDrawer(
                                                 .background(if (focused) p.pink else Color(0x2EFFFFFF), RoundedCornerShape(1.dp))
                                         )
                                         val subFocus = remember(rep.rpid) { subReplyFocusMap.getOrPut(rep.rpid) { FocusRequester() } }
+                                        val isLongSub = remember(rep.content) { rep.content.length > 90 || rep.content.count { it == '\n' } >= 4 }
                                         Row(
                                             Modifier.weight(1f)
                                                 .focusRequester(subFocus)
                                                 .onFocusChanged { focused = it.isFocused }
                                                 .focusable()
+                                                .onPreviewKeyEvent { ev ->
+                                                    if (ev.type == KeyEventType.KeyDown && isLongSub && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                                                        readingReturnRpid = rep.rpid; readingComment = rep; true
+                                                    } else false
+                                                }
                                                 .background(if (focused) Color(0x2AFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(10.dp))
                                                 .border(if (focused) 1.5.dp else 0.8.dp, if (focused) p.pink else Color(0x1CFFFFFF), RoundedCornerShape(10.dp))
                                                 .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -633,4 +690,71 @@ private fun OndaEmoteText(
         fontSize = fontSize,
         lineHeight = lineHeight
     )
+
+        // Scrollable Full-Text Long Comment Reader Modal (D-Pad ↑/↓ scrolls smoothly inside the comment)
+        readingComment?.let { rc ->
+            val readerScroll = rememberScrollState()
+            LaunchedEffect(rc.rpid) {
+                delay(50)
+                runCatching { readerFocus.requestFocus() }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.43f)
+                    .padding(14.dp)
+                    .background(Color(0x99000000), RoundedCornerShape(24.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth(0.92f)
+                        .fillMaxHeight(0.84f)
+                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = true, focused = true)
+                        .focusRequester(readerFocus)
+                        .focusable()
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown) {
+                                when (ev.nativeKeyEvent.keyCode) {
+                                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                        scope.launch { readerScroll.animateScrollBy(180f) }; true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_UP -> {
+                                        scope.launch { readerScroll.animateScrollBy(-180f) }; true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                        val rpid = readingReturnRpid
+                                        readingComment = null
+                                        scope.launch { delay(50); runCatching { (rootFocusMap[rpid] ?: subReplyFocusMap[rpid])?.requestFocus() } }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            } else false
+                        }
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(rc.uname.ifBlank { "用户" }, color = p.pink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("上下滚动 · 返回关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x22FFFFFF)))
+                    Column(Modifier.weight(1f).verticalScroll(readerScroll)) {
+                        OndaEmoteText(
+                            text = rc.content.trim(),
+                            emotes = rc.emotes,
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            lineHeight = 22.sp
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatPubDate(rc.ctimeSec), color = Color(0x88FFFFFF), fontSize = 11.sp)
+                        Text("♡ ${rc.likeCount}", color = Color(0xBBFFFFFF), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
 }

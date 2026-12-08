@@ -780,39 +780,44 @@ private const val ONDA_AGSL_LENS_SHADER = """
 @Composable
 fun Modifier.ondaLiquidGlassBackdrop(active: Boolean): Modifier {
     val blurRadius by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (active) 24f else 0f,
-        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 340f),
+        targetValue = if (active) 18f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "lg_blur"
     )
     val lensStrength by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (active) 0.045f else 0f,
-        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 340f),
+        targetValue = if (active) 0.035f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "lg_lens"
     )
-    if (blurRadius <= 0.5f) return this
-    return this.graphicsLayer {
+    val cachedShader = androidx.compose.runtime.remember {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            val blur = android.graphics.RenderEffect.createBlurEffect(
-                blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP
-            )
-            val shader = runCatching {
-                android.graphics.RuntimeShader(ONDA_AGSL_LENS_SHADER).apply {
-                    setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-                    setFloatUniform("strength", lensStrength)
+            runCatching { android.graphics.RuntimeShader(ONDA_AGSL_LENS_SHADER) }.getOrNull()
+        } else null
+    }
+    if (!blurRadius.isFinite() || blurRadius < 1.5f) return this
+    val safeR = blurRadius.coerceIn(1.5f, 20f)
+    return this.graphicsLayer {
+        renderEffect = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                val blur = android.graphics.RenderEffect.createBlurEffect(
+                    safeR, safeR, android.graphics.Shader.TileMode.CLAMP
+                )
+                val sh = cachedShader
+                if (sh != null && size.width > 1f && size.height > 1f && lensStrength > 0.002f) {
+                    sh.setFloatUniform("resolution", size.width, size.height)
+                    sh.setFloatUniform("strength", lensStrength.coerceIn(0f, 0.05f))
+                    android.graphics.RenderEffect.createChainEffect(
+                        android.graphics.RenderEffect.createRuntimeShaderEffect(sh, "content"),
+                        blur
+                    ).asComposeRenderEffect()
+                } else {
+                    blur.asComposeRenderEffect()
                 }
-            }.getOrNull()
-            renderEffect = if (shader != null) {
-                android.graphics.RenderEffect.createChainEffect(
-                    android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"),
-                    blur
+            } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                android.graphics.RenderEffect.createBlurEffect(
+                    safeR, safeR, android.graphics.Shader.TileMode.CLAMP
                 ).asComposeRenderEffect()
-            } else {
-                blur.asComposeRenderEffect()
-            }
-        } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP
-            ).asComposeRenderEffect()
-        }
+            } else null
+        }.getOrNull()
     }
 }

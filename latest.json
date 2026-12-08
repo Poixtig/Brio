@@ -1,7 +1,7 @@
 {
-  "versionName": "1.3.1",
-  "versionCode": 51,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.1/Onda-v1.3.1-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.1/Onda-v1.3.1-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.3.1：完整透出 8K/杜比视界/HDR/4K/1080P60/1080P高码率并标注 B 站原生粉色「大会员」徽标；Android 14 (API 33+) 启用真硬件 AGSL RuntimeShader 透镜折射 + RenderEffect 实时背景模糊与 tvOS 焦点扫光动效。"
+  "versionName": "1.3.2",
+  "versionCode": 52,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.2/Onda-v1.3.2-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.2/Onda-v1.3.2-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.3.2：彻底修复设置页背景模糊 RenderEffect.createBlurEffect nativePtr 闪退；评论区显示全量真实评论总数并分页加载；修复二级评论「收起」失焦与按左键误关评论抽屉冲突；新增长评论全文滚动阅读弹窗；修复首页视频卡片长按直接跳进播放的遥控器兼容问题。"
 }
