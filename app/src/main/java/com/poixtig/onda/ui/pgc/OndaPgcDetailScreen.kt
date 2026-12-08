@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 fun OndaPgcDetailScreen(
     app: OndaApp,
     seasonId: Long,
+    lastExitedEpId: Long = 0L,
     onPlayQueue: (List<BiliVideoCard>, Int) -> Unit,
     onBack: () -> Unit
 ) {
@@ -76,6 +77,7 @@ fun OndaPgcDetailScreen(
 
     // Last watched episode & progress ratio persisted in OndaPrefs
     var lastWatch by remember(activeSeasonId) { mutableStateOf(app.preferences.getPgcProgress(activeSeasonId)) }
+    val epFocusMap = remember(activeSeasonId) { mutableMapOf<Long, FocusRequester>() }
 
     BackHandler(enabled = true) { onBack() }
 
@@ -158,6 +160,16 @@ fun OndaPgcDetailScreen(
                 val mainPlayCards = remember(d, mainEpisodes) { toPlayCards(mainEpisodes) }
                 val chunkSize = if (mainEpisodes.size <= 60) 10 else 20
                 val chunkCount = ((mainEpisodes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
+                LaunchedEffect(lastExitedEpId, mainEpisodes.size) {
+                    if (lastExitedEpId > 0L && mainEpisodes.isNotEmpty()) {
+                        val epIdx = mainEpisodes.indexOfFirst { it.epId == lastExitedEpId }
+                        if (epIdx >= 0) {
+                            activeChunk = epIdx / chunkSize
+                            delay(70)
+                            runCatching { epFocusMap[lastExitedEpId]?.requestFocus() }
+                        }
+                    }
+                }
                 val safeChunk = activeChunk.coerceIn(0, chunkCount - 1)
 
 

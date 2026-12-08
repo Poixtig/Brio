@@ -31,3 +31,9 @@ internal fun findNextNonDislikedIndex(
     }
     return -1
 }
+
+data class OndaExitTarget(
+    val bvid: String = "",
+    val liveRoomId: Long = 0L,
+    val epId: Long = 0L
+)

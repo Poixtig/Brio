@@ -27,6 +27,7 @@ import com.poixtig.onda.data.api.BiliVideoCard
 import com.poixtig.onda.ui.components.OndaExitConfirmDialog
 import com.poixtig.onda.ui.components.OndaQrLoginDialog
 import com.poixtig.onda.ui.components.OndaSearchOverlay
+import com.poixtig.onda.ui.components.OndaSearchState
 import com.poixtig.onda.ui.components.OndaSettingsDialog
 import com.poixtig.onda.ui.components.OndaSplashScreen
 import com.poixtig.onda.ui.home.OndaHomeScreen
@@ -73,6 +74,8 @@ class MainActivity : ComponentActivity() {
             val settings by app.preferences.settings.collectAsState()
             val scope = rememberCoroutineScope()
             val homeState = remember { OndaHomeState() }
+            val searchState = remember { OndaSearchState() }
+            var lastPgcExitedEpId by remember { mutableLongStateOf(0L) }
             val upSpaceCache = remember {
                 object : LinkedHashMap<Long, OndaUpSpaceState>(8, 0.75f, true) {
                     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, OndaUpSpaceState>?): Boolean = size > 5
@@ -216,7 +219,8 @@ class MainActivity : ComponentActivity() {
                                     initialIndex = activePlayerRoute.index,
                                     isBackgrounded = isPlayerUnderUpSpace,
                                     onOpenUpSpace = { mid, name -> pushRoute(OndaRoute.UpSpace(mid, name)) },
-                                    onExit = { exitedBvid ->
+                                    onExit = { target ->
+                                        val prevRoute = routeStack.dropLast(1).lastOrNull()
                                         val disliked = app.preferences.settings.value.dislikedBvids.toHashSet()
                                         if (disliked.isNotEmpty()) {
                                             val cleaned = homeState.items.filterNot { it.bvid in disliked }
@@ -229,12 +233,37 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         }
-                                        if (exitedBvid.isNotBlank()) {
-                                            val matchedIdx = homeState.items.indexOfFirst { it.bvid == exitedBvid }
-                                            if (matchedIdx >= 0) {
-                                                homeState.lastClickedIndex = matchedIdx
-                                                homeState.lastClickedIndexByTab[homeState.buildCacheKey(settings.isLoggedIn)] = matchedIdx
+                                        when (prevRoute) {
+                                            OndaRoute.Home, null -> {
+                                                val matchedIdx = when {
+                                                    target.liveRoomId > 0L -> homeState.items.indexOfFirst { it.liveRoomId == target.liveRoomId }
+                                                    target.bvid.isNotBlank() -> homeState.items.indexOfFirst { it.bvid == target.bvid }
+                                                    else -> -1
+                                                }
+                                                if (matchedIdx >= 0) {
+                                                    homeState.lastClickedIndex = matchedIdx
+                                                    homeState.lastClickedIndexByTab[homeState.buildCacheKey(settings.isLoggedIn)] = matchedIdx
+                                                }
                                             }
+                                            is OndaRoute.UpSpace -> {
+                                                val upSt = upSpaceCache[prevRoute.mid]
+                                                if (upSt != null && target.bvid.isNotBlank()) {
+                                                    val matchedIdx = upSt.videos.indexOfFirst { it.bvid == target.bvid }
+                                                    if (matchedIdx >= 0) upSt.lastClickedIndex = matchedIdx
+                                                }
+                                            }
+                                            OndaRoute.Search -> {
+                                                val matchedIdx = when {
+                                                    target.liveRoomId > 0L -> searchState.liveResults.indexOfFirst { it.liveRoomId == target.liveRoomId }
+                                                    target.bvid.isNotBlank() -> searchState.videoResults.indexOfFirst { it.bvid == target.bvid }
+                                                    else -> -1
+                                                }
+                                                if (matchedIdx >= 0) searchState.lastClickedIndex = matchedIdx
+                                            }
+                                            is OndaRoute.PgcDetail -> {
+                                                if (target.epId > 0L) lastPgcExitedEpId = target.epId
+                                            }
+                                            else -> Unit
                                         }
                                         popRoute()
                                     }
@@ -252,7 +281,7 @@ class MainActivity : ComponentActivity() {
                                     jumpToTopSignal = jumpToTopSignal,
                                     onToast = { showToast(it) },
                                     onOpenPlayer = { list, idx -> pushRoute(OndaRoute.Player(list, idx)) },
-                                    onOpenPgc = { sid -> pushRoute(OndaRoute.PgcDetail(sid)) },
+                                    onOpenPgc = { sid -> lastPgcExitedEpId = 0L; pushRoute(OndaRoute.PgcDetail(sid)) },
                                     onOpenSearch = { pushRoute(OndaRoute.Search) },
                                     onOpenLogin = { showLogin = true },
                                     onOpenSettings = { showSettings = true }
@@ -260,10 +289,11 @@ class MainActivity : ComponentActivity() {
                             }
                             OndaRoute.Search -> OndaSearchOverlay(
                                 app = app,
+                                searchState = searchState,
                                 onPlayQueue = { list, idx -> pushRoute(OndaRoute.Player(list, idx)) },
-                                onOpenPgc = { sid -> pushRoute(OndaRoute.PgcDetail(sid)) },
+                                onOpenPgc = { sid -> lastPgcExitedEpId = 0L; pushRoute(OndaRoute.PgcDetail(sid)) },
                                 onOpenUpSpace = { mid, name -> pushRoute(OndaRoute.UpSpace(mid, name)) },
-                                onDismiss = { popRoute() }
+                                onDismiss = { searchState.showResultScreen = false; searchState.lastClickedIndex = -1; popRoute() }
                             )
                             is OndaRoute.UpSpace -> {
                                 val upSt = remember(r.mid) { upSpaceCache.getOrPut(r.mid) { OndaUpSpaceState(r.mid) } }
@@ -281,6 +311,7 @@ class MainActivity : ComponentActivity() {
                             is OndaRoute.PgcDetail -> OndaPgcDetailScreen(
                                 app = app,
                                 seasonId = r.seasonId,
+                                lastExitedEpId = lastPgcExitedEpId,
                                 onPlayQueue = { list, idx -> pushRoute(OndaRoute.Player(list, idx)) },
                                 onBack = { popRoute() }
                             )

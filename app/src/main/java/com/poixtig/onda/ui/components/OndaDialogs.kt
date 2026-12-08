@@ -329,10 +329,28 @@ internal fun decodeT9PinyinCandidates(digits: String, limit: Int = 5): List<Stri
     return results.take(limit)
 }
 
+@Stable
+class OndaSearchState {
+    var query by mutableStateOf("")
+    var showResultScreen by mutableStateOf(false)
+    var filterTab by mutableStateOf(SearchFilterTab.VIDEO)
+    var sortOrder by mutableStateOf(SearchSortOrder.DEFAULT)
+    var activeSearchKw by mutableStateOf("")
+    var videoResults by mutableStateOf<List<BiliVideoCard>>(emptyList())
+    var pgcResults by mutableStateOf<List<BiliPgcSearchItem>>(emptyList())
+    var userResults by mutableStateOf<List<BiliUserSearchItem>>(emptyList())
+    var liveResults by mutableStateOf<List<BiliVideoCard>>(emptyList())
+    var searchPage by mutableIntStateOf(1)
+    var searchHasMore by mutableStateOf(true)
+    var lastClickedIndex by mutableIntStateOf(-1)
+    val gridState = androidx.compose.foundation.lazy.grid.LazyGridState()
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun OndaSearchOverlay(
     app: OndaApp,
+    searchState: OndaSearchState = remember { OndaSearchState() },
     onPlayQueue: (List<BiliVideoCard>, Int) -> Unit,
     onOpenPgc: (Long) -> Unit,
     onOpenUpSpace: (Long, String) -> Unit,
@@ -351,12 +369,13 @@ fun OndaSearchOverlay(
     val firstSuggestFocus = remember { FocusRequester() }
     val firstHotFocus = remember { FocusRequester() }
     val resultTabRequesters = remember { SearchFilterTab.values().map { FocusRequester() } }
-    val searchGridState = rememberLazyGridState()
+    val searchGridState = searchState.gridState
+    val resultCardFocusMap = remember { mutableMapOf<Int, FocusRequester>() }
 
-    var query by remember { mutableStateOf("") }
-    var showResultScreen by remember { mutableStateOf(false) }
-    var filterTab by remember { mutableStateOf(SearchFilterTab.VIDEO) }
-    var sortOrder by remember { mutableStateOf(SearchSortOrder.DEFAULT) }
+    var query by remember(searchState) { mutableStateOf(searchState.query) }
+    var showResultScreen by remember(searchState) { mutableStateOf(searchState.showResultScreen) }
+    var filterTab by remember(searchState) { mutableStateOf(searchState.filterTab) }
+    var sortOrder by remember(searchState) { mutableStateOf(searchState.sortOrder) }
     var imeMode by remember { mutableStateOf(false) }
     var useNineKey by remember { mutableStateOf(true) }
     var t9Digits by remember { mutableStateOf("") }
@@ -364,16 +383,54 @@ fun OndaSearchOverlay(
     var hotWords by remember { mutableStateOf<List<String>>(emptyList()) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    var videoResults by remember { mutableStateOf<List<BiliVideoCard>>(emptyList()) }
-    var pgcResults by remember { mutableStateOf<List<BiliPgcSearchItem>>(emptyList()) }
-    var userResults by remember { mutableStateOf<List<BiliUserSearchItem>>(emptyList()) }
-    var liveResults by remember { mutableStateOf<List<BiliVideoCard>>(emptyList()) }
+    var videoResults by remember(searchState) { mutableStateOf(searchState.videoResults) }
+    var pgcResults by remember(searchState) { mutableStateOf(searchState.pgcResults) }
+    var userResults by remember(searchState) { mutableStateOf(searchState.userResults) }
+    var liveResults by remember(searchState) { mutableStateOf(searchState.liveResults) }
 
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
-    var searchPage by remember { mutableIntStateOf(1) }
-    var searchHasMore by remember { mutableStateOf(true) }
-    var activeSearchKw by remember { mutableStateOf("") }
+    var searchPage by remember(searchState) { mutableIntStateOf(searchState.searchPage) }
+    var searchHasMore by remember(searchState) { mutableStateOf(searchState.searchHasMore) }
+    var activeSearchKw by remember(searchState) { mutableStateOf(searchState.activeSearchKw) }
+
+    LaunchedEffect(query, showResultScreen, filterTab, sortOrder, activeSearchKw, videoResults, pgcResults, userResults, liveResults, searchPage, searchHasMore) {
+        searchState.query = query
+        searchState.showResultScreen = showResultScreen
+        searchState.filterTab = filterTab
+        searchState.sortOrder = sortOrder
+        searchState.activeSearchKw = activeSearchKw
+        searchState.videoResults = videoResults
+        searchState.pgcResults = pgcResults
+        searchState.userResults = userResults
+        searchState.liveResults = liveResults
+        searchState.searchPage = searchPage
+        searchState.searchHasMore = searchHasMore
+    }
+
+    LaunchedEffect(showResultScreen, searchState.lastClickedIndex, videoResults.size, liveResults.size) {
+        if (showResultScreen && searchState.lastClickedIndex >= 0 && !loading) {
+            val maxIdx = when (filterTab) {
+                SearchFilterTab.LIVE -> liveResults.lastIndex
+                else -> videoResults.lastIndex
+            }
+            if (maxIdx >= 0) {
+                val tIdx = searchState.lastClickedIndex.coerceIn(0, maxIdx)
+                val vis = searchGridState.layoutInfo.visibleItemsInfo.any { it.index == tIdx }
+                if (!vis) {
+                    runCatching { searchGridState.scrollToItem((tIdx - 4).coerceAtLeast(0)) }
+                    delay(65)
+                } else {
+                    delay(55)
+                }
+                val ok = runCatching { resultCardFocusMap[tIdx]?.requestFocus(); true }.getOrDefault(false) && resultCardFocusMap[tIdx] != null
+                if (!ok) {
+                    delay(80)
+                    runCatching { resultCardFocusMap[tIdx]?.requestFocus() ?: firstResultFocus.requestFocus() }
+                }
+            }
+        }
+    }
     var err by remember { mutableStateOf<String?>(null) }
 
     val keys = remember {
@@ -1022,7 +1079,7 @@ fun OndaSearchOverlay(
                             ) {
                                 itemsIndexed(videoResults, key = { i, v -> "${v.bvid}_$i" }) { idx, card ->
                                     SearchVideoResultCard(card, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
-                                        onPlayQueue(videoResults, idx)
+                                        searchState.lastClickedIndex = idx; onPlayQueue(videoResults, idx)
                                     }
                                 }
                             }
@@ -1070,7 +1127,7 @@ fun OndaSearchOverlay(
                             ) {
                                 itemsIndexed(liveResults, key = { i, v -> "${v.liveRoomId}_$i" }) { idx, card ->
                                     SearchVideoResultCard(card, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
-                                        onPlayQueue(liveResults, idx)
+                                        searchState.lastClickedIndex = idx; onPlayQueue(liveResults, idx)
                                     }
                                 }
                             }

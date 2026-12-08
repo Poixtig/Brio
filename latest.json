@@ -1,7 +1,7 @@
 {
-  "versionName": "1.4.0",
-  "versionCode": 60,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.4.0/Onda-v1.4.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.4.0/Onda-v1.4.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.4.0（体验补洞 + 底层架构瘦身）：推荐/热门/分区拉流自动过滤 dislikedBvids 屏蔽永不复活；限定长按「不感兴趣」作用域防误伤收藏与历史（在「稍后再看」长按可直接移出）；「首页 → 动态」接入全量 offset 游标分页；播放队列跳过已屏蔽视频；切 Tab 自动清理 FocusRequester 防内存缓涨；拆分 BiliApiModels.kt 与 OndaPlayerHelpers.kt 解耦巨石文件。"
+  "versionName": "1.4.1",
+  "versionCode": 61,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.4.1/Onda-v1.4.1-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.4.1/Onda-v1.4.1-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.4.1：全站统一退出播放器焦点同步（覆盖 UP 主空间、搜索结果页、番剧/影视选集页、直播列表与首页全部栏目）——在播放器内任意上下切视频或连播多条后退出，自动滚动并精准框选退出前正在看的那一条。"
 }

@@ -126,12 +126,22 @@ fun OndaUpSpaceScreen(
         if (upState.profile == null) {
             launch { upState.profile = app.apiClient.fetchUpProfile(upState.mid).getOrNull() }
         }
-        // Preserve already-loaded list & restore focus to exact clicked video when returning from Player!
+        // Preserve already-loaded list & restore focus to exact last-watched video when returning from Player!
         if (upState.loadedSortKey == sortKey && upState.videos.isNotEmpty()) {
             upState.loading = false
-            delay(70)
             val targetIdx = upState.lastClickedIndex.coerceIn(0, upState.videos.lastIndex)
-            runCatching { cardRequesters[targetIdx]?.requestFocus() ?: backFocus.requestFocus() }
+            val vis = upState.gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
+            if (!vis) {
+                runCatching { upState.gridState.scrollToItem((targetIdx - 4).coerceAtLeast(0)) }
+                delay(65)
+            } else {
+                delay(55)
+            }
+            val ok = runCatching { cardRequesters[targetIdx]?.requestFocus(); true }.getOrDefault(false) && cardRequesters[targetIdx] != null
+            if (!ok) {
+                delay(80)
+                runCatching { cardRequesters[targetIdx]?.requestFocus() ?: backFocus.requestFocus() }
+            }
             return@LaunchedEffect
         }
         upState.loading = true; upState.err = null; upState.page = 1; upState.hasMore = true; upState.videos = emptyList()

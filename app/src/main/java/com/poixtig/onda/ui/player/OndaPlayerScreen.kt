@@ -95,7 +95,7 @@ fun OndaPlayerScreen(
     initialIndex: Int,
     isBackgrounded: Boolean = false,
     onOpenUpSpace: (Long, String) -> Unit,
-    onExit: (String) -> Unit
+    onExit: (OndaExitTarget) -> Unit
 ) {
     val ctx = LocalContext.current
     val p = LocalOndaPalette.current
@@ -705,7 +705,7 @@ fun OndaPlayerScreen(
             else -> {
                 val now = System.currentTimeMillis()
                 if (now - lastBackPressMs <= 2_200L) {
-                    onExit(queue.getOrNull(currentIdx)?.bvid.orEmpty())
+                    run { val _c = queue.getOrNull(currentIdx); onExit(OndaExitTarget(_c?.bvid.orEmpty(), _c?.liveRoomId ?: 0L, _c?.epId ?: 0L)) }
                 } else {
                     lastBackPressMs = now
                     showToast("再按一次返回键退出播放")
@@ -1229,7 +1229,7 @@ fun OndaPlayerScreen(
                                         currentIdx = nextPlayable
                                     } else {
                                         showToast("已标记不感兴趣")
-                                        onExit(bv)
+                                        run { val _c = queue.getOrNull(currentIdx); onExit(OndaExitTarget(bv, _c?.liveRoomId ?: 0L, _c?.epId ?: 0L)) }
                                     }
                                 }
                             }
@@ -1962,7 +1962,7 @@ fun OndaPlayerScreen(
                                             currentIdx = nextPlayable
                                         } else {
                                             showToast("已标记不感兴趣")
-                                            onExit(bv)
+                                            run { val _c = queue.getOrNull(currentIdx); onExit(OndaExitTarget(bv, _c?.liveRoomId ?: 0L, _c?.epId ?: 0L)) }
                                         }
                                     }
                                 }
