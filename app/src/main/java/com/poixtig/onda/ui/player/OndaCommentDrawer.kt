@@ -616,6 +616,74 @@ fun OndaCommentDrawer(
                 }
             }
         }
+
+        // Scrollable Full-Text Long Comment Reader Modal (D-Pad ↑/↓ scrolls smoothly inside the comment)
+        readingComment?.let { rc ->
+            val readerScroll = rememberScrollState()
+            LaunchedEffect(rc.rpid) {
+                delay(50)
+                runCatching { readerFocus.requestFocus() }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.43f)
+                    .padding(14.dp)
+                    .background(Color(0x99000000), RoundedCornerShape(24.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth(0.92f)
+                        .fillMaxHeight(0.84f)
+                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = true, focused = true)
+                        .focusRequester(readerFocus)
+                        .focusable()
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown) {
+                                when (ev.nativeKeyEvent.keyCode) {
+                                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                        scope.launch { readerScroll.animateScrollBy(180f) }; true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_UP -> {
+                                        scope.launch { readerScroll.animateScrollBy(-180f) }; true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                        val rpid = readingReturnRpid
+                                        readingComment = null
+                                        scope.launch { delay(50); runCatching { (rootFocusMap[rpid] ?: subReplyFocusMap[rpid])?.requestFocus() } }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            } else false
+                        }
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(rc.uname.ifBlank { "用户" }, color = p.pink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("上下滚动 · 返回关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x22FFFFFF)))
+                    Column(Modifier.weight(1f).verticalScroll(readerScroll)) {
+                        OndaEmoteText(
+                            text = rc.content.trim(),
+                            emotes = rc.emotes,
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            lineHeight = 22.sp
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatPubDate(rc.ctimeSec), color = Color(0x88FFFFFF), fontSize = 11.sp)
+                        Text("♡ ${rc.likeCount}", color = Color(0xBBFFFFFF), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
     }
 }
 
@@ -690,71 +758,4 @@ private fun OndaEmoteText(
         fontSize = fontSize,
         lineHeight = lineHeight
     )
-
-        // Scrollable Full-Text Long Comment Reader Modal (D-Pad ↑/↓ scrolls smoothly inside the comment)
-        readingComment?.let { rc ->
-            val readerScroll = rememberScrollState()
-            LaunchedEffect(rc.rpid) {
-                delay(50)
-                runCatching { readerFocus.requestFocus() }
-            }
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.43f)
-                    .padding(14.dp)
-                    .background(Color(0x99000000), RoundedCornerShape(24.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth(0.92f)
-                        .fillMaxHeight(0.84f)
-                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = true, focused = true)
-                        .focusRequester(readerFocus)
-                        .focusable()
-                        .onPreviewKeyEvent { ev ->
-                            if (ev.type == KeyEventType.KeyDown) {
-                                when (ev.nativeKeyEvent.keyCode) {
-                                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                        scope.launch { readerScroll.animateScrollBy(180f) }; true
-                                    }
-                                    KeyEvent.KEYCODE_DPAD_UP -> {
-                                        scope.launch { readerScroll.animateScrollBy(-180f) }; true
-                                    }
-                                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                                        val rpid = readingReturnRpid
-                                        readingComment = null
-                                        scope.launch { delay(50); runCatching { (rootFocusMap[rpid] ?: subReplyFocusMap[rpid])?.requestFocus() } }
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            } else false
-                        }
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(rc.uname.ifBlank { "用户" }, color = p.pink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text("上下滚动 · 返回关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
-                    }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x22FFFFFF)))
-                    Column(Modifier.weight(1f).verticalScroll(readerScroll)) {
-                        OndaEmoteText(
-                            text = rc.content.trim(),
-                            emotes = rc.emotes,
-                            color = Color.White,
-                            fontSize = 14.5.sp,
-                            lineHeight = 22.sp
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(formatPubDate(rc.ctimeSec), color = Color(0x88FFFFFF), fontSize = 11.sp)
-                        Text("♡ ${rc.likeCount}", color = Color(0xBBFFFFFF), fontSize = 11.sp)
-                    }
-                }
-            }
-        }
 }
