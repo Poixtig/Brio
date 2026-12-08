@@ -386,6 +386,13 @@ class OndaPlayerHost(
     }
 
     fun setPlaying(play: Boolean) {
+        if (play && !isAppForeground) {
+            exoPlayer.volume = 0f
+            exoPlayer.playWhenReady = false
+            exoPlayer.pause()
+            return
+        }
+        if (play) exoPlayer.volume = 1f
         exoPlayer.playWhenReady = play
         if (!play) exoPlayer.pause()
     }

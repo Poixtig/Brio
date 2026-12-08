@@ -224,8 +224,9 @@ fun OndaPlayerScreen(
                     currentIdx++
                 }
             },
-            onErrorFallback = { err ->
+            onErrorFallback = errCb@{ err ->
                 val host = hostRef[0]
+                if (host == null || !host.isAppForeground || isBackgrounded) return@errCb
                 val curOpt = streams.getOrNull(activeStreamIdx)
                 val isDecodeErr = com.poixtig.onda.player.OndaCdnHealthTracker.isDecodeError(err)
                 val canTryBackupCdn = host != null && curOpt != null && activeBackupIdx < curOpt.backupVideoUrls.size.coerceAtMost(2)
@@ -304,15 +305,31 @@ fun OndaPlayerScreen(
     DisposableEffect(lifecycleOwner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
-                    wasPlayingBeforeStop = playerHost.state.value.isPlaying
+                    if (playerHost.isAppForeground) {
+                        wasPlayingBeforeStop = playerHost.exoPlayer.playWhenReady || playerHost.state.value.isPlaying
+                    }
                     playerHost.setScrubbingMode(false)
-                    playerHost.setPlaying(false)
+                    playerHost.pauseForBackground()
+                    if (queue.getOrNull(currentIdx)?.isLive == true) {
+                        runCatching { playerHost.exoPlayer.stop() }
+                        liveDanmakuClient.stop()
+                    }
                 }
-                androidx.lifecycle.Lifecycle.Event.ON_START -> {
-                    if (wasPlayingBeforeStop && !isBackgrounded && !pausedBarVisible) {
-                        wasPlayingBeforeStop = false
-                        playerHost.setPlaying(true)
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    if (!isBackgrounded) {
+                        playerHost.resumeForeground()
+                        if (wasPlayingBeforeStop && !pausedBarVisible) {
+                            wasPlayingBeforeStop = false
+                            val cNow = queue.getOrNull(currentIdx)
+                            if (cNow?.isLive == true && cNow.liveRoomId > 0L) {
+                                liveDanmakuClient.start(cNow.liveRoomId)
+                                streams.getOrNull(activeStreamIdx)?.let { playerHost.playLiveStream(it, activeBackupIdx) }
+                            } else {
+                                playerHost.setPlaying(true)
+                            }
+                        }
                     }
                 }
                 else -> Unit
@@ -688,7 +705,7 @@ fun OndaPlayerScreen(
                     when {
                         coinDialogOpen -> { coinDialogOpen = false; return@onPreviewKeyEvent true }
                         favDialogOpen -> { favDialogOpen = false; return@onPreviewKeyEvent true }
-                        commentDrawerOpen -> { commentDrawerOpen = false; scope.launch { delay(30); runCatching { rootFocus.requestFocus() } }; return@onPreviewKeyEvent true }
+                        commentDrawerOpen -> return@onPreviewKeyEvent false
                         detailSheetOpen -> {
                             detailSheetOpen = false
                             if (!playerState.isPlaying) playerHost.exoPlayer.playWhenReady = true
