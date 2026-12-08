@@ -1,7 +1,7 @@
 {
-  "versionName": "1.3.4",
-  "versionCode": 54,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.4/Onda-v1.3.4-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.4/Onda-v1.3.4-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.3.4：彻底根治切后台短暂暂停 1-2 秒后又恢复出声的 Bug（ON_PAUSE/ON_STOP 双重静音门控 + 屏蔽后台 Surface 销毁触发的解码错误重启 + 直播断流与返前自动重连）；修复外层播放器拦截返回键导致评论区长文/选页弹窗关闭时误关整个评论区的问题。"
+  "versionName": "1.3.5",
+  "versionCode": 55,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.5/Onda-v1.3.5-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.3.5/Onda-v1.3.5-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.3.5：彻底根治普通视频切后台返回黑屏卡死（后台安全释放硬件解码器 + 返前按原进度自动无缝重载，支持暂停态与长时后台自动续签）；降权 .mcdn P2P 节点并新增 5.5 秒首帧缓冲看门狗自动切线；直播态禁用左右键快进后退；修复退出直播后弹幕 WebSocket 残留重连泄漏。"
 }

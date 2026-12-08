@@ -302,6 +302,8 @@ fun OndaPlayerScreen(
     var wasPlayingBeforeBg by remember { mutableStateOf(false) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var wasPlayingBeforeStop by remember { mutableStateOf(false) }
+    var savedResumePosMs by remember { mutableLongStateOf(0L) }
+    var bgStoppedAtMs by remember { mutableLongStateOf(0L) }
     DisposableEffect(lifecycleOwner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
@@ -309,26 +311,53 @@ fun OndaPlayerScreen(
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
                     if (playerHost.isAppForeground) {
                         wasPlayingBeforeStop = playerHost.exoPlayer.playWhenReady || playerHost.state.value.isPlaying
+                        val pos = runCatching { playerHost.exoPlayer.currentPosition }.getOrDefault(0L)
+                        if (pos > 0L) savedResumePosMs = pos
+                        bgStoppedAtMs = System.currentTimeMillis()
                     }
                     playerHost.setScrubbingMode(false)
                     playerHost.pauseForBackground()
-                    if (queue.getOrNull(currentIdx)?.isLive == true) {
-                        runCatching { playerHost.exoPlayer.stop() }
-                        liveDanmakuClient.stop()
-                    }
+                    runCatching { playerHost.exoPlayer.stop() }
+                    liveDanmakuClient.stop()
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
                     if (!isBackgrounded) {
                         playerHost.resumeForeground()
-                        if (wasPlayingBeforeStop && !pausedBarVisible) {
-                            wasPlayingBeforeStop = false
-                            val cNow = queue.getOrNull(currentIdx)
-                            if (cNow?.isLive == true && cNow.liveRoomId > 0L) {
-                                liveDanmakuClient.start(cNow.liveRoomId)
-                                streams.getOrNull(activeStreamIdx)?.let { playerHost.playLiveStream(it, activeBackupIdx) }
-                            } else {
-                                playerHost.setPlaying(true)
+                        val cNow = queue.getOrNull(currentIdx)
+                        val curOpt = streams.getOrNull(activeStreamIdx)
+                        val shouldAutoPlay = wasPlayingBeforeStop && !pausedBarVisible
+                        wasPlayingBeforeStop = false
+                        val awayMs = if (bgStoppedAtMs > 0L) System.currentTimeMillis() - bgStoppedAtMs else 0L
+                        bgStoppedAtMs = 0L
+                        val needsRecover = playerHost.exoPlayer.playbackState == androidx.media3.common.Player.STATE_IDLE || playerHost.exoPlayer.playerError != null
+                        if (cNow?.isLive == true && cNow.liveRoomId > 0L) {
+                            liveDanmakuClient.start(cNow.liveRoomId)
+                            if (curOpt != null && (needsRecover || shouldAutoPlay)) {
+                                playerHost.playLiveStream(curOpt, activeBackupIdx)
                             }
+                        } else if (curOpt != null && !curOpt.isLocked && needsRecover) {
+                            if (awayMs > 40 * 60_000L && cNow != null && cNow.bvid.isNotBlank()) {
+                                scope.launch {
+                                    val targetCid = detail?.pages?.getOrNull(activeEpIdx)?.cid ?: detail?.cid ?: cNow.cid
+                                    val fresh = if (cNow.isPgc && cNow.epId > 0L) {
+                                        app.apiClient.fetchPgcPlayBundle(cNow.epId, targetCid, settings.qualityPref, settings.effectiveCodecPref)
+                                    } else {
+                                        app.apiClient.fetchPlayBundle(cNow.bvid, targetCid, settings.qualityPref, settings.effectiveCodecPref)
+                                    }.getOrNull()
+                                    if (fresh != null && fresh.streams.isNotEmpty() && playerHost.isAppForeground) {
+                                        streams = fresh.streams
+                                        val nextIdx = playerHost.pickBestStreamIndex(fresh.streams, settings.qualityPref)
+                                        activeStreamIdx = nextIdx
+                                        playerHost.playStream(fresh.streams[nextIdx], savedResumePosMs, settings.playbackSpeed, 0, autoPlay = shouldAutoPlay)
+                                    } else if (playerHost.isAppForeground) {
+                                        playerHost.playStream(curOpt, savedResumePosMs, settings.playbackSpeed, activeBackupIdx, useAltCodec = triedAltCodec, forceStandardAudio = triedAacAudioFallback, autoPlay = shouldAutoPlay)
+                                    }
+                                }
+                            } else {
+                                playerHost.playStream(curOpt, savedResumePosMs, settings.playbackSpeed, activeBackupIdx, useAltCodec = triedAltCodec, forceStandardAudio = triedAacAudioFallback, autoPlay = shouldAutoPlay)
+                            }
+                        } else if (shouldAutoPlay) {
+                            playerHost.setPlaying(true)
                         }
                     }
                 }
@@ -337,6 +366,29 @@ fun OndaPlayerScreen(
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    // 5.5s First-Frame Buffering Stall Watchdog: auto-switch backup CDN or H.264 if stuck buffering with no video frame
+    LaunchedEffect(currentIdx, activeStreamIdx, activeBackupIdx, triedAltCodec, playerState.isBuffering, playerState.videoWidth, isBackgrounded) {
+        val curOpt = streams.getOrNull(activeStreamIdx)
+        val cNow = queue.getOrNull(currentIdx)
+        if (isBackgrounded || !playerHost.isAppForeground || curOpt == null || curOpt.isLocked) return@LaunchedEffect
+        if (playerState.isBuffering && playerState.videoWidth == 0 && playerHost.exoPlayer.playWhenReady) {
+            delay(5_500L)
+            if (playerHost.isAppForeground && !isBackgrounded && playerHost.state.value.isBuffering && playerHost.state.value.videoWidth == 0) {
+                if (activeBackupIdx < curOpt.backupVideoUrls.size.coerceAtMost(2)) {
+                    activeBackupIdx++
+                    showToast("当前线路较慢，自动切换备用线路...")
+                    if (cNow?.isLive == true) playerHost.playLiveStream(curOpt, activeBackupIdx)
+                    else playerHost.playStream(curOpt, playerHost.exoPlayer.currentPosition.coerceAtLeast(savedResumePosMs), settings.playbackSpeed, activeBackupIdx, useAltCodec = triedAltCodec, forceStandardAudio = triedAacAudioFallback)
+                } else if (!triedAltCodec && curOpt.altVideoUrl.isNotBlank() && cNow?.isLive != true) {
+                    triedAltCodec = true
+                    activeBackupIdx = 0
+                    showToast("当前线路缓慢，自动切换兼容编码...")
+                    playerHost.playStream(curOpt, playerHost.exoPlayer.currentPosition.coerceAtLeast(savedResumePosMs), settings.playbackSpeed, 0, useAltCodec = true, forceStandardAudio = triedAacAudioFallback)
+                }
+            }
+        }
     }
     DisposableEffect(playerState.isPlaying, isBackgrounded) {
         val win = (ctx as? android.app.Activity)?.window
@@ -361,7 +413,7 @@ fun OndaPlayerScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { webMaskSession?.clear(); webMaskSession = null; playerHost.releaseSafely() }
+        onDispose { liveDanmakuClient.stop(); webMaskSession?.clear(); webMaskSession = null; playerHost.releaseSafely() }
     }
 
     // Load video detail + playurl + danmaku + related videos
@@ -390,6 +442,7 @@ fun OndaPlayerScreen(
         liked = false; coinCount = 0; favoured = false
         disliked = card.bvid.isNotBlank() && (card.bvid in app.preferences.settings.value.dislikedBvids)
 
+        liveDanmakuClient.stop()
         liveDanmakuList = emptyList()
         if (card.isLive && card.liveRoomId > 0L) {
             liveDanmakuClient.start(card.liveRoomId)
@@ -809,8 +862,8 @@ fun OndaPlayerScreen(
                 }
                 if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen || collectionSheetOpen || aiSummaryOpen || pagePickerOpen || chapterSheetOpen) return@onPreviewKeyEvent false
                 when (code) {
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { stepSeek(true); true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { stepSeek(false); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { if (curCard?.isLive != true) stepSeek(true); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { if (curCard?.isLive != true) stepSeek(false); true }
                     else -> false
                 }
             }

@@ -75,7 +75,11 @@ object OndaCdnHealthTracker {
         val clean = urls.filter { it.isNotBlank() }.distinct()
         if (clean.size <= 1) return clean
         return clean.withIndex()
-            .sortedWith(compareBy<IndexedValue<String>> { penaltyScore(it.value, nowMs) }.thenBy { it.index })
+            .sortedWith(
+                compareBy<IndexedValue<String>> { penaltyScore(it.value, nowMs) }
+                    .thenBy { val u = it.value.lowercase(); if (u.contains(".mcdn.bilivideo.cn") || u.contains(".szbdyd.com")) 1 else 0 }
+                    .thenBy { it.index }
+            )
             .map { it.value }
     }
 
@@ -295,7 +299,7 @@ class OndaPlayerHost(
         exoPlayer.setVideoSurfaceView(sv)
     }
 
-    fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float, backupIdx: Int = 0, useAltCodec: Boolean = false, forceStandardAudio: Boolean = false) {
+    fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float, backupIdx: Int = 0, useAltCodec: Boolean = false, forceStandardAudio: Boolean = false, autoPlay: Boolean = true) {
         _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = speed, realtimeBytesPerSec = 0L)
         lastSampleBytes = transferredBytes.get()
         lastSampleTimeMs = SystemClock.elapsedRealtime()
@@ -326,7 +330,8 @@ class OndaPlayerHost(
         exoPlayer.setMediaSource(source, startPosMs.coerceAtLeast(0L))
         exoPlayer.playbackParameters = PlaybackParameters(speed)
         exoPlayer.prepare()
-        exoPlayer.volume = if (isAppForeground) 1f else 0f; exoPlayer.playWhenReady = isAppForeground
+        val shouldPlay = isAppForeground && autoPlay
+        exoPlayer.volume = if (isAppForeground) 1f else 0f; exoPlayer.playWhenReady = shouldPlay
     }
 
     fun playLiveStream(option: BiliStreamOption, backupIdx: Int = 0) {
