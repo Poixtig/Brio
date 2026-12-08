@@ -217,6 +217,18 @@ class MainActivity : ComponentActivity() {
                                     isBackgrounded = isPlayerUnderUpSpace,
                                     onOpenUpSpace = { mid, name -> pushRoute(OndaRoute.UpSpace(mid, name)) },
                                     onExit = { exitedBvid ->
+                                        val disliked = app.preferences.settings.value.dislikedBvids.toHashSet()
+                                        if (disliked.isNotEmpty()) {
+                                            val cleaned = homeState.items.filterNot { it.bvid in disliked }
+                                            if (cleaned.size != homeState.items.size) {
+                                                homeState.items = cleaned
+                                                val ck = homeState.buildCacheKey(settings.isLoggedIn)
+                                                homeState.tabCache[ck]?.let { prev -> homeState.tabCache[ck] = prev.copy(items = cleaned) }
+                                                homeState.pinnedRecommendFeed?.let { pf ->
+                                                    homeState.pinnedRecommendFeed = pf.copy(items = pf.items.filterNot { it.bvid in disliked })
+                                                }
+                                            }
+                                        }
                                         if (exitedBvid.isNotBlank()) {
                                             val matchedIdx = homeState.items.indexOfFirst { it.bvid == exitedBvid }
                                             if (matchedIdx >= 0) {

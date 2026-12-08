@@ -120,6 +120,7 @@ fun OndaPlayerScreen(
     var loadingHint by remember { mutableStateOf<String?>("正在解析视频...") }
     var toastMsg by remember { mutableStateOf<String?>(null) }
     var pauseBarTouchNonce by remember { mutableIntStateOf(0) }
+    var menuTouchNonce by remember { mutableIntStateOf(0) }
     var pausedBarVisible by remember { mutableStateOf(false) }
     var menuDrawerOpen by remember { mutableStateOf(false) }
     var detailSheetOpen by remember { mutableStateOf(false) }
@@ -294,6 +295,18 @@ fun OndaPlayerScreen(
             delay(6_000L)
             if (pausedBarVisible && playerState.isPlaying) {
                 pausedBarVisible = false
+                runCatching { rootFocus.requestFocus() }
+            }
+        }
+    }
+    LaunchedEffect(menuDrawerOpen, menuTouchNonce, verticalPickerKey, activeSubPanel) {
+        if (menuDrawerOpen) {
+            val timeoutMs = if (verticalPickerKey.isNotEmpty() || activeSubPanel.isNotEmpty()) 10_000L else 6_000L
+            delay(timeoutMs)
+            if (menuDrawerOpen) {
+                menuDrawerOpen = false
+                verticalPickerKey = ""
+                activeSubPanel = ""
                 runCatching { rootFocus.requestFocus() }
             }
         }
@@ -843,7 +856,8 @@ fun OndaPlayerScreen(
                 }
 
                 if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    if (menuDrawerOpen || pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen || collectionSheetOpen || aiSummaryOpen || pagePickerOpen || chapterSheetOpen) return@onPreviewKeyEvent false
+                    if (menuDrawerOpen) { menuTouchNonce++; return@onPreviewKeyEvent false }
+                if (pausedBarVisible || detailSheetOpen || commentDrawerOpen || coinDialogOpen || favDialogOpen || collectionSheetOpen || aiSummaryOpen || pagePickerOpen || chapterSheetOpen) return@onPreviewKeyEvent false
                     if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
                         if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
                             if (currentIdx + 1 < queue.size) { activeEpIdx = 0; currentIdx++ } else showToast("正在加载更多推荐...")
@@ -1124,7 +1138,8 @@ fun OndaPlayerScreen(
                 val isLiveNow = curCard?.isLive == true
                 androidx.compose.foundation.lazy.LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     item {
@@ -1210,6 +1225,24 @@ fun OndaPlayerScreen(
                             val rc = detail?.replyCount ?: 0L
                             val cmLbl = if (rc >= 10_000L) "评论 %.1f万".format(rc / 10_000f) else if (rc > 0L) "评论 $rc" else "评论"
                             OndaFocusPill(cmLbl) { pausedBarVisible = false; commentDrawerOpen = true }
+                        }
+                        if (!isLiveNow && curCard?.isPgc != true && curCard?.bvid?.isNotBlank() == true) {
+                            item {
+                                OndaFocusPill("不感兴趣") {
+                                    val bv = curCard.bvid
+                                    app.preferences.update { st ->
+                                        st.copy(dislikedBvids = (listOf(bv) + st.dislikedBvids).distinct().take(120))
+                                    }
+                                    pausedBarVisible = false
+                                    if (currentIdx + 1 < queue.size) {
+                                        showToast("已标记不感兴趣，已切换下一条")
+                                        currentIdx++
+                                    } else {
+                                        showToast("已标记不感兴趣")
+                                        onExit(bv)
+                                    }
+                                }
+                            }
                         }
                         item { OndaFocusPill("详情") { pausedBarVisible = false; detailSheetOpen = true } }
                         item { OndaFocusPill("更多设置") { pausedBarVisible = false; menuDrawerOpen = true } }
@@ -1401,7 +1434,7 @@ fun OndaPlayerScreen(
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("分 P 选集 (${eps.size})", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                                         itemsIndexed(eps) { i, ep ->
                                             OndaFocusPill("P${ep.page} ${ep.partTitle}", active = (i == activeEpIdx)) {
                                                 activeEpIdx = i
@@ -1697,7 +1730,7 @@ fun OndaPlayerScreen(
                             "speed" -> {
                                 Text("播放倍速", color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                                     items(speeds.size) { idx ->
                                         val sp = speeds[idx]
                                         OndaFocusPill(
@@ -1716,7 +1749,7 @@ fun OndaPlayerScreen(
                             "episodes" -> {
                                 val eps: List<BiliPageEpisode> = detail?.pages.orEmpty()
                                 Text("分 P 选集 (${eps.size})", color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                                     items(eps.size) { i ->
                                         val ep = eps[i]
                                         OndaFocusPill(
@@ -1735,7 +1768,7 @@ fun OndaPlayerScreen(
                                 val upMid = detail?.authorMid ?: curCard?.authorMid ?: 0L
                                 val upName = detail?.authorName ?: curCard?.authorName.orEmpty()
                                 Text("更多播控与弹幕偏好（含多项选择的项目点击弹出竖向抽屉）", color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                                     if (curCard?.isLive != true) {
                                         item {
                                             OndaFocusPill("从头播放", modifier = Modifier.focusRequester(subPanelFirstFocus)) {
@@ -1860,7 +1893,8 @@ fun OndaPlayerScreen(
                     }
 
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (curCard?.isLive == true) {
@@ -1908,6 +1942,25 @@ fun OndaPlayerScreen(
                                     verticalPickerKey = ""; activeSubPanel = ""
                                     menuDrawerOpen = false
                                     commentDrawerOpen = true
+                                }
+                            }
+                            if (curCard?.isLive != true && curCard?.isPgc != true && curCard?.bvid?.isNotBlank() == true) {
+                                item {
+                                    OndaFocusPill("不感兴趣") {
+                                        val bv = curCard.bvid
+                                        app.preferences.update { st ->
+                                            st.copy(dislikedBvids = (listOf(bv) + st.dislikedBvids).distinct().take(120))
+                                        }
+                                        verticalPickerKey = ""; activeSubPanel = ""
+                                        menuDrawerOpen = false
+                                        if (currentIdx + 1 < queue.size) {
+                                            showToast("已标记不感兴趣，已切换下一条")
+                                            currentIdx++
+                                        } else {
+                                            showToast("已标记不感兴趣")
+                                            onExit(bv)
+                                        }
+                                    }
                                 }
                             }
                             if (!detail?.ugcSeasonEpisodes.isNullOrEmpty()) {
