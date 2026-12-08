@@ -259,17 +259,19 @@ class OndaPlayerHost(
 
     fun pickBestStreamIndex(streams: List<BiliStreamOption>, pref: QualityPref): Int {
         if (streams.isEmpty()) return 0
+        val firstPlayable = streams.indexOfFirst { !it.isLocked }.coerceAtLeast(0)
         if (pref != QualityPref.AUTO) {
-            val exact = streams.indexOfFirst { it.qn == pref.qn }
+            val exact = streams.indexOfFirst { !it.isLocked && it.qn == pref.qn }
             if (exact >= 0) return exact
-            val below = streams.indexOfFirst { it.qn <= pref.qn }
-            return if (below >= 0) below else streams.lastIndex
+            val below = streams.indexOfFirst { !it.isLocked && it.qn <= pref.qn }
+            return if (below >= 0) below else firstPlayable
         }
         val dvOk = supportsDolbyVisionHardware()
         val hdrOk = supportsHdrHardware(appContext)
         val estBps = estimatedBandwidthBps().coerceAtLeast(8_000_000L)
         val safeBudget = (estBps * 0.72).toLong()
         val fit = streams.indexOfFirst { opt ->
+            if (opt.isLocked) return@indexOfFirst false
             val hwOk = when (opt.qn) {
                 126 -> dvOk
                 125 -> hdrOk

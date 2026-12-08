@@ -248,11 +248,12 @@ fun OndaPlayerScreen(
                     showToast("切换备用线路重试中...")
                     if (queue.getOrNull(currentIdx)?.isLive == true) host!!.playLiveStream(curOpt!!, activeBackupIdx)
                     else host!!.playStream(curOpt!!, host.exoPlayer.currentPosition, settings.playbackSpeed, activeBackupIdx, useAltCodec = false, forceStandardAudio = triedAacAudioFallback)
-                } else if (host != null && activeStreamIdx + 1 < streams.size) {
+                } else if (host != null && streams.indices.any { it > activeStreamIdx && !streams[it].isLocked }) {
+                    val nextPlayable = streams.indices.first { it > activeStreamIdx && !streams[it].isLocked }
                     activeBackupIdx = 0
                     triedAltCodec = false
                     triedAacAudioFallback = false
-                    activeStreamIdx++
+                    activeStreamIdx = nextPlayable
                     showToast("自动降级至 ${streams[activeStreamIdx].displayLabel}")
                     if (queue.getOrNull(currentIdx)?.isLive == true) host.playLiveStream(streams[activeStreamIdx], 0)
                     else host.playStream(streams[activeStreamIdx], host.exoPlayer.currentPosition, settings.playbackSpeed, 0, useAltCodec = false)
@@ -1596,16 +1597,22 @@ fun OndaPlayerScreen(
                                     items(streams.size) { idx ->
                                         val opt = streams[idx]
                                         OndaFocusPill(
-                                            opt.displayLabel,
-                                            active = (idx == activeStreamIdx),
+                                            label = opt.displayLabel,
+                                            active = (!opt.isLocked && idx == activeStreamIdx),
+                                            badgeText = opt.lockTag,
+                                            badgeColor = if (opt.lockTag == "大会员") Color(0xFFFB7299) else Color(0xFF00AEEC),
                                             modifier = if (idx == 0) Modifier.focusRequester(subPanelFirstFocus) else Modifier
                                         ) {
-                                            val matchingPref = QualityPref.values().firstOrNull { it != QualityPref.AUTO && it.qn == opt.qn } ?: QualityPref.Q_1080P
-                                            app.preferences.update { it.copy(qualityPref = matchingPref) }
-                                            activeStreamIdx = idx; activeBackupIdx = 0; triedAltCodec = false
-                                            if (curCard?.isLive == true) playerHost.playLiveStream(opt, 0) else playerHost.playStream(opt, playerHost.exoPlayer.currentPosition, settings.playbackSpeed)
-                                            showToast("清晰度：${opt.displayLabel}")
-                                            activeSubPanel = ""
+                                            if (opt.isLocked) {
+                                                showToast("${opt.displayLabel}需要 B 站${opt.lockTag}解锁，可在设置中扫码登录大会员账号")
+                                            } else {
+                                                val matchingPref = QualityPref.values().firstOrNull { it != QualityPref.AUTO && it.qn == opt.qn } ?: QualityPref.Q_1080P
+                                                app.preferences.update { it.copy(qualityPref = matchingPref) }
+                                                activeStreamIdx = idx; activeBackupIdx = 0; triedAltCodec = false
+                                                if (curCard?.isLive == true) playerHost.playLiveStream(opt, 0) else playerHost.playStream(opt, playerHost.exoPlayer.currentPosition, settings.playbackSpeed)
+                                                showToast("清晰度：${opt.displayLabel}")
+                                                activeSubPanel = ""
+                                            }
                                         }
                                     }
                                 }

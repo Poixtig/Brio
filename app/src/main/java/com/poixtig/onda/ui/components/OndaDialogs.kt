@@ -98,6 +98,8 @@ fun generateQrBitmap(content: String, sizePx: Int = 360): ImageBitmap? = runCatc
 fun OndaFocusPill(
     label: String,
     active: Boolean = false,
+    badgeText: String = "",
+    badgeColor: Color = Color(0xFFFB7299),
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -148,7 +150,22 @@ fun OndaFocusPill(
             .padding(horizontal = 15.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = fg, fontSize = 13.sp, fontWeight = if (focused || active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(label, color = fg, fontSize = 13.sp, fontWeight = if (focused || active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (badgeText.isNotBlank()) {
+                Box(
+                    Modifier
+                        .background(badgeColor, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(badgeText, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
+            }
+        }
     }
 }
 

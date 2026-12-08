@@ -77,7 +77,9 @@ data class BiliStreamOption(
     val height: Int = 0,
     val frameRate: String = "",
     val altVideoUrl: String = "",
-    val altCodecId: Int = 0
+    val altCodecId: Int = 0,
+    val isLocked: Boolean = false,
+    val lockTag: String = ""
 ) {
     val codecTag: String get() = when (codecId) {
         13 -> "AV1"
@@ -856,6 +858,7 @@ class BiliApiClient(
                 }
                 if (out.isEmpty()) error("未解析到可用音视频流")
                 OndaDiagnostics.log("Player", "PlayUrl ok bvid=$bvid streams=${out.size} resumeMs=$resumeMs")
+                if (out.isNotEmpty()) appendLockedQualities(data, out)
                 BiliPlayBundle(out, resumeMs)
             }
         }
@@ -1013,6 +1016,46 @@ class BiliApiClient(
             if (s.startsWith("http")) out.add(s)
         }
         return out
+    }
+
+
+    private fun appendLockedQualities(data: JSONObject, out: MutableList<BiliStreamOption>) {
+        val existingQns = out.map { it.qn }.toHashSet()
+        val labelMap = HashMap<Int, String>()
+        val sf = data.optJSONArray("support_formats")
+        if (sf != null) {
+            for (i in 0 until sf.length()) {
+                val obj = sf.optJSONObject(i) ?: continue
+                val q = obj.optInt("quality", 0)
+                val desc = obj.optString("new_description").ifBlank { obj.optString("display_desc") }
+                if (q > 0 && desc.isNotBlank()) labelMap[q] = desc
+            }
+        }
+        val aq = data.optJSONArray("accept_quality")
+        val ad = data.optJSONArray("accept_description")
+        if (aq != null) {
+            for (i in 0 until aq.length()) {
+                val q = aq.optInt(i, 0)
+                if (q <= 0 || q in existingQns) continue
+                val desc = labelMap[q] ?: ad?.optString(i)?.takeIf { it.isNotBlank() } ?: qnLabel(q)
+                val tag = if (q >= 112) "大会员" else if (q == 80) "需登录" else ""
+                if (tag.isNotBlank()) {
+                    existingQns.add(q)
+                    out.add(BiliStreamOption(
+                        qn = q,
+                        label = desc,
+                        videoUrl = "",
+                        backupVideoUrls = emptyList(),
+                        audioUrl = "",
+                        backupAudioUrls = emptyList(),
+                        codecId = 0,
+                        isLocked = true,
+                        lockTag = tag
+                    ))
+                }
+            }
+        }
+        out.sortByDescending { it.qn }
     }
 
     private fun qnLabel(qn: Int): String = when (qn) {
@@ -1715,6 +1758,7 @@ class BiliApiClient(
                     }
                 }
                 OndaDiagnostics.log("Player", "PGC PlayUrl ok epId=$epId streams=${out.size} op=${opS/1000}-${opE/1000}s ed=${edS/1000}-${edE/1000}s")
+                if (out.isNotEmpty()) appendLockedQualities(data, out)
                 BiliPlayBundle(out, 0L, opS, opE, edS, edE)
             }
         }

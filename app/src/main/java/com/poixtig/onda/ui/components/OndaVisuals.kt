@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -693,16 +694,46 @@ fun Modifier.tvOsGlassSurface(
         .clip(shape)
         .background(bgBrush, shape)
         .then(
-            Modifier.drawWithCache {
-                val topSheen = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (dark) (if (focused) 0.16f else 0.10f) else 0.28f),
-                        Color.Transparent
-                    ),
-                    startY = 0f,
-                    endY = (size.height * 0.18f).coerceAtLeast(14f)
-                )
-                onDrawBehind { drawRect(brush = topSheen) }
+            run {
+                val glint = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(-0.6f) }
+                androidx.compose.runtime.LaunchedEffect(focused) {
+                    if (focused) {
+                        glint.snapTo(-0.5f)
+                        glint.animateTo(1.5f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    }
+                }
+                val gp = glint.value
+                Modifier.drawWithCache {
+                    val topSheen = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (dark) (if (focused) 0.18f else 0.11f) else 0.30f),
+                            Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = (size.height * 0.20f).coerceAtLeast(14f)
+                    )
+                    val bottomCaustic = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (dark) 0.06f else 0.12f)
+                        ),
+                        startY = (size.height * 0.78f).coerceAtLeast(0f),
+                        endY = size.height
+                    )
+                    onDrawBehind {
+                        drawRect(brush = topSheen)
+                        drawRect(brush = bottomCaustic)
+                        if (focused && gp > -0.45f && gp < 1.45f) {
+                            val cx = size.width * gp
+                            val sweep = Brush.linearGradient(
+                                colors = listOf(Color.Transparent, Color(0x30FFFFFF), Color.Transparent),
+                                start = androidx.compose.ui.geometry.Offset(cx - size.height * 0.7f, 0f),
+                                end = androidx.compose.ui.geometry.Offset(cx + size.height * 0.7f, size.height)
+                            )
+                            drawRect(brush = sweep)
+                        }
+                    }
+                }
             }
         )
         .border(if (focused) 1.5.dp else 1.dp, rimBrush, shape)
@@ -727,5 +758,61 @@ suspend fun LazyGridState.smoothScrollToTop() {
         val distPx = (approxRows * rowHeightPx + firstVisibleItemScrollOffset).coerceIn(180f, rowHeightPx * 3.5f)
         animateScrollBy(-distPx, tween(durationMillis = 230, easing = FastOutSlowInEasing))
         if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) scrollToItem(0, 0)
+    }
+}
+
+
+private const val ONDA_AGSL_LENS_SHADER = """
+    uniform shader content;
+    uniform float2 resolution;
+    uniform float strength;
+    half4 main(float2 fragCoord) {
+        float2 uv = fragCoord / max(resolution, float2(1.0, 1.0));
+        float2 centered = uv - float2(0.5, 0.5);
+        float dist = length(centered);
+        float warp = 1.0 - strength * smoothstep(0.28, 0.72, dist);
+        float2 refracted = (centered * warp + float2(0.5, 0.5)) * resolution;
+        half4 col = content.eval(clamp(refracted, float2(0.0), resolution - float2(1.0)));
+        return col;
+    }
+"""
+
+@Composable
+fun Modifier.ondaLiquidGlassBackdrop(active: Boolean): Modifier {
+    val blurRadius by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (active) 24f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 340f),
+        label = "lg_blur"
+    )
+    val lensStrength by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (active) 0.045f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 340f),
+        label = "lg_lens"
+    )
+    if (blurRadius <= 0.5f) return this
+    return this.graphicsLayer {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val blur = android.graphics.RenderEffect.createBlurEffect(
+                blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP
+            )
+            val shader = runCatching {
+                android.graphics.RuntimeShader(ONDA_AGSL_LENS_SHADER).apply {
+                    setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                    setFloatUniform("strength", lensStrength)
+                }
+            }.getOrNull()
+            renderEffect = if (shader != null) {
+                android.graphics.RenderEffect.createChainEffect(
+                    android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"),
+                    blur
+                ).asComposeRenderEffect()
+            } else {
+                blur.asComposeRenderEffect()
+            }
+        } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            renderEffect = android.graphics.RenderEffect.createBlurEffect(
+                blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP
+            ).asComposeRenderEffect()
+        }
     }
 }

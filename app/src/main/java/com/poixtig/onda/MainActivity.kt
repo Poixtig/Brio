@@ -41,6 +41,7 @@ import com.poixtig.onda.ui.player.OndaDlnaPlayerController
 import com.poixtig.onda.ui.player.OndaPlayerScreen
 import com.poixtig.onda.ui.space.OndaUpSpaceScreen
 import com.poixtig.onda.ui.space.OndaUpSpaceState
+import com.poixtig.onda.ui.components.ondaLiquidGlassBackdrop
 import com.poixtig.onda.ui.theme.OndaTheme
 import com.poixtig.onda.update.OndaUpdateInfo
 import com.poixtig.onda.update.OndaUpdater
@@ -230,19 +231,21 @@ class MainActivity : ComponentActivity() {
                         }
 
                         when (val r = currentRoute) {
-                            OndaRoute.Home -> OndaHomeScreen(
-                                app = app,
-                                settings = settings,
-                                homeState = homeState,
-                                hasUpdate = availableUpdate != null,
-                                jumpToTopSignal = jumpToTopSignal,
-                                onToast = { showToast(it) },
-                                onOpenPlayer = { list, idx -> pushRoute(OndaRoute.Player(list, idx)) },
-                                onOpenPgc = { sid -> pushRoute(OndaRoute.PgcDetail(sid)) },
-                                onOpenSearch = { pushRoute(OndaRoute.Search) },
-                                onOpenLogin = { showLogin = true },
-                                onOpenSettings = { showSettings = true }
-                            )
+                            OndaRoute.Home -> Box(Modifier.fillMaxSize().ondaLiquidGlassBackdrop(active = showSettings || showLogin)) {
+                                OndaHomeScreen(
+                                    app = app,
+                                    settings = settings,
+                                    homeState = homeState,
+                                    hasUpdate = availableUpdate != null,
+                                    jumpToTopSignal = jumpToTopSignal,
+                                    onToast = { showToast(it) },
+                                    onOpenPlayer = { list, idx -> pushRoute(OndaRoute.Player(list, idx)) },
+                                    onOpenPgc = { sid -> pushRoute(OndaRoute.PgcDetail(sid)) },
+                                    onOpenSearch = { pushRoute(OndaRoute.Search) },
+                                    onOpenLogin = { showLogin = true },
+                                    onOpenSettings = { showSettings = true }
+                                )
+                            }
                             OndaRoute.Search -> OndaSearchOverlay(
                                 app = app,
                                 onPlayQueue = { list, idx -> pushRoute(OndaRoute.Player(list, idx)) },
