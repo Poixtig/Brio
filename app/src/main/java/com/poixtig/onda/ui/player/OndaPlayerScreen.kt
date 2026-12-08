@@ -299,18 +299,6 @@ fun OndaPlayerScreen(
             }
         }
     }
-    LaunchedEffect(menuDrawerOpen, menuTouchNonce, verticalPickerKey, activeSubPanel) {
-        if (menuDrawerOpen) {
-            val timeoutMs = if (verticalPickerKey.isNotEmpty() || activeSubPanel.isNotEmpty()) 10_000L else 6_000L
-            delay(timeoutMs)
-            if (menuDrawerOpen) {
-                menuDrawerOpen = false
-                verticalPickerKey = ""
-                activeSubPanel = ""
-                runCatching { rootFocus.requestFocus() }
-            }
-        }
-    }
 
     var wasPlayingBeforeBg by remember { mutableStateOf(false) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -1522,6 +1510,18 @@ fun OndaPlayerScreen(
         // Apple tvOS Bottom-Docked Frosted Glass Control Bar + Vertical Multi-Choice Drawer (MENU)
         var activeSubPanel by remember(menuDrawerOpen) { mutableStateOf("") } // "", "quality", "speed", "more", "episodes"
         var verticalPickerKey by remember(menuDrawerOpen) { mutableStateOf("") } // "", "sleep", "aspect", "codec", "area", "ai"
+        LaunchedEffect(menuDrawerOpen, menuTouchNonce, verticalPickerKey, activeSubPanel) {
+            if (menuDrawerOpen) {
+                val timeoutMs = if (verticalPickerKey.isNotEmpty() || activeSubPanel.isNotEmpty()) 10_000L else 6_000L
+                delay(timeoutMs)
+                if (menuDrawerOpen) {
+                    menuDrawerOpen = false
+                    verticalPickerKey = ""
+                    activeSubPanel = ""
+                    runCatching { rootFocus.requestFocus() }
+                }
+            }
+        }
         val moreBtnFocus = remember { FocusRequester() }
         val subPanelFirstFocus = remember { FocusRequester() }
         val verticalPickerFocus = remember { FocusRequester() }
