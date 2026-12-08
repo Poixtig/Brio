@@ -87,7 +87,9 @@ data class OndaSettings(
     val showPlayerStats: Boolean = false,
     val subtitleSizeScale: Float = 1.0f,
     val sleepTimerMinutes: Int = 0,
-    val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.BALANCED
+    val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.BALANCED,
+    val homeGridColumns: Int = 4,
+    val showClockCapsule: Boolean = true
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
     val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
@@ -141,7 +143,9 @@ class OndaPreferences(context: Context) {
         startupAutoPlayRecommend = sp.getBoolean("startupAutoPlayRecommend", true),
         showPlayerStats = sp.getBoolean("showPlayerStats", false),
         subtitleSizeScale = sp.getFloat("subtitleSizeScale", 1.0f).coerceIn(0.9f, 1.6f),
-        sleepTimerMinutes = sp.getInt("sleepTimerMinutes", 0)
+        sleepTimerMinutes = sp.getInt("sleepTimerMinutes", 0),
+        homeGridColumns = sp.getInt("homeGridColumns", 4).coerceIn(3, 4),
+        showClockCapsule = sp.getBoolean("showClockCapsule", true)
     )
 
     fun update(transform: (OndaSettings) -> OndaSettings) {
@@ -181,6 +185,8 @@ class OndaPreferences(context: Context) {
             .putFloat("subtitleSizeScale", next.subtitleSizeScale)
             .putInt("sleepTimerMinutes", next.sleepTimerMinutes)
             .putString("liquidGlassMode", next.liquidGlassMode.name)
+            .putInt("homeGridColumns", next.homeGridColumns)
+            .putBoolean("showClockCapsule", next.showClockCapsule)
             .apply()
     }
 

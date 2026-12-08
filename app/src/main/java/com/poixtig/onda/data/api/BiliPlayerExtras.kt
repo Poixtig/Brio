@@ -19,6 +19,14 @@ data class BiliPlayerV2Meta(
 data class BiliAiPoint(val timestampSec: Long, val title: String, val content: String)
 data class BiliAiSummary(val summary: String, val points: List<BiliAiPoint> = emptyList(), val errorHint: String? = null)
 data class SponsorSegment(val startMs: Long, val endMs: Long, val category: String)
+data class BiliVideoshotInfo(
+    val images: List<String>,
+    val imgXLen: Int,
+    val imgYLen: Int,
+    val imgXSize: Int,
+    val imgYSize: Int,
+    val indexSec: List<Int>
+)
 
 object BiliPlayerExtras {
     private const val UA = BiliApiClient.USER_AGENT
@@ -240,6 +248,50 @@ object BiliPlayerExtras {
         }.getOrElse {
             BiliAiSummary("", emptyList(), "拉取 AI 总结失败：${it.message?.take(40) ?: "网络异常"}")
         }
+    }
+
+    /** Fetch official Bilibili videoshot sprite index for seek preview thumbnails (strict 4s timeout). */
+    suspend fun fetchVideoshot(
+        client: OkHttpClient,
+        bvid: String,
+        cid: Long,
+        cookieHeader: String
+    ): BiliVideoshotInfo? = withContext(Dispatchers.IO) {
+        if (bvid.isBlank() || cid <= 0L) return@withContext null
+        runCatching {
+            val fastClient = client.newBuilder()
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .build()
+            val req = Request.Builder()
+                .url("https://api.bilibili.com/x/player/videoshot?bvid=$bvid&cid=$cid&index=1")
+                .header("User-Agent", UA)
+                .header("Referer", BiliApiClient.REFERER)
+                .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+                .get()
+                .build()
+            fastClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: return@use null
+                val imgArr = data.optJSONArray("image") ?: return@use null
+                val imgs = ArrayList<String>(imgArr.length())
+                for (i in 0 until imgArr.length()) {
+                    val raw = imgArr.optString(i).trim()
+                    if (raw.isNotBlank()) imgs.add(if (raw.startsWith("//")) "https:$raw" else raw)
+                }
+                if (imgs.isEmpty()) return@use null
+                val xLen = data.optInt("img_x_len", 10).coerceAtLeast(1)
+                val yLen = data.optInt("img_y_len", 10).coerceAtLeast(1)
+                val xSize = data.optInt("img_x_size", 160).coerceAtLeast(16)
+                val ySize = data.optInt("img_y_size", 90).coerceAtLeast(16)
+                val idxArr = data.optJSONArray("index")
+                val idxs = ArrayList<Int>(idxArr?.length() ?: 0)
+                if (idxArr != null) {
+                    for (i in 0 until idxArr.length()) idxs.add(idxArr.optInt(i, 0))
+                }
+                BiliVideoshotInfo(imgs, xLen, yLen, xSize, ySize, idxs)
+            }
+        }.getOrNull()
     }
 
     /** Fetch community sponsor/ad skip segments from BilibiliSponsorBlock (bsbsb.top) with strict 4s timeout. */

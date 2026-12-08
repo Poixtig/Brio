@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -166,8 +167,12 @@ fun OndaPlayerScreen(
     var triedAacAudioFallback by remember { mutableStateOf(false) }
     var chapters by remember { mutableStateOf<List<BiliChapter>>(emptyList()) }
     var chapterSheetOpen by remember { mutableStateOf(false) }
+    var subtitleTracks by remember { mutableStateOf<List<BiliSubtitleTrack>>(emptyList()) }
+    var activeSubtitleIdx by remember { mutableStateOf(0) }
     var subtitleCues by remember { mutableStateOf<List<BiliSubtitleCue>>(emptyList()) }
     var subtitleTrackLabel by remember { mutableStateOf("") }
+    var videoshotInfo by remember { mutableStateOf<BiliVideoshotInfo?>(null) }
+    val inFlightDmSegs = remember { java.util.Collections.synchronizedSet(HashSet<Int>()) }
     var activeSubtitleText by remember { mutableStateOf<String?>(null) }
     var onlineTotal by remember { mutableStateOf("") }
     var sponsorSegments by remember { mutableStateOf<List<SponsorSegment>>(emptyList()) }
@@ -515,6 +520,8 @@ fun OndaPlayerScreen(
 
         activeCid = targetCid
         loadedDmSegs.clear()
+        inFlightDmSegs.clear()
+        videoshotInfo = null
         webMaskSession?.clear()
         webMaskSession = null
         hasWebMask = false
@@ -522,6 +529,8 @@ fun OndaPlayerScreen(
         triedAacAudioFallback = false
         chapters = emptyList()
         chapterSheetOpen = false
+        subtitleTracks = emptyList()
+        activeSubtitleIdx = 0
         subtitleCues = emptyList()
         subtitleTrackLabel = ""
         activeSubtitleText = null
@@ -540,6 +549,8 @@ fun OndaPlayerScreen(
                 val meta = BiliPlayerExtras.fetchPlayerV2Meta(app.httpClient, eBvid, eAid, targetCid, ck)
                 if (activeCid == targetCid) {
                     chapters = meta.chapters
+                    subtitleTracks = meta.subtitles
+                    activeSubtitleIdx = 0
                     val firstSub = meta.subtitles.firstOrNull()
                     if (firstSub != null) {
                         subtitleTrackLabel = firstSub.lanDoc
@@ -558,11 +569,19 @@ fun OndaPlayerScreen(
                     val segs = BiliPlayerExtras.fetchSponsorSegments(app.httpClient, eBvid)
                     if (activeCid == targetCid) sponsorSegments = segs
                 }
+                scope.launch {
+                    delay(800L)
+                    if (activeCid != targetCid) return@launch
+                    val ck = app.preferences.settings.value.buildCookieHeader()
+                    val vs = BiliPlayerExtras.fetchVideoshot(app.httpClient, eBvid, targetCid, ck)
+                    if (activeCid == targetCid) videoshotInfo = vs
+                }
             }
         }
         val maskAid = d?.aid ?: card.aid
         val maskBvid = d?.bvid?.ifBlank { card.bvid } ?: card.bvid
-        if ((maskAid > 0L || maskBvid.isNotBlank()) && targetCid > 0L) {
+        val isVerticalVideo = d != null && d.dimWidth > 0 && d.dimHeight > d.dimWidth
+        if (!isVerticalVideo && (maskAid > 0L || maskBvid.isNotBlank()) && targetCid > 0L) {
             scope.launch {
                 val ck = app.preferences.settings.value.buildCookieHeader()
                 val mUrl = BiliWebMaskRepo.fetchMaskUrl(app.httpClient, maskAid, targetCid, ck, maskBvid)
@@ -577,19 +596,21 @@ fun OndaPlayerScreen(
                 }
             }
         }
-        // Fetch current & next danmaku segments with Cookie for full pool, and merge both into live timeline!
-        scope.launch {
-            val ck = app.preferences.settings.value.buildCookieHeader()
-            val curSeg = ((startMs / 360_000L).toInt() + 1).coerceAtLeast(1)
-            loadedDmSegs.add(curSeg)
-            val segA = BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, curSeg, ck)
-            val fA = BiliDanmakuRepo.applyFilters(segA, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
-            danmakuViewRef?.setTimeline(fA, startMs)
-            val nextSeg = curSeg + 1
-            if (loadedDmSegs.add(nextSeg)) {
-                val segB = BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, nextSeg, ck)
-                val fB = BiliDanmakuRepo.applyFilters(segB, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
-                danmakuViewRef?.appendTimeline(fB)
+        // Fetch ONLY current danmaku segment on startup with in-flight dedup (lazy-load next at 75%)
+        val initSeg = ((startMs / 360_000L).toInt() + 1).coerceAtLeast(1)
+        if (inFlightDmSegs.add(initSeg)) {
+            scope.launch {
+                try {
+                    val ck = app.preferences.settings.value.buildCookieHeader()
+                    val segA = BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, initSeg, ck)
+                    if (activeCid == targetCid) {
+                        loadedDmSegs.add(initSeg)
+                        val fA = BiliDanmakuRepo.applyFilters(segA, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
+                        danmakuViewRef?.setTimeline(fA, startMs)
+                    }
+                } finally {
+                    inFlightDmSegs.remove(initSeg)
+                }
             }
         }
         scope.launch {
@@ -663,13 +684,22 @@ fun OndaPlayerScreen(
             val cidNow = activeCid
             if (cidNow > 0L) {
                 val curSeg = ((posNow / 360_000L).toInt() + 1).coerceAtLeast(1)
-                for (sIdx in listOf(curSeg, curSeg + 1)) {
-                    if (loadedDmSegs.add(sIdx)) {
+                val segPosMs = posNow % 360_000L
+                val targets = if (segPosMs >= 270_000L) listOf(curSeg, curSeg + 1) else listOf(curSeg)
+                for (sIdx in targets) {
+                    if (!loadedDmSegs.contains(sIdx) && inFlightDmSegs.add(sIdx)) {
                         scope.launch {
-                            val ck = app.preferences.settings.value.buildCookieHeader()
-                            val raw = BiliDanmakuRepo.fetchSegment(app.httpClient, cidNow, sIdx, ck)
-                            val flt = BiliDanmakuRepo.applyFilters(raw, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
-                            danmakuViewRef?.appendTimeline(flt)
+                            try {
+                                val ck = app.preferences.settings.value.buildCookieHeader()
+                                val raw = BiliDanmakuRepo.fetchSegment(app.httpClient, cidNow, sIdx, ck)
+                                if (activeCid == cidNow) {
+                                    loadedDmSegs.add(sIdx)
+                                    val flt = BiliDanmakuRepo.applyFilters(raw, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
+                                    danmakuViewRef?.appendTimeline(flt)
+                                }
+                            } finally {
+                                inFlightDmSegs.remove(sIdx)
+                            }
                         }
                     }
                 }
@@ -932,7 +962,14 @@ fun OndaPlayerScreen(
             OndaTvLoadingIndicator(label = loadingHint ?: "正在缓冲...", speedText = spd)
         }
 
-        // Center animated fast-forward / rewind chevrons HUD
+        // Top-right isolated clock capsule (updates every 15s without recomposing player screen)
+        if (settings.showClockCapsule && !menuDrawerOpen && !detailSheetOpen && !commentDrawerOpen) {
+            OndaPlayerClockCapsule(
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 28.dp, top = 22.dp)
+            )
+        }
+
+        // Center animated fast-forward / rewind chevrons HUD + official Videoshot sprite preview
         AnimatedVisibility(
             visible = seekPreviewMs >= 0L,
             enter = fadeIn(),
@@ -941,13 +978,19 @@ fun OndaPlayerScreen(
         ) {
             val deltaSec = ((seekPreviewMs - seekOriginMs) / 1000L).toInt()
             val dur = playerState.durationMs.coerceAtLeast(1L)
-            OndaSeekCenterBadge(
-                isForward = seekIsForward,
-                deltaSec = deltaSec,
-                targetTimeText = formatTime(seekPreviewMs),
-                totalTimeText = formatTime(playerState.durationMs),
-                ratio = (seekPreviewMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val vs = videoshotInfo
+                if (vs != null) {
+                    OndaVideoshotPreviewBox(info = vs, posMs = seekPreviewMs, durationMs = dur)
+                }
+                OndaSeekCenterBadge(
+                    isForward = seekIsForward,
+                    deltaSec = deltaSec,
+                    targetTimeText = formatTime(seekPreviewMs),
+                    totalTimeText = formatTime(playerState.durationMs),
+                    ratio = (seekPreviewMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                )
+            }
         }
 
         // Long-press OK Triple-Like (一键三连) Charge HUD
@@ -1827,10 +1870,32 @@ fun OndaPlayerScreen(
                                             verticalPickerKey = if (verticalPickerKey == "codec") "" else "codec"
                                         }
                                     }
-                                    if (subtitleTrackLabel.isNotBlank()) {
+                                    if (subtitleTracks.isNotEmpty()) {
                                         item {
-                                            OndaFocusPill("字幕：${if (settings.subtitleEnabled) "开" else "关"}", active = settings.subtitleEnabled) {
-                                                app.preferences.update { it.copy(subtitleEnabled = !it.subtitleEnabled) }
+                                            val curSubLabel = if (!settings.subtitleEnabled) "关" else subtitleTrackLabel.ifBlank { "开" }
+                                            OndaFocusPill("字幕：$curSubLabel", active = settings.subtitleEnabled) {
+                                                if (!settings.subtitleEnabled) {
+                                                    activeSubtitleIdx = 0
+                                                    val tr = subtitleTracks[0]
+                                                    subtitleTrackLabel = tr.lanDoc
+                                                    app.preferences.update { it.copy(subtitleEnabled = true) }
+                                                    scope.launch {
+                                                        val cidSnap = activeCid
+                                                        val cues = BiliPlayerExtras.fetchSubtitleCues(app.httpClient, tr.url)
+                                                        if (activeCid == cidSnap) subtitleCues = cues
+                                                    }
+                                                } else if (activeSubtitleIdx + 1 < subtitleTracks.size) {
+                                                    activeSubtitleIdx++
+                                                    val tr = subtitleTracks[activeSubtitleIdx]
+                                                    subtitleTrackLabel = tr.lanDoc
+                                                    scope.launch {
+                                                        val cidSnap = activeCid
+                                                        val cues = BiliPlayerExtras.fetchSubtitleCues(app.httpClient, tr.url)
+                                                        if (activeCid == cidSnap) subtitleCues = cues
+                                                    }
+                                                } else {
+                                                    app.preferences.update { it.copy(subtitleEnabled = false) }
+                                                }
                                             }
                                         }
                                     }
@@ -2478,3 +2543,98 @@ fun OndaPlayerScreen(
     }
 }
 
+
+
+@Composable
+private fun OndaPlayerClockCapsule(modifier: Modifier = Modifier) {
+    var timeText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+        while (true) {
+            timeText = fmt.format(java.util.Date())
+            delay(15_000L)
+        }
+    }
+    if (timeText.isNotBlank()) {
+        Box(
+            modifier
+                .background(Color(0x660B0E14), RoundedCornerShape(999.dp))
+                .border(0.75.dp, Color(0x28FFFFFF), RoundedCornerShape(999.dp))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+        ) {
+            Text(timeText, color = Color(0xCCFFFFFF), fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun OndaVideoshotPreviewBox(
+    info: BiliVideoshotInfo,
+    posMs: Long,
+    durationMs: Long
+) {
+    val ctx = LocalContext.current
+    val perSheet = (info.imgXLen * info.imgYLen).coerceAtLeast(1)
+    val sec = (posMs / 1000L).toInt().coerceAtLeast(0)
+    val frameIdx = if (info.indexSec.isNotEmpty()) {
+        var lo = 0
+        var hi = info.indexSec.lastIndex
+        var best = 0
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (info.indexSec[mid] <= sec) {
+                best = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        best
+    } else {
+        val totalFrames = (info.images.size * perSheet).coerceAtLeast(1)
+        val ratio = (posMs.toFloat() / durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 0.999f)
+        (ratio * totalFrames).toInt().coerceIn(0, totalFrames - 1)
+    }
+    val sheetIdx = (frameIdx / perSheet).coerceIn(0, info.images.lastIndex)
+    val inSheet = frameIdx % perSheet
+    val row = inSheet / info.imgXLen
+    val col = inSheet % info.imgXLen
+    val sheetUrl = info.images[sheetIdx]
+
+    var sheetBitmap by remember(sheetUrl) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(sheetUrl) {
+        val loader = coil.Coil.imageLoader(ctx)
+        val req = coil.request.ImageRequest.Builder(ctx)
+            .data(sheetUrl)
+            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+            .allowHardware(false)
+            .build()
+        val res = loader.execute(req)
+        val bmp = (res.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        if (bmp != null) sheetBitmap = bmp.asImageBitmap()
+    }
+    val bmp = sheetBitmap ?: return
+    val cellW = info.imgXSize.coerceAtMost(bmp.width)
+    val cellH = info.imgYSize.coerceAtMost(bmp.height)
+    val srcX = (col * cellW).coerceIn(0, (bmp.width - cellW).coerceAtLeast(0))
+    val srcY = (row * cellH).coerceIn(0, (bmp.height - cellH).coerceAtLeast(0))
+
+    Box(
+        Modifier
+            .width(192.dp)
+            .height(108.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xCC0B0E14))
+            .border(1.2.dp, Color(0x55FFFFFF), RoundedCornerShape(12.dp))
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            drawImage(
+                image = bmp,
+                srcOffset = androidx.compose.ui.unit.IntOffset(srcX, srcY),
+                srcSize = androidx.compose.ui.unit.IntSize(cellW, cellH),
+                dstOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
+            )
+        }
+    }
+}

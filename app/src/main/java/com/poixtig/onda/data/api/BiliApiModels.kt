@@ -17,7 +17,8 @@ data class BiliVideoCard(
     val pubDate: Long = 0L,
     val isLive: Boolean = false,
     val liveRoomId: Long = 0L,
-    val liveAreaName: String = ""
+    val liveAreaName: String = "",
+    val progressSec: Long = 0L
 )
 
 data class BiliPageEpisode(

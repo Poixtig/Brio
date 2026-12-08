@@ -442,7 +442,7 @@ class OndaDanmakuView(context: Context) : View(context) {
 
         for (i in 0 until active.size) {
             val a = active[i]
-            val drawX = kotlin.math.round(a.x)
+            val drawX = a.x
             val drawY = kotlin.math.round(topPadPx + a.track * lineH)
             if (drawY + a.heightPx > h - 8f) continue
             val node = a.renderNode

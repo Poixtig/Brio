@@ -120,6 +120,10 @@ class BiliWebMaskSession(
                 OndaDiagnostics.log("WebMask", "Skip binary mobile mask tag=2 ver=$version")
                 return@runCatching false
             }
+            if (total > 1_572_864L) {
+                OndaDiagnostics.log("WebMask", "Skip large mask totalBytes=$total")
+                return@runCatching false
+            }
 
             val needed = 16 + count * 16
             val hdrBytes = if (firstChunk.size >= needed) {

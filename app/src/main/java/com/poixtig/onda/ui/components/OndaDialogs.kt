@@ -1403,6 +1403,42 @@ fun OndaSettingsDialog(
                     SettingRow("开屏直接播放推荐流", if (settings.startupAutoPlayRecommend) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(startupAutoPlayRecommend = !it.startupAutoPlayRecommend) }
                     }
+                    SettingRow("首页每行列数", "${settings.homeGridColumns} 列") {
+                        val next = if (settings.homeGridColumns == 4) 3 else 4
+                        app.preferences.update { it.copy(homeGridColumns = next) }
+                    }
+                    SettingRow("播放页右上角时钟", if (settings.showClockCapsule) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(showClockCapsule = !it.showClockCapsule) }
+                    }
+                    var cacheSizeText by remember { mutableStateOf("计算中...") }
+                    var isClearingCache by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        cacheSizeText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val bytes = runCatching {
+                                app.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                            }.getOrDefault(0L)
+                            String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+                        }
+                    }
+                    SettingRow("清理图片与缓存", if (isClearingCache) "清理中..." else "$cacheSizeText · 点击清理") {
+                        if (!isClearingCache) {
+                            isClearingCache = true
+                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching {
+                                    coil.Coil.imageLoader(app).memoryCache?.clear()
+                                    coil.Coil.imageLoader(app).diskCache?.clear()
+                                    app.cacheDir.listFiles()?.forEach { f ->
+                                        if (f.name != "onda_update.apk") runCatching { f.deleteRecursively() }
+                                    }
+                                }
+                                val rem = runCatching {
+                                    app.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                                }.getOrDefault(0L)
+                                cacheSizeText = String.format("%.1f MB", rem / (1024.0 * 1024.0))
+                                isClearingCache = false
+                            }
+                        }
+                    }
                     SettingRow("空降助手 (自动跳过恰饭)", if (settings.sponsorBlockEnabled) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(sponsorBlockEnabled = !it.sponsorBlockEnabled) }
                     }

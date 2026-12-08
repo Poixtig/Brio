@@ -760,7 +760,7 @@ fun OndaHomeScreen(
                 else -> {
                     LazyVerticalGrid(
                         state = homeState.gridState,
-                        columns = GridCells.Fixed(4),
+                        columns = GridCells.Fixed(settings.homeGridColumns.coerceIn(3, 4)),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
@@ -932,7 +932,22 @@ private fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, on
                     if (card.durationSec > 0L) {
                         val m = card.durationSec / 60L
                         val s = card.durationSec % 60L
-                        Text("%02d:%02d".format(m, s), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        val isDone = card.progressSec > 0L && card.progressSec >= (card.durationSec * 0.95).toLong()
+                        Text(
+                            if (isDone) "已看完" else "%02d:%02d".format(m, s),
+                            color = if (isDone) p.pink else Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                if (card.progressSec > 0L && card.durationSec > 0L) {
+                    val progRatio = (card.progressSec.toFloat() / card.durationSec.toFloat()).coerceIn(0.03f, 1f)
+                    Box(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp)
+                            .background(Color(0x55000000))
+                    ) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(progRatio).background(p.pink))
                     }
                 }
             }

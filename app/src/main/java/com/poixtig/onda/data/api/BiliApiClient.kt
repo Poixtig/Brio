@@ -223,7 +223,8 @@ class BiliApiClient(
                         authorName = o.optString("author_name").orEmpty(),
                         authorMid = o.optLong("author_mid", 0L),
                         durationSec = o.optLong("duration", 0L),
-                        pubDate = o.optLong("pubdate", 0L).let { if (it > 0L) it else o.optLong("view_at", 0L) }
+                        pubDate = o.optLong("pubdate", 0L).let { if (it > 0L) it else o.optLong("view_at", 0L) },
+                        progressSec = o.optLong("progress", 0L).let { if (it < 0L) o.optLong("duration", 0L) else it }
                     ))
                 }
                 Triple(out, nextMax, nextViewAt)
