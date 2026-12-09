@@ -88,9 +88,19 @@ fun OndaPgcDetailScreen(
         app.apiClient.fetchPgcSeason(activeSeasonId)
             .onSuccess { d ->
                 detail = d
-                val lw = app.preferences.getPgcProgress(activeSeasonId)
-                lastWatch = lw
                 val mainEps = d.sections.firstOrNull()?.episodes ?: d.episodes
+                val localLw = app.preferences.getPgcProgress(activeSeasonId)
+                val cloudIdx = if (d.cloudLastEpId > 0L) mainEps.indexOfFirst { it.epId == d.cloudLastEpId } else -1
+                val lw = when {
+                    localLw != null -> localLw
+                    cloudIdx >= 0 -> {
+                        val epDur = mainEps[cloudIdx].durationSec.coerceAtLeast(1L)
+                        val r = if (d.cloudLastTimeSec > 0L) (d.cloudLastTimeSec.toFloat() / epDur.toFloat()).coerceIn(0.02f, 0.99f) else 0.05f
+                        com.poixtig.onda.data.prefs.PgcWatchProgress(d.cloudLastEpId, cloudIdx, r)
+                    }
+                    else -> null
+                }
+                lastWatch = lw
                 if (lw != null && lw.epIdx in mainEps.indices) {
                     activeChunk = lw.epIdx / 20
                 } else {

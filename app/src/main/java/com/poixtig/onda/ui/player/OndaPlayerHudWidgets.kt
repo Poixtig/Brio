@@ -151,6 +151,8 @@ internal fun OndaVideoshotPreviewBox(
         val loader = coil.Coil.imageLoader(ctx)
         val req = coil.request.ImageRequest.Builder(ctx)
             .data(sheetUrl)
+            .size(coil.size.Size.ORIGINAL)
+            .addHeader("Referer", "https://www.bilibili.com/")
             .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
             .allowHardware(false)
             .build()
@@ -159,8 +161,8 @@ internal fun OndaVideoshotPreviewBox(
         if (bmp != null) sheetBitmap = bmp.asImageBitmap()
     }
     val bmp = sheetBitmap ?: return
-    val cellW = info.imgXSize.coerceAtMost(bmp.width)
-    val cellH = info.imgYSize.coerceAtMost(bmp.height)
+    val cellW = (bmp.width / info.imgXLen.coerceAtLeast(1)).coerceAtLeast(1)
+    val cellH = (bmp.height / info.imgYLen.coerceAtLeast(1)).coerceAtLeast(1)
     val srcX = (col * cellW).coerceIn(0, (bmp.width - cellW).coerceAtLeast(0))
     val srcY = (row * cellH).coerceIn(0, (bmp.height - cellH).coerceAtLeast(0))
 

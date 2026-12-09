@@ -1,0 +1,450 @@
+package com.poixtig.onda.ui.player
+
+import android.graphics.Bitmap
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.poixtig.onda.OndaApp
+import com.poixtig.onda.player.OndaPlayerHost
+import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.theme.LocalOndaPalette
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+internal fun OndaPlayerSheetOverlays(
+    ui: OndaPlayerUiState,
+    app: OndaApp,
+    playerHost: OndaPlayerHost,
+    isBackgrounded: Boolean,
+    scope: CoroutineScope
+) {
+    val ctx = LocalContext.current
+    val p = LocalOndaPalette.current
+    val curCard = ui.curCard
+
+    if (ui.coinDialogOpen) {
+        val aidNow = ui.detail?.aid ?: curCard?.aid ?: 0L
+        OndaCoinDialog(
+            currentCoins = ui.coinCount,
+            onConfirm = { mult, selLike ->
+                ui.coinDialogOpen = false
+                if (aidNow <= 0L) { ui.showToast("无法获取视频信息"); return@OndaCoinDialog }
+                scope.launch {
+                    app.apiClient.coinVideo(aidNow, mult, selLike)
+                        .onSuccess { msg ->
+                            ui.coinCount = (ui.coinCount + mult).coerceAtMost(2)
+                            if (selLike) ui.liked = true
+                            ui.showToast(msg)
+                        }
+                        .onFailure { ui.showToast(it.message ?: "投币失败") }
+                }
+            },
+            onDismiss = { ui.coinDialogOpen = false }
+        )
+    }
+
+    if (ui.favDialogOpen) {
+        val aidNow = ui.detail?.aid ?: curCard?.aid ?: 0L
+        OndaFavPickerDialog(
+            app = app,
+            aid = aidNow,
+            onSaved = { isFavNow, msg ->
+                ui.favDialogOpen = false
+                ui.favoured = isFavNow
+                ui.showToast(msg)
+            },
+            onDismiss = { ui.favDialogOpen = false }
+        )
+    }
+
+    if (ui.pagePickerOpen && (ui.detail?.pages?.size ?: 0) > 1) {
+        val pages = ui.detail!!.pages
+        val pgFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { delay(60); runCatching { pgFocus.requestFocus() } }
+        BackHandler(enabled = !isBackgrounded) { ui.pagePickerOpen = false; runCatching { ui.rootFocus.requestFocus() } }
+        Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth(0.72f).fillMaxHeight(0.74f)
+                    .background(Color(0xF5141720), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("分P选集 (共 ${pages.size} P)", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    OndaFocusPill("关闭") { ui.pagePickerOpen = false; runCatching { ui.rootFocus.requestFocus() } }
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                    items(pages.size) { pIdx ->
+                        val pg = pages[pIdx]
+                        val isCur = (pIdx == ui.activeEpIdx)
+                        var f by remember { mutableStateOf(false) }
+                        Row(
+                            (if (pIdx == ui.activeEpIdx) Modifier.focusRequester(pgFocus) else Modifier)
+                                .fillMaxWidth()
+                                .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                .border(1.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                .onFocusChanged { f = it.isFocused }
+                                .focusable()
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        ui.activeEpIdx = pIdx
+                                        ui.pagePickerOpen = false
+                                        true
+                                    } else false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "P${pg.page}  ${pg.partTitle.ifBlank { "第 ${pg.page} 集" }}",
+                                color = Color.White, fontSize = 13.5.sp, fontWeight = if (isCur || f) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                if (isCur) "播放中" else formatTime(pg.durationSec * 1000L),
+                                color = if (f) Color.White else if (isCur) p.pink else Color(0xAAFFFFFF),
+                                fontSize = 11.5.sp, fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = ui.collectionSheetOpen && ui.detail?.ugcSeasonEpisodes?.isNotEmpty() == true,
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = spring(0.84f, 440f)),
+        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.94f, animationSpec = tween(130)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        val eps = ui.detail?.ugcSeasonEpisodes.orEmpty()
+        if (eps.isEmpty()) return@AnimatedVisibility
+        val colTitle = ui.detail?.ugcSeasonTitle.orEmpty().ifBlank { "视频合集" }
+        val curBvidNow = ui.curCard?.bvid.orEmpty()
+        val curEpIdx = eps.indexOfFirst { it.bvid == curBvidNow }.coerceAtLeast(0)
+        val colListState = rememberLazyListState(initialFirstVisibleItemIndex = (curEpIdx - 1).coerceAtLeast(0))
+        val colFocus = remember(curEpIdx) { FocusRequester() }
+        LaunchedEffect(ui.collectionSheetOpen, curEpIdx) {
+            runCatching { colListState.scrollToItem((curEpIdx - 1).coerceAtLeast(0)) }
+            delay(70)
+            if (runCatching { colFocus.requestFocus() }.isFailure) {
+                delay(90)
+                runCatching { colFocus.requestFocus() }
+            }
+        }
+        BackHandler(enabled = true) { ui.collectionSheetOpen = false; runCatching { ui.rootFocus.requestFocus() } }
+        Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth(0.76f).fillMaxHeight(0.80f)
+                    .background(Color(0xF5141720), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("合集 · $colTitle (${curEpIdx + 1}/${eps.size})", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    OndaFocusPill("关闭") { ui.collectionSheetOpen = false; runCatching { ui.rootFocus.requestFocus() } }
+                }
+                LazyColumn(
+                    state = colListState,
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(eps.size, key = { eps[it].bvid }) { eIdx ->
+                        val epCard = eps[eIdx]
+                        val isCur = epCard.bvid == curBvidNow
+                        var f by remember { mutableStateOf(false) }
+                        val thumbReq = remember(epCard.coverUrl) {
+                            ImageRequest.Builder(ctx)
+                                .data(epCard.coverUrl)
+                                .size(240, 136)
+                                .bitmapConfig(Bitmap.Config.RGB_565)
+                                .crossfade(false)
+                                .build()
+                        }
+                        Row(
+                            (if (eIdx == curEpIdx) Modifier.focusRequester(colFocus) else Modifier)
+                                .fillMaxWidth()
+                                .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(11.dp))
+                                .border(1.2.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(11.dp))
+                                .onFocusChanged { f = it.isFocused }
+                                .focusable()
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        ui.queue = eps
+                                        ui.currentIdx = eIdx
+                                        ui.activeEpIdx = 0
+                                        ui.collectionSheetOpen = false
+                                        true
+                                    } else false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier.width(116.dp).height(65.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFF252A36))
+                            ) {
+                                if (epCard.coverUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = thumbReq,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                if (epCard.durationSec > 0L) {
+                                    val dm = epCard.durationSec / 60L
+                                    val ds = epCard.durationSec % 60L
+                                    Text(
+                                        String.format("%02d:%02d", dm, ds),
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                            .background(Color(0xB8000000), RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "${eIdx + 1}. ${epCard.title}",
+                                    color = Color.White,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 18.sp,
+                                    fontWeight = if (isCur || f) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (epCard.viewCount > 0L) {
+                                        val vText = if (epCard.viewCount >= 10_000L) String.format("%.1f万播放", epCard.viewCount / 10_000.0) else "${epCard.viewCount}播放"
+                                        Text(vText, color = if (f) Color(0xE6FFFFFF) else Color(0x99FFFFFF), fontSize = 11.sp)
+                                    }
+                                    if (isCur) {
+                                        Text("播放中", color = if (f) Color.White else p.pink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = ui.commentDrawerOpen,
+        enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = spring(0.88f, 460f)) { it / 2 } + scaleIn(initialScale = 0.96f, animationSpec = spring(0.88f, 460f)),
+        exit = fadeOut(tween(140)) + slideOutHorizontally(animationSpec = tween(150)) { it / 2 } + scaleOut(targetScale = 0.97f, animationSpec = tween(150)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        val aidNow = ui.detail?.aid ?: curCard?.aid ?: 0L
+        OndaCommentDrawer(app = app, aid = aidNow, onDismiss = {
+            ui.commentDrawerOpen = false
+            scope.launch { delay(30); runCatching { ui.rootFocus.requestFocus() } }
+        })
+    }
+
+    if (ui.chapterSheetOpen && ui.chapters.isNotEmpty()) {
+        val curSecNow = ui.currentPosMs / 1000L
+        val curChIdx = ui.chapters.indexOfLast { curSecNow >= it.fromSec }.coerceAtLeast(0)
+        val chFocus = remember(curChIdx) { FocusRequester() }
+        LaunchedEffect(ui.chapterSheetOpen, curChIdx) { delay(50); runCatching { chFocus.requestFocus() } }
+        BackHandler(enabled = !isBackgrounded) { ui.chapterSheetOpen = false; runCatching { ui.rootFocus.requestFocus() } }
+        Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth(0.62f).fillMaxHeight(0.72f)
+                    .background(Color(0xF5141720), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("视频章节看点 (${ui.chapters.size})", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    OndaFocusPill("关闭") { ui.chapterSheetOpen = false; runCatching { ui.rootFocus.requestFocus() } }
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                    items(ui.chapters.size) { idx ->
+                        val ch = ui.chapters[idx]
+                        val isCur = idx == curChIdx
+                        var f by remember { mutableStateOf(false) }
+                        Row(
+                            (if (isCur) Modifier.focusRequester(chFocus) else Modifier)
+                                .fillMaxWidth()
+                                .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                .border(1.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                .onFocusChanged { f = it.isFocused }
+                                .focusable()
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        val targetMs = ch.fromSec * 1000L
+                                        playerHost.seekTo(targetMs)
+                                        ui.currentPosMs = targetMs
+                                        playerHost.exoPlayer.playWhenReady = true
+                                        ui.chapterSheetOpen = false
+                                        ui.showToast("已跳转至：${ch.title}")
+                                        runCatching { ui.rootFocus.requestFocus() }
+                                        true
+                                    } else false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(formatTime(ch.fromSec * 1000L), color = if (f) Color.White else Color(0xFF7CE8FF), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text(ch.title, color = Color.White, fontSize = 14.sp, fontWeight = if (isCur || f) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = ui.aiSummaryOpen,
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = spring(0.84f, 440f)),
+        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.94f, animationSpec = tween(130)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        val aiCloseFocus = remember { FocusRequester() }
+        val aiContentFocus = remember { FocusRequester() }
+        val hasAiContent = !ui.aiSummaryLoading && ui.aiSummary != null && ui.aiSummary?.errorHint == null &&
+            (ui.aiSummary!!.summary.isNotBlank() || ui.aiSummary!!.points.isNotEmpty())
+        LaunchedEffect(ui.aiSummaryOpen, ui.aiSummaryLoading, hasAiContent) {
+            delay(70)
+            if (hasAiContent) {
+                if (runCatching { aiContentFocus.requestFocus() }.isFailure) {
+                    delay(80)
+                    runCatching { aiContentFocus.requestFocus() }
+                }
+            } else {
+                runCatching { aiCloseFocus.requestFocus() }
+            }
+        }
+        BackHandler(enabled = !isBackgrounded) { ui.aiSummaryOpen = false; runCatching { ui.rootFocus.requestFocus() } }
+        Box(Modifier.fillMaxSize().background(Color(0xCC0A0C12)), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth(0.72f).fillMaxHeight(0.76f)
+                    .background(Color(0xF5141720), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("B 站官方 AI 视频解读", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    OndaFocusPill("关闭", modifier = Modifier.focusRequester(aiCloseFocus)) { ui.aiSummaryOpen = false; runCatching { ui.rootFocus.requestFocus() } }
+                }
+                when {
+                    ui.aiSummaryLoading -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("正在获取官方 AI 解读...", color = Color(0xCCFFFFFF), fontSize = 14.sp)
+                        }
+                    }
+                    ui.aiSummary?.errorHint != null -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(ui.aiSummary!!.errorHint!!, color = Color(0xCCFFFFFF), fontSize = 14.sp)
+                        }
+                    }
+                    ui.aiSummary != null -> {
+                        val sum = ui.aiSummary!!
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                            if (sum.summary.isNotBlank()) {
+                                item {
+                                    var sumF by remember { mutableStateOf(false) }
+                                    Text(
+                                        sum.summary,
+                                        color = Color(0xF5FFFFFF),
+                                        fontSize = 14.sp,
+                                        lineHeight = 21.sp,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .focusRequester(aiContentFocus)
+                                            .onFocusChanged { sumF = it.isFocused }
+                                            .focusable()
+                                            .background(if (sumF) Color(0xFF262C3D) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                            .border(if (sumF) 1.5.dp else 1.dp, if (sumF) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                            .padding(14.dp)
+                                    )
+                                }
+                            }
+                            items(sum.points.size) { idx ->
+                                val pt = sum.points[idx]
+                                var f by remember { mutableStateOf(false) }
+                                Row(
+                                    (if (idx == 0 && sum.summary.isBlank()) Modifier.focusRequester(aiContentFocus) else Modifier).fillMaxWidth()
+                                        .background(if (f) p.pink else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                        .border(1.dp, if (f) Color.White else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                        .onFocusChanged { f = it.isFocused }
+                                        .focusable()
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                                val targetMs = pt.timestampSec * 1000L
+                                                playerHost.seekTo(targetMs)
+                                                ui.currentPosMs = targetMs
+                                                playerHost.exoPlayer.playWhenReady = true
+                                                ui.aiSummaryOpen = false
+                                                ui.showToast("已空降至 ${formatTime(targetMs)}")
+                                                runCatching { ui.rootFocus.requestFocus() }
+                                                true
+                                            } else false
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(formatTime(pt.timestampSec * 1000L), color = if (f) Color.White else Color(0xFF7CE8FF), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(pt.content, color = Color.White, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

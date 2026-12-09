@@ -43,15 +43,21 @@ class BiliLiveDanmakuClient(
     private var heartbeatJob: Job? = null
     private var pollJob: Job? = null
     @Volatile private var wsConnected = false
+    @Volatile private var activeRoomId = 0L
+    private val sessionGen = java.util.concurrent.atomic.AtomicInteger(0)
     private val seenKeys = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
     private var lastEmitMs = 0L
     private var emitBucketCount = 0
 
     fun start(roomId: Long) {
+        if (roomId <= 0L) { stop(); return }
+        if (roomId == activeRoomId && mainJob?.isActive == true) return
         stop()
-        if (roomId <= 0L) return
+        activeRoomId = roomId
+        val gen = sessionGen.incrementAndGet()
         seenKeys.clear()
         mainJob = scope.launch(Dispatchers.IO) {
+            if (sessionGen.get() != gen) return@launch
             // 1. Instant initial history fill so chat is never empty on room entry
             fetchHistoryOnce(roomId)
 
@@ -75,12 +81,16 @@ class BiliLiveDanmakuClient(
     }
 
     fun stop() {
+        sessionGen.incrementAndGet()
+        activeRoomId = 0L
         wsConnected = false
         heartbeatJob?.cancel(); heartbeatJob = null
         pollJob?.cancel(); pollJob = null
         mainJob?.cancel(); mainJob = null
-        runCatching { ws?.close(1000, "leave") }
+        val oldWs = ws
         ws = null
+        runCatching { oldWs?.close(1000, "leave") }
+        runCatching { oldWs?.cancel() }
     }
 
     private fun emitThrottled(msg: BiliLiveDanmakuMsg) {

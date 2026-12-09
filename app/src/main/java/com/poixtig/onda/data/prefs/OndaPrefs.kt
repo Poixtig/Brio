@@ -21,6 +21,11 @@ enum class CacheLimitTier(val label: String, val limitMb: Int) {
     }
 }
 
+enum class OndaUpdateChannel(val label: String) {
+    STABLE("正式版 (Stable)"),
+    BETA("测试版 (Beta)")
+}
+
 enum class UpBingeMode(val label: String, val shortLabel: String) {
     ASCENDING("正序连播 (旧→新)", "正序连播"),
     DESCENDING("倒序连播 (新→旧)", "倒序连播"),
@@ -215,6 +220,7 @@ class OndaPreferences(context: Context) {
             .putBoolean("showClockCapsule", next.showClockCapsule)
             .putString("cacheLimitTier", next.cacheLimitTier.name)
             .putString("upBingeMode", next.upBingeMode.name)
+            .putString("updateChannel", next.updateChannel.name)
             .apply()
     }
 

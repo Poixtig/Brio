@@ -189,7 +189,9 @@ data class BiliPgcSeasonDetail(
     val sections: List<BiliPgcSection> = emptyList(),
     val seasons: List<BiliPgcRelatedSeason> = emptyList(),
     val isOngoing: Boolean = false,
-    val nextTrailer: BiliPgcEpisode? = null
+    val nextTrailer: BiliPgcEpisode? = null,
+    val cloudLastEpId: Long = 0L,
+    val cloudLastTimeSec: Long = 0L
 )
 
 data class BiliUserSearchItem(

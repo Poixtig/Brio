@@ -101,6 +101,7 @@ fun OndaSettingsDialog(
     var lanQr by remember { mutableStateOf<ImageBitmap?>(null) }
     var downloadPct by remember { mutableIntStateOf(-1) }
     var checkingUpdate by remember { mutableStateOf(false) }
+    var showUpdateNotesModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { delay(60); runCatching { firstFocus.requestFocus() } }
     DisposableEffect(Unit) { onDispose { app.lanLogServer.stop() } }
@@ -284,31 +285,41 @@ fun OndaSettingsDialog(
                     }
                 }
                 item {
+                    SettingRow("更新通道", settings.updateChannel.label) {
+                        val next = if (settings.updateChannel == com.poixtig.onda.data.prefs.OndaUpdateChannel.STABLE) {
+                            com.poixtig.onda.data.prefs.OndaUpdateChannel.BETA
+                        } else {
+                            com.poixtig.onda.data.prefs.OndaUpdateChannel.STABLE
+                        }
+                        app.preferences.update { it.copy(updateChannel = next) }
+                        onUpdateFound(null)
+                        onToast("更新通道已切换为：${next.label}")
+                    }
+                }
+                item {
                     val updStatus = when {
                         downloadPct >= 0 -> "正在加速下载 $downloadPct%"
-                        checkingUpdate -> "正在 6 镜像并发测速..."
-                        availableUpdate != null -> "发现新版本 v${availableUpdate.versionName}（点击下载）"
+                        checkingUpdate -> "正在多镜像并发测速..."
+                        availableUpdate != null -> "发现新版本 v${availableUpdate.versionName}（查看更新日志）"
                         else -> "点击立即检查"
                     }
                     SettingRow("检查应用更新", updStatus) {
                         if (checkingUpdate || downloadPct >= 0) return@SettingRow
                         if (availableUpdate != null) {
-                            downloadPct = 0
-                            onToast("正在通过最快镜像下载 v${availableUpdate.versionName}...")
-                            scope.launch {
-                                OndaUpdater.downloadApk(ctx, app.httpClient, availableUpdate) { downloadPct = it }
-                                    .onSuccess { f -> downloadPct = -1; OndaUpdater.launchInstaller(ctx, f) }
-                                    .onFailure { downloadPct = -1; onToast("下载失败：${it.message}") }
-                            }
+                            showUpdateNotesModal = true
                         } else {
                             checkingUpdate = true
-                            onToast("正在 6 镜像并发检测更新...")
+                            onToast("正在检测 ${settings.updateChannel.label} 更新...")
                             scope.launch {
-                                OndaUpdater.checkLatest(app.httpClient)
+                                OndaUpdater.checkLatest(app.httpClient, settings.updateChannel)
                                     .onSuccess { info ->
                                         checkingUpdate = false
                                         onUpdateFound(info)
-                                        onToast(if (info != null) "发现新版本 v${info.versionName}（${info.sourceLabel}），再按确认下载" else "当前已是最新版本")
+                                        if (info != null) {
+                                            showUpdateNotesModal = true
+                                        } else {
+                                            onToast("当前已是最新版本")
+                                        }
                                     }
                                     .onFailure {
                                         checkingUpdate = false
@@ -359,6 +370,63 @@ fun OndaSettingsDialog(
                 }
             }
         }
+        }
+        if (showUpdateNotesModal && availableUpdate != null) {
+            val dlFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(50); runCatching { dlFocus.requestFocus() } }
+            BackHandler(enabled = true) { showUpdateNotesModal = false }
+            Box(
+                Modifier.fillMaxSize().background(Color(0xB8000000)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier.width(580.dp)
+                        .background(p.surface, RoundedCornerShape(20.dp))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        "发现新版本 v${availableUpdate.versionName}",
+                        color = p.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "线路：${availableUpdate.sourceLabel} · code ${availableUpdate.versionCode}",
+                        color = p.textSecondary, fontSize = 12.sp
+                    )
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 90.dp, max = 220.dp)
+                            .background(p.surfaceElevated, RoundedCornerShape(12.dp))
+                            .padding(14.dp)
+                    ) {
+                        Text(
+                            availableUpdate.notes,
+                            color = p.textPrimary, fontSize = 14.sp, lineHeight = 21.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SettingRow(
+                            "立即下载更新",
+                            if (downloadPct >= 0) "$downloadPct%" else "确认",
+                            modifier = Modifier.weight(1f).focusRequester(dlFocus)
+                        ) {
+                            showUpdateNotesModal = false
+                            downloadPct = 0
+                            onToast("正在下载 v${availableUpdate.versionName}...")
+                            scope.launch {
+                                OndaUpdater.downloadApk(ctx, app.httpClient, availableUpdate) { downloadPct = it }
+                                    .onSuccess { f -> downloadPct = -1; OndaUpdater.launchInstaller(ctx, f) }
+                                    .onFailure { downloadPct = -1; onToast("下载失败：${it.message}") }
+                            }
+                        }
+                        SettingRow(
+                            "稍后再说",
+                            "返回",
+                            modifier = Modifier.weight(1f)
+                        ) { showUpdateNotesModal = false }
+                    }
+                }
+            }
         }
     }
 }

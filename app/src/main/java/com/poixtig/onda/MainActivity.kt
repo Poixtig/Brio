@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 delay(4_500L)
-                OndaUpdater.checkLatest(app.httpClient).onSuccess { availableUpdate = it }
+                OndaUpdater.checkLatest(app.httpClient, app.preferences.settings.value.updateChannel).onSuccess { availableUpdate = it }
             }
 
             // Home BACK behavior:

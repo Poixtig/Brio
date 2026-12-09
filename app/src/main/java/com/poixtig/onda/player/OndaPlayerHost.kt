@@ -100,7 +100,8 @@ data class OndaPlayerState(
     val videoAspectRatio: Float = 16f / 9f,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
-    val realtimeBytesPerSec: Long = 0L
+    val realtimeBytesPerSec: Long = 0L,
+    val firstFrameRendered: Boolean = false
 )
 
 @OptIn(UnstableApi::class)
@@ -221,6 +222,9 @@ class OndaPlayerHost(
                 )
                 if (playbackState == Player.STATE_ENDED) onVideoEnded()
             }
+            override fun onRenderedFirstFrame() {
+                _state.value = _state.value.copy(firstFrameRendered = true)
+            }
             override fun onPlayerError(error: PlaybackException) {
                 val c1 = error.cause
                 val c2 = c1?.cause
@@ -300,7 +304,7 @@ class OndaPlayerHost(
     }
 
     fun playStream(option: BiliStreamOption, startPosMs: Long, speed: Float, backupIdx: Int = 0, useAltCodec: Boolean = false, forceStandardAudio: Boolean = false, autoPlay: Boolean = true) {
-        _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = speed, realtimeBytesPerSec = 0L)
+        _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = speed, realtimeBytesPerSec = 0L, firstFrameRendered = false)
         lastSampleBytes = transferredBytes.get()
         lastSampleTimeMs = SystemClock.elapsedRealtime()
         val rankedV = OndaCdnHealthTracker.rankUrls(listOf(option.videoUrl) + option.backupVideoUrls)
@@ -335,7 +339,7 @@ class OndaPlayerHost(
     }
 
     fun playLiveStream(option: BiliStreamOption, backupIdx: Int = 0) {
-        _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = 1.0f, realtimeBytesPerSec = 0L, durationMs = 0L)
+        _state.value = _state.value.copy(isBuffering = true, errorMsg = null, playbackSpeed = 1.0f, realtimeBytesPerSec = 0L, durationMs = 0L, firstFrameRendered = false)
         lastSampleBytes = transferredBytes.get()
         lastSampleTimeMs = SystemClock.elapsedRealtime()
         val rankedLive = OndaCdnHealthTracker.rankUrls(listOf(option.videoUrl) + option.backupVideoUrls)

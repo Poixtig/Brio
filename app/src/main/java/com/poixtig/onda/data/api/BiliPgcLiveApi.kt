@@ -345,6 +345,9 @@ suspend fun BiliApiClient.fetchPgcSeason(seasonId: Long): Result<BiliPgcSeasonDe
                 }
             }
             val rating = res.optJSONObject("rating")?.optDouble("score", 0.0) ?: 0.0
+            val progObj = res.optJSONObject("user_status")?.optJSONObject("progress")
+            val cloudLastEpId = progObj?.optLong("last_ep_id", 0L) ?: 0L
+            val cloudLastTimeSec = progObj?.optLong("last_time", 0L) ?: 0L
             BiliPgcSeasonDetail(
                 seasonId = seasonId,
                 title = res.optString("title"),
@@ -356,7 +359,9 @@ suspend fun BiliApiClient.fetchPgcSeason(seasonId: Long): Result<BiliPgcSeasonDe
                 sections = sections,
                 seasons = relatedSeasons,
                 isOngoing = isOngoing,
-                nextTrailer = nextTrailer
+                nextTrailer = nextTrailer,
+                cloudLastEpId = cloudLastEpId,
+                cloudLastTimeSec = cloudLastTimeSec
             )
         }
     }
