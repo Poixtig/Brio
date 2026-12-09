@@ -209,6 +209,13 @@ suspend fun BiliApiClient.fetchVideoCommentsCursor(
                 isEnd = isEnd || nextOffset.isBlank() || out.isEmpty()
             )
         }
+    }.recoverCatching { e ->
+        OndaDiagnostics.logError("Comment", "wbi/main exc aid=$aid", e)
+        if (offset.isEmpty()) {
+            fetchVideoCommentsLegacy(aid, 1, mode)
+        } else {
+            throw e
+        }
     }
 }
 

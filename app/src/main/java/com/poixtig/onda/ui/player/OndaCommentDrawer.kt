@@ -13,8 +13,8 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -45,6 +45,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.poixtig.onda.OndaApp
+import com.poixtig.onda.diag.OndaDiagnostics
 import com.poixtig.onda.data.api.BiliCommentEmote
 import com.poixtig.onda.data.api.BiliCommentItem
 import com.poixtig.onda.ui.components.formatPubDate
@@ -94,7 +95,8 @@ fun OndaCommentDrawer(
     val p = LocalOndaPalette.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    var sortMode by remember { mutableIntStateOf(3) } // 3=最热, 2=最新
+    val listState = remember(aid, bvid, sortMode) { LazyListState() }
     val firstFocus = remember { FocusRequester() }
     val rootFocusMap = remember { mutableMapOf<Long, FocusRequester>() }
     val subReplyFocusMap = remember { mutableMapOf<Long, FocusRequester>() }
@@ -109,7 +111,6 @@ fun OndaCommentDrawer(
     var resolvedAid by remember(aid, bvid) { mutableLongStateOf(aid) }
     var totalCommentCount by remember(aid, bvid, initialTotalCount) { mutableIntStateOf(initialTotalCount.toInt().coerceAtLeast(0)) }
     var nextOffset by remember { mutableStateOf("") }
-    var sortMode by remember { mutableIntStateOf(3) } // 3=最热, 2=最新
     var retryNonce by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -158,7 +159,6 @@ fun OndaCommentDrawer(
         replyTotals = emptyMap()
         pagePickerRpid = 0L
         nextOffset = ""
-        runCatching { listState.scrollToItem(0) }
         loading = true; err = null; hasMore = true
         var targetAid = if (aid > 0L) aid else resolvedAid
         if (targetAid <= 0L && bvid.isNotBlank()) {
@@ -168,16 +168,19 @@ fun OndaCommentDrawer(
         }
         resolvedAid = targetAid
         if (targetAid <= 0L) {
+            OndaDiagnostics.log("Comment", "open aborted: aid=0 bvid=$bvid")
             loading = false
             err = "无法获取当前视频评论 ID"
             delay(50)
             runCatching { retryFocus.requestFocus() }
             return@LaunchedEffect
         }
+        OndaDiagnostics.log("Comment", "open aid=$targetAid bvid=$bvid mode=$sortMode")
         val res = withTimeoutOrNull(10_000L) {
             app.apiClient.fetchVideoCommentsCursor(targetAid, "", sortMode)
         }
         if (res == null) {
+            OndaDiagnostics.log("Comment", "timeout aid=$targetAid mode=$sortMode")
             err = "评论加载超时，请点击重试"
             hasMore = false
         } else {
@@ -187,6 +190,7 @@ fun OndaCommentDrawer(
                 nextOffset = pageData.nextOffset
                 hasMore = !pageData.isEnd
             }.onFailure {
+                OndaDiagnostics.logError("Comment", "load failed aid=$targetAid mode=$sortMode", it)
                 err = it.message ?: "评论加载失败"
                 hasMore = false
             }

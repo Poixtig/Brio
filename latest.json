@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.2",
-  "versionCode": 68,
+  "versionName": "1.0.3",
+  "versionCode": 69,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.2/Onda-v1.0.2-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.2：\n1. 修复评论区打不开及一直加载的问题：升级 WBI 签名游标评论接口（/x/v2/reply/wbi/main）并保留旧接口兜底、移除 aid 未就绪拦截、新增 10 秒超时熔断与「重新加载/关闭」可聚焦操作按钮及「最热/最新」排序切换；\n2. 优化视频起播速度与防卡顿：拆分媒体流与普通 API 独立连接池、并行请求详情与播放地址、延后加载弹幕/防挡蒙版/字幕等非关键请求；\n3. 升级 CDN 健康度追踪与卡顿自愈：引入 10 分钟节点黑名单与首帧耗时排序、降权慢速 PCDN 节点、优化 ExoPlayer 缓冲参数（10s/24s/0.5s/1.2s），新增 3.2s 首帧快切与 4.5s 播中卡顿自动切线。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.3/Onda-v1.0.3-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.3：\n1. 根治评论区一直停在「正在加载评论...」的协程死锁问题（移除 LazyColumn 挂载前调用 scrollToItem(0) 导致的永久挂起）；\n2. 补齐评论区全链路异常日志与首次请求异常自动回退兜底，并为 API 连接池增加 10 秒 callTimeout 硬上限防止单次请求卡死。"
 }
