@@ -79,7 +79,7 @@ fun OndaPgcDetailScreen(
 
     // Last watched episode & progress ratio persisted in OndaPrefs
     var lastWatch by remember(activeSeasonId) { mutableStateOf(app.preferences.getPgcProgress(activeSeasonId)) }
-    val epFocusMap = remember(activeSeasonId) { mutableMapOf<Long, FocusRequester>() }
+    val epFocusByIdxMap = remember(activeSeasonId) { mutableMapOf<Int, FocusRequester>() }
 
     BackHandler(enabled = true) { onBack() }
 
@@ -109,9 +109,11 @@ fun OndaPgcDetailScreen(
             }
             .onFailure { err = it.message ?: "加载番剧/影视详情失败" }
         loading = false
-        delay(70)
-        if (detail?.episodes?.isNotEmpty() == true) runCatching { playCtaFocus.requestFocus() }
-        else runCatching { backFocus.requestFocus() }
+        if (lastExitedEpId <= 0L) {
+            delay(70)
+            if (detail?.episodes?.isNotEmpty() == true) runCatching { playCtaFocus.requestFocus() }
+            else runCatching { backFocus.requestFocus() }
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF0E1016))) {
@@ -172,20 +174,12 @@ fun OndaPgcDetailScreen(
                 val mainPlayCards = remember(d, mainEpisodes) { toPlayCards(mainEpisodes) }
                 val chunkSize = if (mainEpisodes.size <= 60) 10 else 20
                 val chunkCount = ((mainEpisodes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
-                LaunchedEffect(lastExitedEpId, mainEpisodes.size) {
-                    if (lastExitedEpId > 0L && mainEpisodes.isNotEmpty()) {
-                        val epIdx = mainEpisodes.indexOfFirst { it.epId == lastExitedEpId }
-                        if (epIdx >= 0) {
-                            activeChunk = epIdx / chunkSize
-                            delay(70)
-                            runCatching { epFocusMap[lastExitedEpId]?.requestFocus() }
-                        }
-                    }
-                }
                 val safeChunk = activeChunk.coerceIn(0, chunkCount - 1)
-
-
+                val exitedEpIdx = remember(lastExitedEpId, mainEpisodes) {
+                    if (lastExitedEpId > 0L) mainEpisodes.indexOfFirst { it.epId == lastExitedEpId }.takeIf { it >= 0 } else null
+                }
                 val resumeEpIdx = (lastWatch?.epIdx ?: 0).coerceIn(0, (mainEpisodes.size - 1).coerceAtLeast(0))
+                val initialEpIdx = (exitedEpIdx ?: resumeEpIdx).coerceIn(0, (mainEpisodes.size - 1).coerceAtLeast(0))
                 val resumeEpTitle = mainEpisodes.getOrNull(resumeEpIdx)?.title.orEmpty()
                 val resumeEpDisplay = if (resumeEpTitle.all { it.isDigit() || it == '.' }) "第 $resumeEpTitle 集" else resumeEpTitle
                 val resumeLabel = if (lastWatch != null && mainEpisodes.isNotEmpty()) {
@@ -197,16 +191,31 @@ fun OndaPgcDetailScreen(
                 // Unified vertically scrollable 4-col grid:
                 // Opens cleanly to Hero + 正片选集 (full spacious area); scroll down naturally for 特别/花絮/预告/专题!
                 val mainEpRowState = androidx.compose.foundation.lazy.rememberLazyListState(
-                    initialFirstVisibleItemIndex = resumeEpIdx.coerceAtLeast(0)
+                    initialFirstVisibleItemIndex = initialEpIdx
                 )
                 val rangeBarRowState = androidx.compose.foundation.lazy.rememberLazyListState(
-                    initialFirstVisibleItemIndex = (resumeEpIdx / chunkSize).coerceIn(0, (chunkCount - 1).coerceAtLeast(0))
+                    initialFirstVisibleItemIndex = (initialEpIdx / chunkSize).coerceIn(0, (chunkCount - 1).coerceAtLeast(0))
                 )
-                val epFocusMap = remember(activeSeasonId, mainEpisodes.size) { mutableMapOf<Int, FocusRequester>() }
+                val epFocusMap = epFocusByIdxMap
                 var pendingJumpEpIdx by remember(activeSeasonId) { mutableStateOf<Int?>(null) }
 
                 LaunchedEffect(activeSeasonId, resumeEpIdx, chunkSize) {
-                    activeChunk = (resumeEpIdx / chunkSize).coerceIn(0, (chunkCount - 1).coerceAtLeast(0))
+                    if (exitedEpIdx == null) {
+                        activeChunk = (resumeEpIdx / chunkSize).coerceIn(0, (chunkCount - 1).coerceAtLeast(0))
+                    }
+                }
+                LaunchedEffect(exitedEpIdx, mainEpisodes.size) {
+                    val targetIdx = exitedEpIdx ?: return@LaunchedEffect
+                    activeChunk = (targetIdx / chunkSize).coerceIn(0, (chunkCount - 1).coerceAtLeast(0))
+                    runCatching { mainEpRowState.scrollToItem(targetIdx, scrollOffset = 0) }
+                    repeat(16) {
+                        delay(30)
+                        val req = epFocusMap[targetIdx]
+                        if (req != null) {
+                            val ok = runCatching { req.requestFocus(); true }.getOrDefault(false)
+                            if (ok) return@LaunchedEffect
+                        }
+                    }
                 }
                 LaunchedEffect(safeChunk) {
                     runCatching { rangeBarRowState.animateScrollToItem(safeChunk) }

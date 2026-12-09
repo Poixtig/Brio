@@ -133,7 +133,6 @@ fun OndaHomeScreen(
     }
 
     LaunchedEffect(Unit) {
-        delay(70)
         val curKey = homeState.buildCacheKey(settings.isLoggedIn)
         val total = if (isPosterGrid) homeState.pgcItems.size else homeState.items.size
         val targetIdx = homeState.lastClickedIndexByTab[curKey] ?: homeState.lastClickedIndex
@@ -142,15 +141,18 @@ fun OndaHomeScreen(
             val gridPos = targetIdx + if (hasPgcBanner) 1 else 0
             val visible = homeState.gridState.layoutInfo.visibleItemsInfo.any { it.index == gridPos }
             if (!visible) {
-                runCatching { homeState.gridState.scrollToItem(gridPos) }
-                delay(60)
+                runCatching { homeState.gridState.scrollToItem((gridPos - 3).coerceAtLeast(0)) }
             }
-            val focused = runCatching { cardRequesters[targetIdx]?.requestFocus() }.isSuccess && cardRequesters[targetIdx] != null
-            if (!focused) {
-                delay(80)
-                runCatching { cardRequesters[targetIdx]?.requestFocus() }
+            repeat(16) {
+                delay(30)
+                val req = cardRequesters[targetIdx]
+                if (req != null) {
+                    val ok = runCatching { req.requestFocus(); true }.getOrDefault(false)
+                    if (ok) return@LaunchedEffect
+                }
             }
         } else if (total == 0) {
+            delay(70)
             runCatching { tabRequesters[0].requestFocus() }
         }
     }
@@ -299,11 +301,15 @@ fun OndaHomeScreen(
     }
 
     // Zero-flicker cache-first tab loading (Recommend pinned for entire session; History always fresh)
+    var lastObservedKey by remember { mutableStateOf(homeState.loadedKey) }
     LaunchedEffect(currentKey) {
-        cardRequesters.clear()
-        bvidFocusMap.clear()
+        if (lastObservedKey != currentKey) {
+            cardRequesters.clear()
+            bvidFocusMap.clear()
+            lastObservedKey = currentKey
+        }
         val isHistoryTab = (homeState.activeTab == HomeTab.MINE && homeState.activeMineSub == MineSubTab.HISTORY)
-        if (!isHistoryTab && homeState.loadedKey == currentKey) return@LaunchedEffect
+        if (homeState.loadedKey == currentKey && (!isHistoryTab || homeState.items.isNotEmpty())) return@LaunchedEffect
         val isRecommendTab = (homeState.activeTab == HomeTab.HOME && homeState.activeHomeSub == HomeSubTab.RECOMMEND)
         val cached = when {
             isHistoryTab -> null
@@ -654,7 +660,7 @@ fun OndaHomeScreen(
                             }
                         }
                         itemsIndexed(homeState.pgcItems, key = { i, item -> "${item.seasonId}_$i" }, contentType = { _, _ -> "poster" }) { idx, item ->
-                            val req = cardRequesters.getOrPut(idx) { FocusRequester() }
+                            val req = remember(idx) { cardRequesters.getOrPut(idx) { FocusRequester() } }
                             HomePgcPosterCard(item, Modifier.focusRequester(req)) {
                                 homeState.lastClickedIndex = idx
                                 homeState.lastClickedIndexByTab[cacheKey] = idx
@@ -680,9 +686,9 @@ fun OndaHomeScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         itemsIndexed(homeState.items, key = { _, item -> item.bvid.ifBlank { "${item.liveRoomId}_${item.title.hashCode()}" } }, contentType = { _, _ -> "video" }) { idx, item ->
-                            val req = cardRequesters.getOrPut(idx) { FocusRequester() }
+                            val req = remember(idx) { cardRequesters.getOrPut(idx) { FocusRequester() } }
                             val bvidKey = item.bvid.ifBlank { "${item.liveRoomId}_${item.title.hashCode()}" }
-                            val bvidReq = bvidFocusMap.getOrPut(bvidKey) { FocusRequester() }
+                            val bvidReq = remember(bvidKey) { bvidFocusMap.getOrPut(bvidKey) { FocusRequester() } }
                             HomeVideoCard(
                                 card = item,
                                 modifier = Modifier.animateItem().focusRequester(req).focusRequester(bvidReq),

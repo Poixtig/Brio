@@ -76,6 +76,7 @@ class OndaUpSpaceState(val mid: Long) {
     var err by mutableStateOf<String?>(null)
     var loadedSortKey by mutableStateOf("")
     var lastClickedIndex by mutableIntStateOf(-1)
+    var appliedInitialFocusBvid by mutableStateOf("")
     val gridState = LazyGridState()
 }
 
@@ -133,21 +134,25 @@ fun OndaUpSpaceScreen(
         // Preserve already-loaded list & restore focus to focusBvid (when entering from video) or last-watched video!
         if (upState.loadedSortKey == sortKey && upState.videos.isNotEmpty()) {
             upState.loading = false
-            val bvidMatch = if (focusBvid.isNotBlank()) upState.videos.indexOfFirst { it.bvid == focusBvid } else -1
-            if (bvidMatch >= 0) upState.lastClickedIndex = bvidMatch
+            if (focusBvid.isNotBlank() && upState.appliedInitialFocusBvid != focusBvid) {
+                val bvidMatch = upState.videos.indexOfFirst { it.bvid == focusBvid }
+                if (bvidMatch >= 0) upState.lastClickedIndex = bvidMatch
+                upState.appliedInitialFocusBvid = focusBvid
+            }
             val targetIdx = upState.lastClickedIndex.coerceIn(0, upState.videos.lastIndex)
             val vis = upState.gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
             if (!vis) {
                 runCatching { upState.gridState.scrollToItem((targetIdx - 4).coerceAtLeast(0)) }
-                delay(65)
-            } else {
-                delay(55)
             }
-            val ok = runCatching { cardRequesters[targetIdx]?.requestFocus(); true }.getOrDefault(false) && cardRequesters[targetIdx] != null
-            if (!ok) {
-                delay(80)
-                runCatching { cardRequesters[targetIdx]?.requestFocus() ?: backFocus.requestFocus() }
+            repeat(16) {
+                delay(30)
+                val req = cardRequesters[targetIdx]
+                if (req != null) {
+                    val ok = runCatching { req.requestFocus(); true }.getOrDefault(false)
+                    if (ok) return@LaunchedEffect
+                }
             }
+            runCatching { backFocus.requestFocus() }
             return@LaunchedEffect
         }
         upState.loading = true; upState.err = null; upState.page = 1; upState.hasMore = true; upState.videos = emptyList()
@@ -189,6 +194,7 @@ fun OndaUpSpaceScreen(
                 upState.totalCount = finalTotal
                 upState.loadedSortKey = sortKey
                 upState.lastClickedIndex = if (matchedIdx >= 0) matchedIdx else 0
+                if (focusBvid.isNotBlank()) upState.appliedInitialFocusBvid = focusBvid
                 upState.hasMore = combined.isNotEmpty() && (combined.size < finalTotal || (upState.sortOrder != UpSortOrder.OLDEST && list.size >= 20))
                 if (combined.isEmpty()) upState.err = "该 UP 主暂无公开投稿"
             }
@@ -198,15 +204,16 @@ fun OndaUpSpaceScreen(
         if (upState.videos.isNotEmpty()) {
             if (landIdx > 3) {
                 runCatching { upState.gridState.scrollToItem((landIdx - 4).coerceAtLeast(0)) }
-                delay(80)
-            } else {
-                delay(70)
             }
-            val ok = runCatching { cardRequesters[landIdx]?.requestFocus(); true }.getOrDefault(false) && cardRequesters[landIdx] != null
-            if (!ok) {
-                delay(80)
-                runCatching { cardRequesters[landIdx]?.requestFocus() ?: cardRequesters[0]?.requestFocus() ?: backFocus.requestFocus() }
+            repeat(16) {
+                delay(30)
+                val req = cardRequesters[landIdx]
+                if (req != null) {
+                    val ok = runCatching { req.requestFocus(); true }.getOrDefault(false)
+                    if (ok) return@LaunchedEffect
+                }
             }
+            runCatching { cardRequesters[0]?.requestFocus() ?: backFocus.requestFocus() }
         } else {
             delay(60)
             runCatching { backFocus.requestFocus() }
