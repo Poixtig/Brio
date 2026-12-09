@@ -90,7 +90,7 @@ internal fun BoxScope.OndaPlayerPauseBar(
                         val curChapNow = ui.chapters.lastOrNull { (ui.currentPosMs / 1000L) >= it.fromSec }?.title.orEmpty()
                         if (curChapNow.isNotBlank()) append("  ·  $curChapNow")
                     }
-                    Text(meta, color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(meta, color = Color(0xCCFFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(
@@ -247,7 +247,7 @@ internal fun BoxScope.OndaPlayerPauseBar(
             }
             if (!isLiveNow && upNextList.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    Text("接下来播放 · 按下键直接挑选", color = Color(0x99FFFFFF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    Text("接下来播放 · 按下键直接挑选", color = Color(0x99FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -290,9 +290,9 @@ internal fun BoxScope.OndaPlayerPauseBar(
                                     modifier = Modifier.width(86.dp).height(48.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1F2430))
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(uCard.title, color = Color.White, fontSize = 11.5.sp, lineHeight = 14.5.sp, fontWeight = if (uf) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(uCard.title, color = Color.White, fontSize = 12.sp, lineHeight = 14.5.sp, fontWeight = if (uf) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     if (uCard.authorName.isNotBlank()) {
-                                        Text(uCard.authorName, color = Color(0x99FFFFFF), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(uCard.authorName, color = Color(0x99FFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }

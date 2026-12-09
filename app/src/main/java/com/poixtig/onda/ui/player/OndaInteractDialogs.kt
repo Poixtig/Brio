@@ -115,7 +115,7 @@ private fun CoinChoiceCard(title: String, subtitle: String, modifier: Modifier =
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(title, color = if (focused) Color.White else Color(0xEEFFFFFF), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = if (focused) p.pink else Color(0x99FFFFFF), fontSize = 11.5.sp)
+        Text(subtitle, color = if (focused) p.pink else Color(0x99FFFFFF), fontSize = 12.sp)
     }
 }
 
@@ -174,7 +174,7 @@ fun OndaFavPickerDialog(
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("选择收藏夹", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("按确认键勾选 / 取消", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                Text("按确认键勾选 / 取消", color = Color(0x99FFFFFF), fontSize = 12.sp)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x22FFFFFF)))
 
@@ -217,7 +217,7 @@ fun OndaFavPickerDialog(
                                     Text(if (checked) "☑" else "☐", color = if (checked) p.pink else Color(0x99FFFFFF), fontSize = 16.sp)
                                     Text(f.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Text("${f.mediaCount} 个内容", color = Color(0x99FFFFFF), fontSize = 11.5.sp)
+                                Text("${f.mediaCount} 个内容", color = Color(0x99FFFFFF), fontSize = 12.sp)
                             }
                         }
                     }

@@ -142,11 +142,11 @@ internal fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, o
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(36.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
             if (card.isLive) {
                 Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xEEFB7299), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(
                     if (card.viewCount >= 10000L) "%.1f万人气".format(card.viewCount / 10000f) else "${card.viewCount}人气",
-                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 4.dp)
                 )
             } else {
@@ -157,7 +157,7 @@ internal fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, o
                 ) {
                     Text(
                         if (card.viewCount >= 10000L) "%.1f万".format(card.viewCount / 10000f) else if (card.viewCount > 0L) "${card.viewCount}" else "",
-                        color = Color(0xEEFFFFFF), fontSize = 10.sp
+                        color = Color(0xEEFFFFFF), fontSize = 12.sp
                     )
                     if (card.durationSec > 0L) {
                         val m = card.durationSec / 60L
@@ -166,7 +166,7 @@ internal fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, o
                         Text(
                             if (isDone) "已看完" else "%02d:%02d".format(m, s),
                             color = if (isDone) p.pink else Color.White,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -193,9 +193,9 @@ internal fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, o
             modifier = Modifier.height(34.dp)
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(card.authorName, color = p.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(card.authorName, color = p.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!card.isLive && card.pubDate > 0L) {
-                Text(formatPubDate(card.pubDate), color = p.textSecondary, fontSize = 10.sp)
+                Text(formatPubDate(card.pubDate), color = p.textSecondary, fontSize = 12.sp)
             }
         }
     }
@@ -230,17 +230,17 @@ internal fun HomePgcPosterCard(item: BiliPgcSearchItem, modifier: Modifier = Mod
             AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (item.badge.isNotBlank()) {
                 Box(Modifier.align(Alignment.TopEnd).padding(4.dp).background(p.pink, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)) {
-                    Text(item.badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(item.badge, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (item.score.isNotBlank()) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)) {
-                    Text(item.score, color = Color(0xFFFFC857), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Text(item.score, color = Color(0xFFFFC857), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
         Text(item.title, color = p.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (item.desc.isNotBlank()) Text(item.desc, color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item.desc.isNotBlank()) Text(item.desc, color = p.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -346,16 +346,16 @@ internal fun PgcFeaturedCarouselBanner(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.background(p.pink, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                            Text("精选轮播 ${idx + 1}/${items.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("精选轮播 ${idx + 1}/${items.size}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         if (itemCur.badge.isNotBlank()) {
                             Box(Modifier.background(Color(0x38FFFFFF), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                Text(itemCur.badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text(itemCur.badge, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                         if (itemCur.score.isNotBlank()) {
                             Box(Modifier.background(Color(0x33FFB84D), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                Text(itemCur.score, color = Color(0xFFFFC857), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(itemCur.score, color = Color(0xFFFFC857), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

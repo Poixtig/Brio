@@ -483,7 +483,7 @@ internal fun BoxScope.OndaPlayerMenuOverlay(
                     )
                     val mbps = playerHost.estimatedBandwidthBps() / 1_000_000.0
                     val hintText = if (mbps > 0.1) "%.1f Mbps · 下键/返回收起".format(mbps) else "左右选功能 · 下键/返回收起"
-                    Text(hintText, color = Color(0x99FFFFFF), fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp))
+                    Text(hintText, color = Color(0x99FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
                 }
 
                 LazyRow(

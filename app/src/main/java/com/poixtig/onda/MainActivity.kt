@@ -206,7 +206,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            OndaTheme(mode = settings.themeMode, glassMode = settings.liquidGlassMode) {
+            OndaTheme(mode = settings.themeMode, glassMode = settings.liquidGlassMode, reduceMotion = settings.reduceMotion) {
                 Box(Modifier.fillMaxSize()) {
                     if (!showSplash) {
                         // Keep active Player alive (paused, zero buffer loss) when user opens UP Space from Player!

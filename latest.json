@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.6",
-  "versionCode": 72,
+  "versionName": "1.0.7",
+  "versionCode": 73,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.6/Onda-v1.0.6-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.6（Apple HIG Liquid Glass 合规升级）：\n1. 彻底消除「玻璃叠玻璃」：将评论抽屉内的页码选择器、长评阅读器弹窗以及播放菜单内的二级子面板与右侧竖向选择器改为纯色高对比浮层，杜绝多层液态玻璃重叠造成的二次模糊；\n2. 新增「降低透明度（纯色）」模式：可在设置中一键关闭实时模糊与 AGSL 透镜折射，所有液态玻璃自动降级为高不透明度纯色表面；\n3. 对比度达标 WCAG AA（>= 4.5:1）：加深浅色模式次级文字至 #4B5563，并抬升「通透」档最小不透明度下限至 76%–90%。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.7/Onda-v1.0.7-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.7（tvOS 26 规范深度适配）：\n1. 10-Foot 客厅远距排版升级：将全站 69 处低于 12sp 的微小字号统一抬升至 12sp 底线，首页视频角标、评论抽屉、搜索与播放暂停栏在 3 米视距下更清晰；\n2. HDR 护眼柔白校准：深色模式焦点高亮改用 #EBEBF0、浅色卡片面改用 #FAFAFC，避免 Mini LED HDR 屏幕过曝刺眼；\n3. 设置页新增「减弱动态效果（Reduce Motion）」开关，一键关闭液态玻璃焦点扫光动效。"
 }

@@ -148,6 +148,13 @@ fun OndaSettingsDialog(
                     }
                 }
                 item {
+                    SettingRow("减弱动态效果", if (settings.reduceMotion) "已开启（关闭扫光动效）" else "关闭（标准动效）") {
+                        val next = !settings.reduceMotion
+                        app.preferences.update { it.copy(reduceMotion = next) }
+                        onToast(if (next) "已开启减弱动态效果" else "已恢复标准动效")
+                    }
+                }
+                item {
                     SettingRow("网络 DNS 策略", settings.dnsMode.label) {
                         val all = DnsMode.values()
                         val next = all[(all.indexOf(settings.dnsMode) + 1) % all.size]
@@ -367,7 +374,7 @@ fun OndaSettingsDialog(
                     Spacer(Modifier.height(10.dp))
                     Image(lanQr!!, contentDescription = null, modifier = Modifier.size(170.dp).clip(RoundedCornerShape(8.dp)))
                     Spacer(Modifier.height(8.dp))
-                    Text(lanLogUrl!!, color = p.textSecondary, fontSize = 11.sp)
+                    Text(lanLogUrl!!, color = p.textSecondary, fontSize = 12.sp)
                 }
             }
         }

@@ -395,7 +395,7 @@ fun OndaCommentDrawer(
                     OndaFocusPill(if (sortMode == 3) "最热" else "最新", active = false) {
                         sortMode = if (sortMode == 3) 2 else 3
                     }
-                    Text("返回关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                    Text("返回关闭", color = Color(0x99FFFFFF), fontSize = 12.sp)
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1EFFFFFF)))
@@ -523,7 +523,7 @@ fun OndaCommentDrawer(
                                                     Text(c.uname.ifBlank { "用户" }, color = Color(0xDDFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     if (c.isUpLiked) {
                                                         Box(Modifier.background(p.pink.copy(alpha = 0.25f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)) {
-                                                            Text("UP主觉得很赞", color = p.pink, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                            Text("UP主觉得很赞", color = p.pink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                                         }
                                                     }
                                                 }
@@ -535,8 +535,8 @@ fun OndaCommentDrawer(
                                                             if (c.location.isNotBlank()) append(" · ${c.location}")
                                                         }
                                                     }
-                                                    Text(meta, color = Color(0x88FFFFFF), fontSize = 10.5.sp)
-                                                    Text("♡ ${c.likeCount}", color = Color(0xAAFFFFFF), fontSize = 10.5.sp)
+                                                    Text(meta, color = Color(0x88FFFFFF), fontSize = 12.sp)
+                                                    Text("♡ ${c.likeCount}", color = Color(0xAAFFFFFF), fontSize = 12.sp)
                                                 }
                                             }
                                         }
@@ -548,10 +548,10 @@ fun OndaCommentDrawer(
                                                         row.isExpanded -> "按确认收起回复 ▲"
                                                         else -> "按确认展开 ${c.replyCount} 条回复 ▾"
                                                     }
-                                                    Text(hint, color = p.pink, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                    Text(hint, color = p.pink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                                 }
                                                 if (isLongComment) {
-                                                    Text(if (c.replyCount > 0) "按右键读全文 ›" else "按确认读全文 ›", color = Color(0xFF00AEEC), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                    Text(if (c.replyCount > 0) "按右键读全文 ›" else "按确认读全文 ›", color = Color(0xFF00AEEC), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                                 }
                                             }
                                         }
@@ -636,7 +636,7 @@ fun OndaCommentDrawer(
                                                     Text(
                                                         rep.uname.ifBlank { "用户" },
                                                         color = Color(0xFFE8B4C6),
-                                                        fontSize = 11.5.sp,
+                                                        fontSize = 12.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -648,7 +648,7 @@ fun OndaCommentDrawer(
                                                     }
                                                     if (subMeta.isNotBlank()) {
                                                         Spacer(Modifier.width(6.dp))
-                                                        Text(subMeta, color = Color(0x80FFFFFF), fontSize = 10.sp, maxLines = 1)
+                                                        Text(subMeta, color = Color(0x80FFFFFF), fontSize = 12.sp, maxLines = 1)
                                                     }
                                                 }
                                                 OndaEmoteText(
@@ -677,7 +677,7 @@ fun OndaCommentDrawer(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (row.isLoading) {
-                                            Text("正在翻页加载...", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                            Text("正在翻页加载...", color = p.pink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                         } else {
                                             if (row.currentPage > 1) {
                                                 OndaFocusPill("‹ 上页") {
@@ -696,7 +696,7 @@ fun OndaCommentDrawer(
                                                 Text(
                                                     "第 ${row.currentPage}/2 页",
                                                     color = Color(0xAAFFFFFF),
-                                                    fontSize = 11.sp,
+                                                    fontSize = 12.sp,
                                                     modifier = Modifier.padding(horizontal = 4.dp)
                                                 )
                                             }
@@ -760,7 +760,7 @@ fun OndaCommentDrawer(
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("选择二级评论页码 (共 $totalPages 页)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Text("返回取消", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                        Text("返回取消", color = Color(0x99FFFFFF), fontSize = 12.sp)
                     }
                     var windowAnchor by remember(targetRpid, curPage) { mutableIntStateOf(curPage) }
                     val winStart = (windowAnchor - 4).coerceIn(1, (totalPages - 9).coerceAtLeast(1))
@@ -859,7 +859,7 @@ fun OndaCommentDrawer(
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(rc.uname.ifBlank { "用户" }, color = p.pink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text("上下滚动 · 返回关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                        Text("上下滚动 · 返回关闭", color = Color(0x99FFFFFF), fontSize = 12.sp)
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x22FFFFFF)))
                     Column(Modifier.weight(1f).verticalScroll(readerScroll)) {
@@ -872,8 +872,8 @@ fun OndaCommentDrawer(
                         )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(formatPubDate(rc.ctimeSec), color = Color(0x88FFFFFF), fontSize = 11.sp)
-                        Text("♡ ${rc.likeCount}", color = Color(0xBBFFFFFF), fontSize = 11.sp)
+                        Text(formatPubDate(rc.ctimeSec), color = Color(0x88FFFFFF), fontSize = 12.sp)
+                        Text("♡ ${rc.likeCount}", color = Color(0xBBFFFFFF), fontSize = 12.sp)
                     }
                 }
             }

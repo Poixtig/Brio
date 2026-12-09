@@ -145,7 +145,7 @@ internal fun OndaPlayerSheetOverlays(
                             Text(
                                 if (isCur) "播放中" else formatTime(pg.durationSec * 1000L),
                                 color = if (f) Color.White else if (isCur) p.pink else Color(0xAAFFFFFF),
-                                fontSize = 11.5.sp, fontWeight = FontWeight.Medium
+                                fontSize = 12.sp, fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -244,7 +244,7 @@ internal fun OndaPlayerSheetOverlays(
                                     Text(
                                         String.format("%02d:%02d", dm, ds),
                                         color = Color.White,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         modifier = Modifier.align(Alignment.BottomEnd)
                                             .padding(4.dp)
                                             .background(Color(0xB8000000), RoundedCornerShape(4.dp))
@@ -265,10 +265,10 @@ internal fun OndaPlayerSheetOverlays(
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (epCard.viewCount > 0L) {
                                         val vText = if (epCard.viewCount >= 10_000L) String.format("%.1f万播放", epCard.viewCount / 10_000.0) else "${epCard.viewCount}播放"
-                                        Text(vText, color = if (f) Color(0xE6FFFFFF) else Color(0x99FFFFFF), fontSize = 11.sp)
+                                        Text(vText, color = if (f) Color(0xE6FFFFFF) else Color(0x99FFFFFF), fontSize = 12.sp)
                                     }
                                     if (isCur) {
-                                        Text("播放中", color = if (f) Color.White else p.pink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("播放中", color = if (f) Color.White else p.pink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

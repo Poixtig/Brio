@@ -707,9 +707,10 @@ fun Modifier.tvOsGlassSurface(
         .background(bgBrush, shape)
         .then(
             run {
+                val reduceMotion = com.poixtig.onda.ui.theme.LocalOndaReduceMotion.current
                 val glint = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(-0.6f) }
-                androidx.compose.runtime.LaunchedEffect(focused) {
-                    if (focused) {
+                androidx.compose.runtime.LaunchedEffect(focused, reduceMotion) {
+                    if (focused && !reduceMotion) {
                         glint.snapTo(-0.5f)
                         glint.animateTo(1.5f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     }

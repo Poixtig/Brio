@@ -552,7 +552,7 @@ fun OndaSearchOverlay(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(sg, color = if (f) Color.White else p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                    Text("搜索 ›", color = if (f) Color.White else p.textSecondary, fontSize = 11.sp)
+                                    Text("搜索 ›", color = if (f) Color.White else p.textSecondary, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -609,7 +609,7 @@ fun OndaSearchOverlay(
                 ) {
                     Text("手机扫码秒输", color = p.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
-                    Text("微信扫一扫，直接用手机输入法/语音发到电视", color = p.textSecondary, fontSize = 11.sp, lineHeight = 15.sp)
+                    Text("微信扫一扫，直接用手机输入法/语音发到电视", color = p.textSecondary, fontSize = 12.sp, lineHeight = 15.sp)
                     Spacer(Modifier.height(12.dp))
                     val qr = lanSearchQr
                     if (qr != null) {
@@ -617,9 +617,9 @@ fun OndaSearchOverlay(
                             Image(bitmap = qr, contentDescription = "扫码搜索", modifier = Modifier.fillMaxSize())
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text(lanSearchUrl.orEmpty().removePrefix("http://"), color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(lanSearchUrl.orEmpty().removePrefix("http://"), color = p.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else {
-                        Text("需连接局域网 Wi-Fi", color = p.textSecondary, fontSize = 11.sp)
+                        Text("需连接局域网 Wi-Fi", color = p.textSecondary, fontSize = 12.sp)
                     }
                 }
             }
@@ -778,11 +778,11 @@ private fun SearchVideoResultCard(card: BiliVideoCard, modifier: Modifier = Modi
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
             if (card.isLive) {
                 Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xEEFB7299), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(
                     if (card.viewCount >= 10000L) "%.1f万人气".format(card.viewCount / 10000f) else "${card.viewCount}人气",
-                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 4.dp)
                 )
             } else {
@@ -793,21 +793,21 @@ private fun SearchVideoResultCard(card: BiliVideoCard, modifier: Modifier = Modi
                 ) {
                     Text(
                         if (card.viewCount >= 10000L) "%.1f万".format(card.viewCount / 10000f) else if (card.viewCount > 0L) "${card.viewCount}" else "",
-                        color = Color(0xEEFFFFFF), fontSize = 10.sp
+                        color = Color(0xEEFFFFFF), fontSize = 12.sp
                     )
                     if (card.durationSec > 0L) {
                         val m = card.durationSec / 60L
                         val s = card.durationSec % 60L
-                        Text("%02d:%02d".format(m, s), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        Text("%02d:%02d".format(m, s), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
         }
         Text(card.title, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp, modifier = Modifier.height(34.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(card.authorName, color = p.textSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(card.authorName, color = p.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!card.isLive && card.pubDate > 0L) {
-                Text(formatPubDate(card.pubDate), color = p.textSecondary, fontSize = 10.sp)
+                Text(formatPubDate(card.pubDate), color = p.textSecondary, fontSize = 12.sp)
             }
         }
     }
@@ -842,12 +842,12 @@ private fun SearchPgcResultCard(item: BiliPgcSearchItem, modifier: Modifier = Mo
             AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (item.badge.isNotBlank()) {
                 Box(Modifier.align(Alignment.TopEnd).padding(4.dp).background(p.pink, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)) {
-                    Text(item.badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(item.badge, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
         Text(item.title, color = p.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (item.desc.isNotBlank()) Text(item.desc, color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item.desc.isNotBlank()) Text(item.desc, color = p.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -887,9 +887,9 @@ private fun SearchUserResultCard(user: BiliUserSearchItem, modifier: Modifier = 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(user.uname, color = p.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val fansStr = if (user.fans >= 10000L) "%.1f万粉丝".format(user.fans / 10000f) else "${user.fans}粉丝"
-            Text("$fansStr · ${user.videos}稿件", color = p.pink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            Text("$fansStr · ${user.videos}稿件", color = p.pink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             if (user.usign.isNotBlank()) {
-                Text(user.usign, color = p.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(user.usign, color = p.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

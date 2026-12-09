@@ -25,7 +25,7 @@ data class OndaPalette(
 val OndaLightPalette = OndaPalette(
     isDark = false,
     background = Color(0xFFF2F3F7),
-    surface = Color(0xFFFFFFFF),
+    surface = Color(0xFFFAFAFC),
     surfaceElevated = Color(0xFFE7E9F0),
     glassNav = Color(0xEBFFFFFF),
     pink = Color(0xFFFB7299),
@@ -48,17 +48,19 @@ val OndaDarkPalette = OndaPalette(
     textPrimary = Color(0xFFF5F6F8),
     textSecondary = Color(0xFF98A0AE),
     border = Color(0x1EFFFFFF),
-    focusFill = Color(0xFFFFFFFF),
+    focusFill = Color(0xFFEBEBF0),
     focusText = Color(0xFF111216)
 )
 
 val LocalOndaPalette = staticCompositionLocalOf { OndaLightPalette }
 val LocalOndaGlassMode = staticCompositionLocalOf { com.poixtig.onda.data.prefs.LiquidGlassMode.BALANCED }
+val LocalOndaReduceMotion = staticCompositionLocalOf { false }
 
 @Composable
 fun OndaTheme(
     mode: ThemeMode,
     glassMode: com.poixtig.onda.data.prefs.LiquidGlassMode = com.poixtig.onda.data.prefs.LiquidGlassMode.BALANCED,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val dark = when (mode) {
@@ -68,7 +70,8 @@ fun OndaTheme(
     }
     CompositionLocalProvider(
         LocalOndaPalette provides if (dark) OndaDarkPalette else OndaLightPalette,
-        LocalOndaGlassMode provides glassMode
+        LocalOndaGlassMode provides glassMode,
+        LocalOndaReduceMotion provides reduceMotion
     ) {
         content()
     }

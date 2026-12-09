@@ -839,7 +839,7 @@ fun OndaPlayerScreen(
                 Text(curCard?.title.orEmpty(), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val pub = formatPubDate(ui.detail?.pubDate ?: curCard?.pubDate ?: 0L)
                 val pubPart = if (pub.isNotBlank()) "  ·  发布于 $pub" else ""
-                Text("UP · ${curCard?.authorName.orEmpty()}$pubPart  ·  ${curStream?.displayLabel ?: settings.qualityPref.label}", color = p.pink, fontSize = 11.sp)
+                Text("UP · ${curCard?.authorName.orEmpty()}$pubPart  ·  ${curStream?.displayLabel ?: settings.qualityPref.label}", color = p.pink, fontSize = 12.sp)
             }
         }
 
@@ -1048,7 +1048,7 @@ fun OndaPlayerScreen(
                         .border(0.8.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Text(statsTxt, color = Color(0xDD7CE8FF), fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(statsTxt, color = Color(0xDD7CE8FF), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

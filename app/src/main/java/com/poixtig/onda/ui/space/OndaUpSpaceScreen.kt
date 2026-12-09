@@ -285,12 +285,12 @@ fun OndaUpSpaceScreen(
                     val lv = upState.profile?.level ?: 0
                     if (lv > 0) {
                         Box(Modifier.background(p.pink.copy(alpha = 0.16f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                            Text("LV$lv", color = p.pink, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("LV$lv", color = p.pink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     val off = upState.profile?.officialTitle.orEmpty()
                     if (off.isNotBlank()) {
-                        Text(off, color = p.blue, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(off, color = p.blue, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -402,14 +402,14 @@ fun OndaUpSpaceScreen(
                                     Text(
                                         "%02d:%02d".format(m, s),
                                         color = Color.White,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
                                         modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 6.dp, vertical = 4.dp)
                                     )
                                 }
                             }
                             Text(card.title, color = if (f) p.pink else p.textPrimary, fontSize = 13.sp, fontWeight = if (f) FontWeight.SemiBold else FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.5.sp)
-                            Text("▶ ${formatUpStat(card.viewCount)}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 10.5.sp)
+                            Text("▶ ${formatUpStat(card.viewCount)}${if (pt.isNotBlank()) " · $pt" else ""}", color = p.textSecondary, fontSize = 12.sp)
                         }
                     }
                     if (upState.hasMore) {

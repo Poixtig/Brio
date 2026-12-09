@@ -479,7 +479,7 @@ private fun PgcEpisodeCard(
                         .background(badgeBg, RoundedCornerShape(5.dp))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
-                    Text(ep.badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(ep.badge, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
             // Top-left active playing / last watched indicator
@@ -492,7 +492,7 @@ private fun PgcEpisodeCard(
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     MiniEqualizerBars()
-                    Text("上次看到", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("上次看到", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
             // Bottom watched progress bar
@@ -518,13 +518,13 @@ private fun PgcEpisodeCard(
                     else -> ""
                 }
                 if (statusTag.isNotBlank()) {
-                    Text(statusTag, color = if (isCurrent) p.pink else Color(0x88FFFFFF), fontSize = 10.sp)
+                    Text(statusTag, color = if (isCurrent) p.pink else Color(0x88FFFFFF), fontSize = 12.sp)
                 }
             }
             Text(
                 ep.longTitle.ifBlank { if (isMainFeature) "正片" else "" },
                 color = Color(0xBBFFFFFF),
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

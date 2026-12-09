@@ -169,7 +169,7 @@ internal fun OndaPlayerDetailSheet(
                             Text("视频简介", color = if (descFocused) p.pink else p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             if (descScroll.maxValue > 0) {
                                 val pct = ((descScroll.value.toFloat() / descScroll.maxValue.coerceAtLeast(1)) * 100).toInt()
-                                Text("↑/↓ 分段浏览简介 ($pct%)", color = p.pink, fontSize = 11.sp)
+                                Text("↑/↓ 分段浏览简介 ($pct%)", color = p.pink, fontSize = 12.sp)
                             }
                         }
                         Box(Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(descScroll)) {
@@ -226,8 +226,8 @@ internal fun OndaPlayerDetailSheet(
                                             contentDescription = null, contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(6.dp))
                                         )
-                                        Text(item.title, color = if (rf) p.pink else p.textPrimary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
-                                        Text(item.authorName, color = p.textSecondary, fontSize = 10.sp, maxLines = 1)
+                                        Text(item.title, color = if (rf) p.pink else p.textPrimary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+                                        Text(item.authorName, color = p.textSecondary, fontSize = 12.sp, maxLines = 1)
                                     }
                                 }
                             }
