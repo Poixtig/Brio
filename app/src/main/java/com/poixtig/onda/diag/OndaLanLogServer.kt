@@ -31,13 +31,14 @@ class OndaLanLogServer {
                 launch(Dispatchers.IO) {
                     runCatching {
                         client.use { sock ->
+                            sock.soTimeout = 5000
                             val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
                             val reqLine = reader.readLine().orEmpty()
                             val path = reqLine.split(" ").getOrNull(1).orEmpty()
                             val (contentType, extraHdr, bodyBytes) = when {
                                 path.startsWith("/api/search") -> {
                                     val rawQ = path.substringAfter("q=", "").substringBefore("&")
-                                    val kw = runCatching { URLDecoder.decode(rawQ, "UTF-8").trim() }.getOrDefault("")
+                                    val kw = runCatching { URLDecoder.decode(rawQ, "UTF-8").trim().take(80) }.getOrDefault("")
                                     if (kw.isNotBlank()) onRemoteSearch?.invoke(kw)
                                     Triple("application/json; charset=utf-8", "", "{\"ok\":true}".toByteArray(Charsets.UTF_8))
                                 }

@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.7",
-  "versionCode": 73,
+  "versionName": "1.0.8",
+  "versionCode": 74,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.7/Onda-v1.0.7-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.7（tvOS 26 规范深度适配）：\n1. 10-Foot 客厅远距排版升级：将全站 69 处低于 12sp 的微小字号统一抬升至 12sp 底线，首页视频角标、评论抽屉、搜索与播放暂停栏在 3 米视距下更清晰；\n2. HDR 护眼柔白校准：深色模式焦点高亮改用 #EBEBF0、浅色卡片面改用 #FAFAFC，避免 Mini LED HDR 屏幕过曝刺眼；\n3. 设置页新增「减弱动态效果（Reduce Motion）」开关，一键关闭液态玻璃焦点扫光动效。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.8/Onda-v1.0.8-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.8（安全加固）：\n1. OTA 更新器新增严格官方 HTTPS 域名白名单校验（仅放行 github.com/Poixtig/Onda 与 objects.githubusercontent.com 官方 .apk 安装包），防止第三方加速镜像劫持；\n2. 局域网诊断/扫码搜索服务新增 5 秒 Socket 读取超时与关键词长度上限，防止异常半连接占用协程资源。"
 }

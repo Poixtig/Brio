@@ -74,7 +74,11 @@ object OndaUpdater {
                             .ifBlank { obj.optString("notes") }
                             .ifBlank { "包含体验优化与问题修复" }
                         val apkUrl = obj.optString("apkUrl").ifBlank { obj.optString("downloadUrl") }.trim()
-                        if (apkUrl.isBlank()) error("missing apkUrl")
+                        val isTrustedApk = apkUrl.endsWith(".apk") && (
+                            apkUrl.startsWith("https://github.com/Poixtig/Onda/releases/download/") ||
+                                apkUrl.startsWith("https://objects.githubusercontent.com/")
+                        )
+                        if (!isTrustedApk) error("untrusted apkUrl")
                         if (wonOnce.compareAndSet(false, true)) {
                             lastFastPrefix = prefix
                             OndaDiagnostics.log(
