@@ -208,12 +208,7 @@ internal fun handleOndaPlayerKeyEvent(
                         ui.pauseBarTouchNonce++
                         ui.pausedBarVisible = true
                     } else {
-                        val aidNow = ui.detail?.aid ?: ui.curCard?.aid ?: 0L
-                        if (aidNow > 0L) {
-                            ui.commentDrawerOpen = true
-                        } else {
-                            ui.showToast("正在加载评论信息...")
-                        }
+                        ui.commentDrawerOpen = true
                     }
                 }
             }

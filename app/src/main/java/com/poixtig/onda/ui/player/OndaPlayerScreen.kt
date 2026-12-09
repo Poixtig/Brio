@@ -62,6 +62,8 @@ import com.poixtig.onda.ui.components.OndaTvLoadingIndicator
 import com.poixtig.onda.ui.components.formatPubDate
 import com.poixtig.onda.ui.components.tvOsGlassSurface
 import com.poixtig.onda.ui.theme.LocalOndaPalette
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -110,7 +112,7 @@ fun OndaPlayerScreen(
     val playerHost = remember {
         OndaPlayerHost(
             context = ctx,
-            httpClient = app.httpClient,
+            httpClient = app.mediaHttpClient,
             onVideoEnded = {
                 val stNow = app.preferences.settings.value
                 if (stNow.sleepTimerMinutes == -1) {
@@ -288,24 +290,46 @@ fun OndaPlayerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    // 5.5s First-Frame Buffering Stall Watchdog
+    // First-Frame (3.2s fast-switch / 5.5s hard cap) + Mid-Playback (4.5s) Stall Watchdog
     LaunchedEffect(ui.currentIdx, ui.activeStreamIdx, ui.activeBackupIdx, ui.triedAltCodec, playerState.isBuffering, playerState.videoWidth, isBackgrounded) {
         val curOpt = ui.curStream
         val cNow = ui.curCard
         if (isBackgrounded || !playerHost.isAppForeground || curOpt == null || curOpt.isLocked) return@LaunchedEffect
-        if (playerState.isBuffering && playerState.videoWidth == 0 && playerHost.exoPlayer.playWhenReady) {
-            delay(5_500L)
-            if (playerHost.isAppForeground && !isBackgrounded && playerHost.state.value.isBuffering && playerHost.state.value.videoWidth == 0) {
-                if (ui.activeBackupIdx < curOpt.backupVideoUrls.size.coerceAtMost(2)) {
+        if (!playerState.isBuffering || !playerHost.exoPlayer.playWhenReady) return@LaunchedEffect
+
+        val maxBackup = curOpt.backupVideoUrls.size.coerceAtMost(3)
+        if (playerState.videoWidth == 0) {
+            delay(3_200L)
+            if (!playerHost.isAppForeground || isBackgrounded) return@LaunchedEffect
+            if (playerHost.state.value.isBuffering && playerHost.state.value.videoWidth == 0 && playerHost.exoPlayer.playWhenReady) {
+                val bufferedAhead = (playerHost.exoPlayer.bufferedPosition - playerHost.exoPlayer.currentPosition).coerceAtLeast(0L)
+                if (bufferedAhead >= 1_200L) {
+                    delay(2_300L)
+                }
+                if (playerHost.isAppForeground && !isBackgrounded && playerHost.state.value.isBuffering && playerHost.state.value.videoWidth == 0 && playerHost.exoPlayer.playWhenReady) {
+                    playerHost.markCurrentHostStalled()
+                    if (ui.activeBackupIdx < maxBackup) {
+                        ui.activeBackupIdx++
+                        ui.showToast("当前线路较慢，自动切换备用线路...")
+                        if (cNow?.isLive == true) playerHost.playLiveStream(curOpt, ui.activeBackupIdx)
+                        else playerHost.playStream(curOpt, playerHost.exoPlayer.currentPosition.coerceAtLeast(savedResumePosMs), settings.playbackSpeed, ui.activeBackupIdx, useAltCodec = ui.triedAltCodec, forceStandardAudio = ui.triedAacAudioFallback)
+                    } else if (!ui.triedAltCodec && curOpt.altVideoUrl.isNotBlank() && cNow?.isLive != true) {
+                        ui.triedAltCodec = true
+                        ui.activeBackupIdx = 0
+                        ui.showToast("当前线路缓慢，自动切换兼容编码...")
+                        playerHost.playStream(curOpt, playerHost.exoPlayer.currentPosition.coerceAtLeast(savedResumePosMs), settings.playbackSpeed, 0, useAltCodec = true, forceStandardAudio = ui.triedAacAudioFallback)
+                    }
+                }
+            }
+        } else {
+            delay(4_500L)
+            if (playerHost.isAppForeground && !isBackgrounded && playerHost.state.value.isBuffering && playerHost.state.value.videoWidth > 0 && playerHost.exoPlayer.playWhenReady) {
+                playerHost.markCurrentHostStalled()
+                if (ui.activeBackupIdx < maxBackup) {
                     ui.activeBackupIdx++
-                    ui.showToast("当前线路较慢，自动切换备用线路...")
+                    ui.showToast("当前节点卡顿，自动切换流畅线路...")
                     if (cNow?.isLive == true) playerHost.playLiveStream(curOpt, ui.activeBackupIdx)
-                    else playerHost.playStream(curOpt, playerHost.exoPlayer.currentPosition.coerceAtLeast(savedResumePosMs), settings.playbackSpeed, ui.activeBackupIdx, useAltCodec = ui.triedAltCodec, forceStandardAudio = ui.triedAacAudioFallback)
-                } else if (!ui.triedAltCodec && curOpt.altVideoUrl.isNotBlank() && cNow?.isLive != true) {
-                    ui.triedAltCodec = true
-                    ui.activeBackupIdx = 0
-                    ui.showToast("当前线路缓慢，自动切换兼容编码...")
-                    playerHost.playStream(curOpt, playerHost.exoPlayer.currentPosition.coerceAtLeast(savedResumePosMs), settings.playbackSpeed, 0, useAltCodec = true, forceStandardAudio = ui.triedAacAudioFallback)
+                    else playerHost.playStream(curOpt, playerHost.exoPlayer.currentPosition.coerceAtLeast(0L), settings.playbackSpeed, ui.activeBackupIdx, useAltCodec = ui.triedAltCodec, forceStandardAudio = ui.triedAacAudioFallback)
                 }
             }
         }
@@ -388,7 +412,23 @@ fun OndaPlayerScreen(
             scope.launch { delay(3_000L); ui.showTitleBanner = false }
             return@LaunchedEffect
         }
-        val d = if (card.isPgc) null else app.apiClient.fetchVideoDetail(card.bvid).getOrNull()
+        val canParallelPlay = !card.isPgc && card.cid > 0L && ui.activeEpIdx == 0 && card.bvid.isNotBlank()
+        val d: BiliVideoDetail?
+        val preBundleResult: Result<BiliPlayBundle>?
+        if (canParallelPlay) {
+            val pair = coroutineScope {
+                val dDef = async { app.apiClient.fetchVideoDetail(card.bvid).getOrNull() }
+                val bDef = async {
+                    app.apiClient.fetchPlayBundle(card.bvid, card.cid, settings.qualityPref, settings.effectiveCodecPref)
+                }
+                dDef.await() to bDef.await()
+            }
+            d = pair.first
+            preBundleResult = pair.second
+        } else {
+            d = if (card.isPgc) null else app.apiClient.fetchVideoDetail(card.bvid).getOrNull()
+            preBundleResult = null
+        }
         ui.detail = d
         if (d != null && d.dimWidth > 0 && d.dimHeight > 0) {
             playerHost.setInitialHintRatio(d.dimWidth, d.dimHeight, d.dimRotate)
@@ -398,10 +438,10 @@ fun OndaPlayerScreen(
             ui.loadingHint = "未获取到视频分P信息"
             return@LaunchedEffect
         }
-        val bundle = if (card.isPgc && card.epId > 0L) {
-            app.apiClient.fetchPgcPlayBundle(card.epId, targetCid, settings.qualityPref, settings.effectiveCodecPref)
-        } else {
-            app.apiClient.fetchPlayBundle(card.bvid, targetCid, settings.qualityPref, settings.effectiveCodecPref)
+        val bundle = when {
+            preBundleResult != null && targetCid == card.cid -> preBundleResult
+            card.isPgc && card.epId > 0L -> app.apiClient.fetchPgcPlayBundle(card.epId, targetCid, settings.qualityPref, settings.effectiveCodecPref)
+            else -> app.apiClient.fetchPlayBundle(card.bvid, targetCid, settings.qualityPref, settings.effectiveCodecPref)
         }
             .onFailure { ui.loadingHint = "解析失败：${it.message}"; ui.showToast("解析失败：${it.message}") }
             .getOrNull() ?: return@LaunchedEffect
@@ -470,6 +510,8 @@ fun OndaPlayerScreen(
             val eBvid = d?.bvid?.ifBlank { card.bvid } ?: card.bvid
             val eAid = d?.aid ?: card.aid
             scope.launch {
+                delay(350L)
+                if (ui.activeCid != targetCid) return@launch
                 val ck = app.preferences.settings.value.buildCookieHeader()
                 val meta = BiliPlayerExtras.fetchPlayerV2Meta(app.httpClient, eBvid, eAid, targetCid, ck)
                 if (ui.activeCid == targetCid) {
@@ -485,12 +527,16 @@ fun OndaPlayerScreen(
                 }
             }
             scope.launch {
+                delay(600L)
+                if (ui.activeCid != targetCid) return@launch
                 val ck = app.preferences.settings.value.buildCookieHeader()
                 val ot = BiliPlayerExtras.fetchOnlineTotal(app.httpClient, eBvid, targetCid, ck)
                 if (ui.activeCid == targetCid && ot.isNotBlank()) ui.onlineTotal = ot
             }
             if (!card.isPgc && eBvid.isNotBlank()) {
                 scope.launch {
+                    delay(500L)
+                    if (ui.activeCid != targetCid) return@launch
                     val segs = BiliPlayerExtras.fetchSponsorSegments(app.httpClient, eBvid)
                     if (ui.activeCid == targetCid) ui.sponsorSegments = segs
                 }
@@ -509,6 +555,8 @@ fun OndaPlayerScreen(
         val isVerticalVideo = d != null && d.dimWidth > 0 && d.dimHeight > d.dimWidth
         if (!isVerticalVideo && (maskAid > 0L || maskBvid.isNotBlank()) && targetCid > 0L) {
             scope.launch {
+                delay(900L)
+                if (ui.activeCid != targetCid) return@launch
                 val ck = app.preferences.settings.value.buildCookieHeader()
                 val mUrl = BiliWebMaskRepo.fetchMaskUrl(app.httpClient, maskAid, targetCid, ck, maskBvid)
                 if (!mUrl.isNullOrBlank() && ui.activeCid == targetCid) {
@@ -527,6 +575,8 @@ fun OndaPlayerScreen(
         if (ui.inFlightDmSegs.add(initSeg)) {
             scope.launch {
                 try {
+                    delay(350L)
+                    if (ui.activeCid != targetCid) return@launch
                     val ck = app.preferences.settings.value.buildCookieHeader()
                     val segA = BiliDanmakuRepo.fetchSegment(app.httpClient, targetCid, initSeg, ck)
                     if (ui.activeCid == targetCid) {
@@ -539,13 +589,21 @@ fun OndaPlayerScreen(
                 }
             }
         }
-        scope.launch { ui.relatedVideos = app.apiClient.fetchRelatedVideos(card.bvid).getOrDefault(emptyList()) }
+        scope.launch {
+            delay(650L)
+            if (ui.activeCid != targetCid) return@launch
+            ui.relatedVideos = app.apiClient.fetchRelatedVideos(card.bvid).getOrDefault(emptyList())
+        }
         if (!card.isPgc && card.bvid.isNotBlank()) {
             scope.launch {
+                delay(650L)
+                if (ui.activeCid != targetCid) return@launch
                 val rel = app.apiClient.fetchVideoRelation(card.bvid, d?.aid ?: card.aid)
-                ui.liked = rel.liked
-                ui.coinCount = rel.coinCount
-                ui.favoured = rel.favoured
+                if (ui.activeCid == targetCid) {
+                    ui.liked = rel.liked
+                    ui.coinCount = rel.coinCount
+                    ui.favoured = rel.favoured
+                }
             }
         }
     }

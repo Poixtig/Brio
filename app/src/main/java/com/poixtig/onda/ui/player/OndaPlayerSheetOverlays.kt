@@ -286,7 +286,8 @@ internal fun OndaPlayerSheetOverlays(
         modifier = Modifier.fillMaxSize()
     ) {
         val aidNow = ui.detail?.aid ?: curCard?.aid ?: 0L
-        OndaCommentDrawer(app = app, aid = aidNow, onDismiss = {
+        val bvidNow = ui.detail?.bvid?.ifBlank { curCard?.bvid.orEmpty() } ?: curCard?.bvid.orEmpty()
+        OndaCommentDrawer(app = app, aid = aidNow, bvid = bvidNow, initialTotalCount = ui.detail?.replyCount ?: 0L, onDismiss = {
             ui.commentDrawerOpen = false
             scope.launch { delay(30); runCatching { ui.rootFocus.requestFocus() } }
         })

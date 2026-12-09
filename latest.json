@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.1",
-  "versionCode": 67,
+  "versionName": "1.0.2",
+  "versionCode": 68,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.1/Onda-v1.0.1-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.1：\n1. 修复全链路退播焦点跳顶问题：从首页、分区、直播、我的、影视详情页及 UP 主主页进入播放（含在播放器内切集或切推荐视频）后按返回退出，焦点精准回到原视频或对应剧集卡片；\n2. 修复「历史记录」与「UP 主主页」退回时列表重刷或旧 BVID 覆盖导致的焦点错位问题；\n3. 修复影视详情页 `epFocusMap` 变量遮蔽导致分集卡片无法聚焦的问题。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.2/Onda-v1.0.2-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.2：\n1. 修复评论区打不开及一直加载的问题：升级 WBI 签名游标评论接口（/x/v2/reply/wbi/main）并保留旧接口兜底、移除 aid 未就绪拦截、新增 10 秒超时熔断与「重新加载/关闭」可聚焦操作按钮及「最热/最新」排序切换；\n2. 优化视频起播速度与防卡顿：拆分媒体流与普通 API 独立连接池、并行请求详情与播放地址、延后加载弹幕/防挡蒙版/字幕等非关键请求；\n3. 升级 CDN 健康度追踪与卡顿自愈：引入 10 分钟节点黑名单与首帧耗时排序、降权慢速 PCDN 节点、优化 ExoPlayer 缓冲参数（10s/24s/0.5s/1.2s），新增 3.2s 首帧快切与 4.5s 播中卡顿自动切线。"
 }

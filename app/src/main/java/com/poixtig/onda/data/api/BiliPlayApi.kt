@@ -6,6 +6,8 @@ import com.poixtig.onda.data.prefs.QualityPref
 import java.net.URLEncoder
 import com.poixtig.onda.diag.OndaDiagnostics
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -108,25 +110,35 @@ suspend fun BiliApiClient.fetchRelatedVideos(bvid: String): Result<List<BiliVide
 suspend fun BiliApiClient.fetchPlayBundle(bvid: String, cid: Long, pref: QualityPref, codecPref: CodecPref): Result<BiliPlayBundle> = withContext(Dispatchers.IO) {
     ensureBootstrap()
     runCatching {
-        val resumeMs = runCatching {
-            val q2 = BiliWbiSigner.signQuery(mapOf("bvid" to bvid, "cid" to cid.toString()))
-            httpClient.newCall(baseReq("https://api.bilibili.com/x/player/wbi/v2?$q2").get().build()).execute().use { r2 ->
-                val d2 = JSONObject(r2.body?.string().orEmpty()).optJSONObject("data")
-                d2?.optLong("last_play_time", 0L) ?: 0L
+        val (resumeMs, data) = coroutineScope {
+            val resumeDef = async(Dispatchers.IO) {
+                runCatching {
+                    val q2 = BiliWbiSigner.signQuery(mapOf("bvid" to bvid, "cid" to cid.toString()))
+                    httpClient.newCall(baseReq("https://api.bilibili.com/x/player/wbi/v2?$q2").get().build()).execute().use { r2 ->
+                        val d2 = JSONObject(r2.body?.string().orEmpty()).optJSONObject("data")
+                        d2?.optLong("last_play_time", 0L) ?: 0L
+                    }
+                }.getOrDefault(0L)
             }
-        }.getOrDefault(0L)
-
-        val q = BiliWbiSigner.signQuery(mapOf(
-            "bvid" to bvid,
-            "cid" to cid.toString(),
-            "qn" to pref.qn.toString(),
-            "fnval" to "4048",
-            "fourk" to "1"
-        ))
-        val url = "https://api.bilibili.com/x/player/wbi/playurl?$q"
-        httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
-            if (!resp.isSuccessful) error("HTTP ${resp.code}")
-            val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: error("无法获取播放地址")
+            val playDef = async(Dispatchers.IO) {
+                val q = BiliWbiSigner.signQuery(mapOf(
+                    "bvid" to bvid,
+                    "cid" to cid.toString(),
+                    "qn" to pref.qn.toString(),
+                    "fnval" to "4048",
+                    "fourk" to "1"
+                ))
+                val url = "https://api.bilibili.com/x/player/wbi/playurl?$q"
+                httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: error("无法获取播放地址")
+                }
+            }
+            val dObj = playDef.await()
+            val rMs = resumeDef.await()
+            rMs to dObj
+        }
+        run {
             val dash = data.optJSONObject("dash")
             val out = ArrayList<BiliStreamOption>()
             if (dash != null) {

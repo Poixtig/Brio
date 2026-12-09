@@ -53,6 +53,7 @@ import com.poixtig.onda.ui.components.tvOsGlassSurface
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private sealed interface CommentRow {
     val rowKey: String
@@ -86,6 +87,7 @@ private sealed interface CommentRow {
 fun OndaCommentDrawer(
     app: OndaApp,
     aid: Long,
+    bvid: String = "",
     initialTotalCount: Long = 0L,
     onDismiss: () -> Unit
 ) {
@@ -104,12 +106,16 @@ fun OndaCommentDrawer(
     val readerFocus = remember { FocusRequester() }
 
     var comments by remember { mutableStateOf<List<BiliCommentItem>>(emptyList()) }
-    var totalCommentCount by remember(aid, initialTotalCount) { mutableIntStateOf(initialTotalCount.toInt().coerceAtLeast(0)) }
-    var page by remember { mutableIntStateOf(1) }
+    var resolvedAid by remember(aid, bvid) { mutableLongStateOf(aid) }
+    var totalCommentCount by remember(aid, bvid, initialTotalCount) { mutableIntStateOf(initialTotalCount.toInt().coerceAtLeast(0)) }
+    var nextOffset by remember { mutableStateOf("") }
+    var sortMode by remember { mutableIntStateOf(3) } // 3=最热, 2=最新
+    var retryNonce by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
+    val retryFocus = remember { FocusRequester() }
 
     // Expanded sub-replies map: parentRpid -> list of loaded replies
     var expandedReplies by remember { mutableStateOf<Map<Long, List<BiliCommentItem>>>(emptyMap()) }
@@ -141,7 +147,7 @@ fun OndaCommentDrawer(
 
     BackHandler(enabled = true) { handleLayeredBack() }
 
-    LaunchedEffect(aid) {
+    LaunchedEffect(aid, bvid, sortMode, retryNonce) {
         comments = emptyList()
         readingComment = null
         readingReturnRpid = 0L
@@ -151,19 +157,47 @@ fun OndaCommentDrawer(
         replyPages = emptyMap()
         replyTotals = emptyMap()
         pagePickerRpid = 0L
+        nextOffset = ""
         runCatching { listState.scrollToItem(0) }
-        if (aid <= 0L) { loading = false; err = "暂无评论数据"; return@LaunchedEffect }
-        loading = true; err = null; page = 1; hasMore = true
-        app.apiClient.fetchVideoComments(aid, 1)
-            .onSuccess { (list, total) ->
-                comments = list
-                totalCommentCount = maxOf(total, list.size)
-                if (list.size < 15) hasMore = false
+        loading = true; err = null; hasMore = true
+        var targetAid = if (aid > 0L) aid else resolvedAid
+        if (targetAid <= 0L && bvid.isNotBlank()) {
+            targetAid = withTimeoutOrNull(8_000L) {
+                app.apiClient.fetchVideoDetail(bvid).getOrNull()?.aid ?: 0L
+            } ?: 0L
+        }
+        resolvedAid = targetAid
+        if (targetAid <= 0L) {
+            loading = false
+            err = "无法获取当前视频评论 ID"
+            delay(50)
+            runCatching { retryFocus.requestFocus() }
+            return@LaunchedEffect
+        }
+        val res = withTimeoutOrNull(10_000L) {
+            app.apiClient.fetchVideoCommentsCursor(targetAid, "", sortMode)
+        }
+        if (res == null) {
+            err = "评论加载超时，请点击重试"
+            hasMore = false
+        } else {
+            res.onSuccess { pageData ->
+                comments = pageData.items
+                totalCommentCount = maxOf(totalCommentCount, pageData.totalCount, pageData.items.size)
+                nextOffset = pageData.nextOffset
+                hasMore = !pageData.isEnd
+            }.onFailure {
+                err = it.message ?: "评论加载失败"
+                hasMore = false
             }
-            .onFailure { err = it.message ?: "评论加载失败"; hasMore = false }
+        }
         loading = false
         delay(60)
-        runCatching { firstFocus.requestFocus() }
+        if (comments.isNotEmpty()) {
+            runCatching { firstFocus.requestFocus() }
+        } else {
+            runCatching { retryFocus.requestFocus() }
+        }
     }
 
     // Flatten root comments + expanded sub-replies into 1-by-1 focusable LazyColumn rows!
@@ -216,22 +250,27 @@ fun OndaCommentDrawer(
             total > 0 && last >= total - 5
         }
     }
-    LaunchedEffect(nearBottom, page, hasMore, loading) {
-        if (nearBottom && hasMore && !loading && !loadingMore && aid > 0L) {
+    LaunchedEffect(nearBottom, nextOffset, hasMore, loading, resolvedAid) {
+        if (nearBottom && hasMore && !loading && !loadingMore && resolvedAid > 0L && nextOffset.isNotBlank()) {
             loadingMore = true
-            val next = page + 1
             try {
-                delay(200L)
-                app.apiClient.fetchVideoComments(aid, next).onSuccess { (more, total) ->
-                    if (total > totalCommentCount) totalCommentCount = total
+                delay(180L)
+                val res = withTimeoutOrNull(10_000L) {
+                    app.apiClient.fetchVideoCommentsCursor(resolvedAid, nextOffset, sortMode)
+                }
+                res?.onSuccess { pageData ->
+                    if (pageData.totalCount > totalCommentCount) totalCommentCount = pageData.totalCount
                     val seen = comments.map { it.rpid }.toHashSet()
-                    val fresh = more.filter { it.rpid !in seen }
+                    val fresh = pageData.items.filter { it.rpid !in seen }
                     if (fresh.isNotEmpty()) {
                         comments = comments + fresh
-                        page = next
+                        nextOffset = pageData.nextOffset
+                        hasMore = !pageData.isEnd
                     } else {
                         hasMore = false
                     }
+                }?.onFailure {
+                    hasMore = false
                 }
             } finally {
                 loadingMore = false
@@ -248,7 +287,8 @@ fun OndaCommentDrawer(
             pendingExpandPrevCount = 0
         }
         scope.launch {
-            app.apiClient.fetchCommentRepliesPaged(aid, parentRpid, safePage).onSuccess { (reps, totalCnt) ->
+            val activeAid = if (resolvedAid > 0L) resolvedAid else aid
+            withTimeoutOrNull(10_000L) { app.apiClient.fetchCommentRepliesPaged(activeAid, parentRpid, safePage) }?.onSuccess { (reps, totalCnt) ->
                 if (reps.isEmpty() && safePage > 1) {
                     // Bilibili ghost last page (deleted/folded replies counted in total): clamp max pages without blanking current view!
                     replyTotals = replyTotals + (parentRpid to ((safePage - 1) * 10))
@@ -317,14 +357,40 @@ fun OndaCommentDrawer(
                     val totalStr = if (totalCommentCount >= 10_000) "%.1f万".format(totalCommentCount / 10_000f) else if (totalCommentCount > 0) "$totalCommentCount" else if (comments.isNotEmpty()) "${comments.size}" else ""
                     Text(if (totalStr.isNotBlank()) "评论 ($totalStr)" else "评论", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("确认展开/读全文 · 返回键关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OndaFocusPill(if (sortMode == 3) "最热" else "最新", active = false) {
+                        sortMode = if (sortMode == 3) 2 else 3
+                    }
+                    Text("返回关闭", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1EFFFFFF)))
 
             when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("正在加载评论...", color = Color(0xBBFFFFFF), fontSize = 14.sp) }
-                !err.isNullOrBlank() && comments.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = Color(0xBBFFFFFF), fontSize = 14.sp) }
-                comments.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("暂无评论", color = Color(0xBBFFFFFF), fontSize = 14.sp) }
+                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("正在加载评论...", color = Color(0xDDFFFFFF), fontSize = 14.sp)
+                        OndaFocusPill("关闭", modifier = Modifier.focusRequester(retryFocus)) { onDismiss() }
+                    }
+                }
+                !err.isNullOrBlank() && comments.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(err!!, color = Color(0xDDFFFFFF), fontSize = 14.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OndaFocusPill("重新加载", active = true, modifier = Modifier.focusRequester(retryFocus)) { retryNonce++ }
+                            OndaFocusPill("关闭") { onDismiss() }
+                        }
+                    }
+                }
+                comments.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("暂无评论", color = Color(0xBBFFFFFF), fontSize = 14.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OndaFocusPill("刷新", modifier = Modifier.focusRequester(retryFocus)) { retryNonce++ }
+                            OndaFocusPill("关闭") { onDismiss() }
+                        }
+                    }
+                }
                 else -> {
                     LazyColumn(
                         state = listState,

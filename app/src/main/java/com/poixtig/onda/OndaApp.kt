@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
 class OndaApp : Application(), ImageLoaderFactory {
     lateinit var preferences: OndaPreferences private set
     lateinit var httpClient: OkHttpClient private set
+    lateinit var mediaHttpClient: OkHttpClient private set
     private lateinit var coilHttpClient: OkHttpClient
     lateinit var apiClient: BiliApiClient private set
     val lanLogServer = OndaLanLogServer()
@@ -29,12 +30,30 @@ class OndaApp : Application(), ImageLoaderFactory {
         OndaDiagnostics.installCrashHandler(this)
         preferences = OndaPreferences(this)
         val dns = OndaDns { preferences.settings.value.dnsMode }
-        val sharedPool = ConnectionPool(8, 5, TimeUnit.MINUTES)
+        val apiPool = ConnectionPool(8, 5, TimeUnit.MINUTES)
+        val apiDispatcher = Dispatcher().apply {
+            maxRequests = 24
+            maxRequestsPerHost = 8
+        }
         httpClient = OkHttpClient.Builder()
-            .connectionPool(sharedPool)
+            .connectionPool(apiPool)
+            .dispatcher(apiDispatcher)
             .dns(dns)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+        val mediaPool = ConnectionPool(6, 5, TimeUnit.MINUTES)
+        val mediaDispatcher = Dispatcher().apply {
+            maxRequests = 16
+            maxRequestsPerHost = 8
+        }
+        mediaHttpClient = OkHttpClient.Builder()
+            .connectionPool(mediaPool)
+            .dispatcher(mediaDispatcher)
+            .dns(dns)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
         val imageDispatcher = Dispatcher().apply {

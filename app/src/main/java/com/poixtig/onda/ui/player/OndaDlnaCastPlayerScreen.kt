@@ -71,7 +71,7 @@ fun OndaDlnaCastPlayerScreen(
     val host = remember {
         OndaPlayerHost(
             context = ctx.applicationContext,
-            httpClient = app.httpClient,
+            httpClient = app.mediaHttpClient,
             onVideoEnded = {},
             onErrorFallback = {}
         )

@@ -10,7 +10,16 @@ import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
+
+
+data class BiliCommentPage(
+    val items: List<BiliCommentItem>,
+    val totalCount: Int,
+    val nextOffset: String,
+    val isEnd: Boolean
+)
 
 
 suspend fun BiliApiClient.fetchUpProfile(mid: Long): Result<BiliUpProfile> = withContext(Dispatchers.IO) {
@@ -103,37 +112,144 @@ private fun BiliApiClient.parseCommentEmotes(contentObj: JSONObject?): Map<Strin
 }
 
 
+private fun BiliApiClient.parseCommentArray(arr: JSONArray?): List<BiliCommentItem> {
+    if (arr == null || arr.length() == 0) return emptyList()
+    val out = ArrayList<BiliCommentItem>(arr.length())
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val mem = o.optJSONObject("member")
+        val c = o.optJSONObject("content")
+        val loc = o.optJSONObject("reply_control")?.optString("location").orEmpty().removePrefix("IP属地：")
+        out.add(BiliCommentItem(
+            rpid = o.optLong("rpid", 0L),
+            uname = mem?.optString("uname").orEmpty(),
+            avatarUrl = mem?.optString("avatar").orEmpty().fixHttps(),
+            content = c?.optString("message").orEmpty(),
+            likeCount = o.optLong("like", 0L),
+            replyCount = o.optInt("rcount", 0),
+            ctimeSec = o.optLong("ctime", 0L),
+            location = loc,
+            isUpLiked = o.optJSONObject("up_action")?.optBoolean("like", false) ?: false,
+            emotes = parseCommentEmotes(c)
+        ))
+    }
+    return out
+}
+
+
+/**
+ * Bilibili WBI-signed cursor comment feed (/x/v2/reply/wbi/main) with automatic fallback to /x/v2/reply.
+ * mode: 3 = 最热 (default), 2 = 最新
+ */
+suspend fun BiliApiClient.fetchVideoCommentsCursor(
+    aid: Long,
+    offset: String = "",
+    mode: Int = 3
+): Result<BiliCommentPage> = withContext(Dispatchers.IO) {
+    ensureBootstrap()
+    runCatching {
+        val paginationStr = JSONObject().put("offset", offset).toString()
+        val params = LinkedHashMap<String, String>().apply {
+            put("oid", aid.toString())
+            put("type", "1")
+            put("mode", mode.toString())
+            put("pagination_str", paginationStr)
+            put("plat", "1")
+            if (offset.isEmpty()) put("seek_rpid", "")
+            put("web_location", "1315875")
+        }
+        val signedQ = BiliWbiSigner.signQuery(params)
+        val url = "https://api.bilibili.com/x/v2/reply/wbi/main?$signedQ"
+        httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                OndaDiagnostics.log("Comment", "wbi/main HTTP ${resp.code} aid=$aid")
+                if (offset.isEmpty()) return@runCatching fetchVideoCommentsLegacy(aid, 1, mode)
+                error("评论接口 HTTP ${resp.code}")
+            }
+            val root = JSONObject(resp.body?.string().orEmpty())
+            val code = root.optInt("code", -1)
+            if (code != 0) {
+                val msg = root.optString("message").ifBlank { "code=$code" }
+                OndaDiagnostics.log("Comment", "wbi/main err aid=$aid code=$code msg=$msg")
+                if (code == 12002 || code == 12061) {
+                    return@runCatching BiliCommentPage(emptyList(), 0, "", isEnd = true)
+                }
+                if (offset.isEmpty()) {
+                    return@runCatching runCatching { fetchVideoCommentsLegacy(aid, 1, mode) }
+                        .getOrElse { error("评论加载受限 ($code: $msg)") }
+                }
+                error("评论加载失败 ($code: $msg)")
+            }
+            val dataObj = root.optJSONObject("data")
+            val cursor = dataObj?.optJSONObject("cursor")
+            val totalCnt = cursor?.optInt("all_count", 0) ?: 0
+            val isEnd = cursor?.optBoolean("is_end", false) ?: false
+            val nextOffset = cursor?.optJSONObject("pagination_reply")?.optString("next_offset").orEmpty()
+            val out = ArrayList<BiliCommentItem>()
+            if (offset.isEmpty()) {
+                val topReplies = parseCommentArray(dataObj?.optJSONArray("top_replies"))
+                val upperTop = dataObj?.optJSONObject("top")?.optJSONObject("upper")?.let {
+                    parseCommentArray(JSONArray().put(it))
+                }.orEmpty()
+                val seen = HashSet<Long>()
+                for (item in upperTop + topReplies) {
+                    if (item.rpid > 0L && seen.add(item.rpid)) out.add(item)
+                }
+                for (item in parseCommentArray(dataObj?.optJSONArray("replies"))) {
+                    if (item.rpid == 0L || seen.add(item.rpid)) out.add(item)
+                }
+            } else {
+                out.addAll(parseCommentArray(dataObj?.optJSONArray("replies")))
+            }
+            OndaDiagnostics.log("Comment", "wbi/main ok aid=$aid mode=$mode count=${out.size} total=$totalCnt end=$isEnd")
+            BiliCommentPage(
+                items = out,
+                totalCount = maxOf(totalCnt, out.size),
+                nextOffset = nextOffset,
+                isEnd = isEnd || nextOffset.isBlank() || out.isEmpty()
+            )
+        }
+    }
+}
+
+
+private fun BiliApiClient.fetchVideoCommentsLegacy(aid: Long, page: Int, mode: Int): BiliCommentPage {
+    val sort = if (mode == 2) 0 else 2
+    val url = "https://api.bilibili.com/x/v2/reply?type=1&oid=$aid&sort=$sort&pn=$page&ps=20"
+    httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
+        if (!resp.isSuccessful) error("评论接口 HTTP ${resp.code}")
+        val root = JSONObject(resp.body?.string().orEmpty())
+        val code = root.optInt("code", -1)
+        if (code != 0) {
+            val msg = root.optString("message").ifBlank { "code=$code" }
+            OndaDiagnostics.log("Comment", "legacy err aid=$aid code=$code msg=$msg")
+            if (code == 12002 || code == 12061) return BiliCommentPage(emptyList(), 0, "", isEnd = true)
+            error("评论加载失败 ($code: $msg)")
+        }
+        val dataObj = root.optJSONObject("data")
+        val pageObj = dataObj?.optJSONObject("page")
+        val totalCnt = pageObj?.optInt("acount", 0)?.takeIf { it > 0 } ?: pageObj?.optInt("count", 0) ?: 0
+        val out = parseCommentArray(dataObj?.optJSONArray("replies"))
+        OndaDiagnostics.log("Comment", "legacy ok aid=$aid pn=$page count=${out.size} total=$totalCnt")
+        return BiliCommentPage(
+            items = out,
+            totalCount = maxOf(totalCnt, out.size),
+            nextOffset = "",
+            isEnd = out.size < 15
+        )
+    }
+}
+
+
 suspend fun BiliApiClient.fetchVideoComments(aid: Long, page: Int = 1): Result<Pair<List<BiliCommentItem>, Int>> = withContext(Dispatchers.IO) {
     ensureBootstrap()
     runCatching {
-        val url = "https://api.bilibili.com/x/v2/reply?type=1&oid=$aid&sort=2&pn=$page&ps=20"
-        httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
-            if (!resp.isSuccessful) error("HTTP ${resp.code}")
-            val dataObj = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")
-            val pageObj = dataObj?.optJSONObject("page")
-            val totalCnt = pageObj?.optInt("acount", 0)?.takeIf { it > 0 } ?: pageObj?.optInt("count", 0) ?: 0
-            val arr = dataObj?.optJSONArray("replies") ?: return@use (emptyList<BiliCommentItem>() to totalCnt)
-            val out = ArrayList<BiliCommentItem>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val mem = o.optJSONObject("member")
-                val c = o.optJSONObject("content")
-                val loc = o.optJSONObject("reply_control")?.optString("location").orEmpty().removePrefix("IP属地：")
-                out.add(BiliCommentItem(
-                    rpid = o.optLong("rpid", 0L),
-                    uname = mem?.optString("uname").orEmpty(),
-                    avatarUrl = mem?.optString("avatar").orEmpty().fixHttps(),
-                    content = c?.optString("message").orEmpty(),
-                    likeCount = o.optLong("like", 0L),
-                    replyCount = o.optInt("rcount", 0),
-                    ctimeSec = o.optLong("ctime", 0L),
-                    location = loc,
-                    isUpLiked = o.optJSONObject("up_action")?.optBoolean("like", false) ?: false,
-                    emotes = parseCommentEmotes(c)
-                ))
-            }
-            OndaDiagnostics.log("Comment", "aid=$aid pn=$page count=${out.size} total=$totalCnt")
-            out to totalCnt
+        if (page == 1) {
+            val res = fetchVideoCommentsCursor(aid, "", 3).getOrThrow()
+            res.items to res.totalCount
+        } else {
+            val res = fetchVideoCommentsLegacy(aid, page, 3)
+            res.items to res.totalCount
         }
     }
 }
@@ -145,7 +261,13 @@ suspend fun BiliApiClient.fetchCommentRepliesPaged(aid: Long, rootRpid: Long, pa
         val url = "https://api.bilibili.com/x/v2/reply/reply?type=1&oid=$aid&root=$rootRpid&pn=$page&ps=10"
         httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
-            val dataObj = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")
+            val root = JSONObject(resp.body?.string().orEmpty())
+            val code = root.optInt("code", -1)
+            if (code != 0) {
+                OndaDiagnostics.log("Comment", "subreply err aid=$aid root=$rootRpid code=$code")
+                error("回复加载失败 ($code)")
+            }
+            val dataObj = root.optJSONObject("data")
             val totalCnt = dataObj?.optJSONObject("page")?.optInt("count", 0) ?: 0
             val arr = dataObj?.optJSONArray("replies") ?: return@use (emptyList<BiliCommentItem>() to totalCnt)
             val out = ArrayList<BiliCommentItem>(arr.length())
@@ -175,32 +297,5 @@ suspend fun BiliApiClient.fetchCommentRepliesPaged(aid: Long, rootRpid: Long, pa
 
 
 suspend fun BiliApiClient.fetchCommentReplies(aid: Long, rootRpid: Long, page: Int = 1): Result<List<BiliCommentItem>> = withContext(Dispatchers.IO) {
-    ensureBootstrap()
-    runCatching {
-        val url = "https://api.bilibili.com/x/v2/reply/reply?type=1&oid=$aid&root=$rootRpid&pn=$page&ps=10"
-        httpClient.newCall(baseReq(url).get().build()).execute().use { resp ->
-            if (!resp.isSuccessful) error("HTTP ${resp.code}")
-            val arr = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("replies") ?: return@use emptyList()
-            val out = ArrayList<BiliCommentItem>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val mem = o.optJSONObject("member")
-                val c = o.optJSONObject("content")
-                out.add(BiliCommentItem(
-                    rpid = o.optLong("rpid", 0L),
-                    uname = mem?.optString("uname").orEmpty(),
-                    avatarUrl = mem?.optString("avatar").orEmpty().fixHttps(),
-                    content = c?.optString("message").orEmpty(),
-                    likeCount = o.optLong("like", 0L),
-                    replyCount = 0,
-                    ctimeSec = o.optLong("ctime", 0L),
-                    location = "",
-                    isUpLiked = false,
-                    emotes = parseCommentEmotes(c)
-                ))
-            }
-            out
-        }
-    }
+    fetchCommentRepliesPaged(aid, rootRpid, page).map { it.first }
 }
-
