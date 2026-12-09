@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.5",
-  "versionCode": 71,
+  "versionName": "1.0.6",
+  "versionCode": 72,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.5/Onda-v1.0.5-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.5：\n1. 修复播放器 500ms 心跳协程闭包捕获陈旧状态的问题：彻底消除播放期间每秒 2 次无效整页重组，并同步恢复自动跳过片头/片尾、空降助手跳过恰饭与观看历史心跳上报，切后台自动暂停采样；\n2. 播放器新增 192 MB 低内存设备分层缓冲（12 MB 上限 + 350ms 快速起播门槛），降低 4K/HDR 播放 OOM 风险并进一步压缩起播首帧时间；\n3. 为 Coil 图片客户端配置独立连接池，实现 API、视频流与图片三池彻底隔离；\n4. 首页视频卡片新增 140ms 焦点背景/边框平滑过渡与下一行 4 张封面轻量预热，快速向下翻页零白闪。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.6/Onda-v1.0.6-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.6（Apple HIG Liquid Glass 合规升级）：\n1. 彻底消除「玻璃叠玻璃」：将评论抽屉内的页码选择器、长评阅读器弹窗以及播放菜单内的二级子面板与右侧竖向选择器改为纯色高对比浮层，杜绝多层液态玻璃重叠造成的二次模糊；\n2. 新增「降低透明度（纯色）」模式：可在设置中一键关闭实时模糊与 AGSL 透镜折射，所有液态玻璃自动降级为高不透明度纯色表面；\n3. 对比度达标 WCAG AA（>= 4.5:1）：加深浅色模式次级文字至 #4B5563，并抬升「通透」档最小不透明度下限至 76%–90%。"
 }

@@ -9,7 +9,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -134,7 +137,9 @@ internal fun BoxScope.OndaPlayerMenuOverlay(
         Column(
             Modifier
                 .fillMaxWidth()
-                .tvOsGlassSurface(RoundedCornerShape(24.dp), dark = true)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF181B24), RoundedCornerShape(24.dp))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(24.dp))
                 .padding(18.dp)
                 .onPreviewKeyEvent { ev ->
                     if (ev.type == KeyEventType.KeyDown &&
@@ -246,7 +251,9 @@ internal fun BoxScope.OndaPlayerMenuOverlay(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = true)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xFF181B24), RoundedCornerShape(22.dp))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(22.dp))
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

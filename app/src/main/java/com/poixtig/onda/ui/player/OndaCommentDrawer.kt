@@ -752,7 +752,9 @@ fun OndaCommentDrawer(
                     Modifier
                         .fillMaxWidth(0.88f)
                         .heightIn(max = 420.dp)
-                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = true)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xFF1A1D26), RoundedCornerShape(22.dp))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(22.dp))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -828,7 +830,9 @@ fun OndaCommentDrawer(
                     Modifier
                         .fillMaxWidth(0.92f)
                         .fillMaxHeight(0.84f)
-                        .tvOsGlassSurface(RoundedCornerShape(22.dp), dark = true, focused = true)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xFF181B24), RoundedCornerShape(22.dp))
+                        .border(1.5.dp, Color(0x99FFFFFF), RoundedCornerShape(22.dp))
                         .focusRequester(readerFocus)
                         .focusable()
                         .onPreviewKeyEvent { ev ->

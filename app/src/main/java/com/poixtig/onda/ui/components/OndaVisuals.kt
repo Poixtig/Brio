@@ -658,6 +658,18 @@ fun Modifier.tvOsGlassSurface(
     focused: Boolean = false
 ): Modifier {
     val gMode = com.poixtig.onda.ui.theme.LocalOndaGlassMode.current
+    if (gMode == com.poixtig.onda.data.prefs.LiquidGlassMode.SOLID) {
+        val solidBg = if (dark) Color(0xFF161820) else Color(0xFFFFFFFF)
+        val solidRim = when {
+            focused -> if (dark) Color(0xE6FFFFFF) else Color(0xFF141518)
+            dark -> Color(0x38FFFFFF)
+            else -> Color(0x28000000)
+        }
+        return this
+            .clip(shape)
+            .background(solidBg, shape)
+            .border(if (focused) 1.5.dp else 1.dp, solidRim, shape)
+    }
     val bgBrush = if (dark) {
         Brush.verticalGradient(
             listOf(
@@ -779,6 +791,7 @@ private const val ONDA_AGSL_LENS_SHADER = """
 
 @Composable
 fun Modifier.ondaLiquidGlassBackdrop(active: Boolean): Modifier {
+    if (com.poixtig.onda.ui.theme.LocalOndaGlassMode.current == com.poixtig.onda.data.prefs.LiquidGlassMode.SOLID) return this
     val blurRadius by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (active) 18f else 0f,
         animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),

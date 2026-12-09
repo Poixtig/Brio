@@ -76,9 +76,10 @@ enum class LiquidGlassMode(
     val alphaBottomLight: Float,
     val rimAlpha: Float
 ) {
-    CLEAR("通透", 0.68f, 0.78f, 0.76f, 0.84f, 0.52f),
-    BALANCED("均衡", 0.80f, 0.89f, 0.88f, 0.93f, 0.44f),
-    DEEP("深邃", 0.90f, 0.96f, 0.94f, 0.98f, 0.34f)
+    CLEAR("通透", 0.76f, 0.85f, 0.84f, 0.90f, 0.48f),
+    BALANCED("均衡", 0.82f, 0.90f, 0.88f, 0.93f, 0.44f),
+    DEEP("深邃", 0.90f, 0.96f, 0.94f, 0.98f, 0.34f),
+    SOLID("降低透明度（纯色）", 1.0f, 1.0f, 1.0f, 1.0f, 0.22f)
 }
 
 data class OndaSettings(
