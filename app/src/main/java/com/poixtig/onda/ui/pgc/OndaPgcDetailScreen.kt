@@ -94,7 +94,7 @@ fun OndaPgcDetailScreen(
                 val lw = when {
                     localLw != null -> localLw
                     cloudIdx >= 0 -> {
-                        val epDur = mainEps[cloudIdx].durationSec.coerceAtLeast(1L)
+                        val epDur = mainEps[cloudIdx].durationSec.takeIf { it > 0L } ?: 1440L
                         val r = if (d.cloudLastTimeSec > 0L) (d.cloudLastTimeSec.toFloat() / epDur.toFloat()).coerceIn(0.02f, 0.99f) else 0.05f
                         com.poixtig.onda.data.prefs.PgcWatchProgress(d.cloudLastEpId, cloudIdx, r)
                     }

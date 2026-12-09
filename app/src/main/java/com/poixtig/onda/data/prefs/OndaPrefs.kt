@@ -118,7 +118,7 @@ data class OndaSettings(
     val homeGridColumns: Int = 4,
     val showClockCapsule: Boolean = true,
     val cacheLimitTier: CacheLimitTier = CacheLimitTier.MB_256,
-    val upBingeMode: UpBingeMode = UpBingeMode.ASCENDING
+    val upBingeMode: UpBingeMode = UpBingeMode.ASCENDING, val updateChannel: OndaUpdateChannel = OndaUpdateChannel.STABLE
 ) {
     val isLoggedIn: Boolean get() = sessdata.isNotBlank() && dedeUserId.isNotBlank()
     val effectiveCodecPref: CodecPref get() = if (forceH264) CodecPref.AVC else codecPref
@@ -176,7 +176,7 @@ class OndaPreferences(context: Context) {
         homeGridColumns = sp.getInt("homeGridColumns", 4).coerceIn(3, 4),
         showClockCapsule = sp.getBoolean("showClockCapsule", true),
         cacheLimitTier = runCatching { CacheLimitTier.valueOf(sp.getString("cacheLimitTier", CacheLimitTier.MB_256.name)!!) }.getOrDefault(CacheLimitTier.MB_256),
-        upBingeMode = runCatching { UpBingeMode.valueOf(sp.getString("upBingeMode", UpBingeMode.ASCENDING.name)!!) }.getOrDefault(UpBingeMode.ASCENDING)
+        upBingeMode = runCatching { UpBingeMode.valueOf(sp.getString("upBingeMode", UpBingeMode.ASCENDING.name)!!) }.getOrDefault(UpBingeMode.ASCENDING), updateChannel = runCatching { OndaUpdateChannel.valueOf(sp.getString("updateChannel", "STABLE")!!) }.getOrDefault(OndaUpdateChannel.STABLE)
     )
 
     fun update(transform: (OndaSettings) -> OndaSettings) {

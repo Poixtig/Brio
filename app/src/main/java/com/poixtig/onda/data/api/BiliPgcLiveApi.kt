@@ -278,7 +278,7 @@ private fun BiliApiClient.parsePgcEpArray(arr: org.json.JSONArray?, excludeTrail
             title = title,
             longTitle = e.optString("long_title"),
             badge = badge,
-            coverUrl = e.optString("cover").fixHttps()
+            coverUrl = e.optString("cover").fixHttps(), durationSec = e.optLong("duration", 0L).let { if (it > 86400L) it / 1000L else it }
         ))
     }
     return out

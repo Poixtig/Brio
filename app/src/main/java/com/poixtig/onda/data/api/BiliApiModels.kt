@@ -163,7 +163,7 @@ data class BiliPgcEpisode(
     val title: String,
     val longTitle: String,
     val badge: String,
-    val coverUrl: String
+    val coverUrl: String, val durationSec: Long = 0L
 )
 
 data class BiliPgcSection(

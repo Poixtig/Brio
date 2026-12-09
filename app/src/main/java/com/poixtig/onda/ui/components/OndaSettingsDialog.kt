@@ -1,4 +1,5 @@
 package com.poixtig.onda.ui.components
+import androidx.activity.compose.BackHandler
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
