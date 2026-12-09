@@ -1,4 +1,5 @@
 package com.poixtig.onda.ui.player
+import com.poixtig.onda.data.api.*
 
 import android.graphics.Bitmap
 import android.view.SurfaceView
