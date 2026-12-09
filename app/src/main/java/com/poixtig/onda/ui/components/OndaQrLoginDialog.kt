@@ -1,5 +1,7 @@
 package com.poixtig.onda.ui.components
 
+import com.poixtig.onda.data.api.*
+
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.view.KeyEvent

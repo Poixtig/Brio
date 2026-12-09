@@ -1,5 +1,7 @@
 package com.poixtig.onda.ui.player
 
+import com.poixtig.onda.data.api.*
+
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
