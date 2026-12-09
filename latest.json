@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.4",
-  "versionCode": 70,
+  "versionName": "1.0.5",
+  "versionCode": 71,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.4/Onda-v1.0.4-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.4：\n1. 优化评论区打开速度：视频起播 1.2 秒后后台静默预热第 1 页热评并内存缓存、收紧遥控器上键防抖窗口至 180ms，打开评论抽屉即开即看；\n2. 优化评论区交互动效：为主评论与二级回复补齐 GPU 合成焦点微缩放与颜色平滑过渡、列表项展开/收起位移动画及状态淡入淡出过渡；\n3. 升级 GitHub Actions 构建工作流至 Node.js 24 原生版本（checkout@v6 / setup-java@v5 / setup-gradle@v5 / upload-artifact@v6）。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.5/Onda-v1.0.5-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.5：\n1. 修复播放器 500ms 心跳协程闭包捕获陈旧状态的问题：彻底消除播放期间每秒 2 次无效整页重组，并同步恢复自动跳过片头/片尾、空降助手跳过恰饭与观看历史心跳上报，切后台自动暂停采样；\n2. 播放器新增 192 MB 低内存设备分层缓冲（12 MB 上限 + 350ms 快速起播门槛），降低 4K/HDR 播放 OOM 风险并进一步压缩起播首帧时间；\n3. 为 Coil 图片客户端配置独立连接池，实现 API、视频流与图片三池彻底隔离；\n4. 首页视频卡片新增 140ms 焦点背景/边框平滑过渡与下一行 4 张封面轻量预热，快速向下翻页零白闪。"
 }

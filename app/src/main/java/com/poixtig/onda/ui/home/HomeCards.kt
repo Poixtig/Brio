@@ -1,4 +1,5 @@
 package com.poixtig.onda.ui.home
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.AnimatedContent
@@ -80,14 +81,16 @@ internal fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, o
     var okLongFired by remember { mutableStateOf(false) }
     var longPressJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "hv_sc")
+    val cardBg by animateColorAsState(if (focused) p.surfaceElevated else p.surface, tween(140), label = "hv_bg")
+    val cardBorder by animateColorAsState(if (focused) p.pink else p.border, tween(140), label = "hv_bd")
     val imgReq = remember(card.coverUrl) {
         ImageRequest.Builder(ctx).data(card.coverUrl).size(384, 216).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
     }
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (focused) p.surfaceElevated else p.surface, RoundedCornerShape(12.dp))
-            .border(if (focused) 2.2.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(12.dp))
+            .background(cardBg, RoundedCornerShape(12.dp))
+            .border(if (focused) 2.2.dp else 1.dp, cardBorder, RoundedCornerShape(12.dp))
             .onFocusChanged {
                 focused = it.isFocused
                 if (!it.isFocused) {

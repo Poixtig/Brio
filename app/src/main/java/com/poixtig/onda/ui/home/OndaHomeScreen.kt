@@ -677,6 +677,28 @@ fun OndaHomeScreen(
                     }
                 }
                 else -> {
+                    val lastVisibleVideoIdx by remember(homeState.gridState) {
+                        derivedStateOf { homeState.gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                    }
+                    LaunchedEffect(lastVisibleVideoIdx, homeState.items.size) {
+                        if (lastVisibleVideoIdx < 0 || homeState.items.isEmpty()) return@LaunchedEffect
+                        val loader = coil.Coil.imageLoader(ctx)
+                        val start = lastVisibleVideoIdx + 1
+                        val end = (start + 4).coerceAtMost(homeState.items.size)
+                        for (i in start until end) {
+                            val u = homeState.items[i].coverUrl
+                            if (u.isNotBlank()) {
+                                loader.enqueue(
+                                    ImageRequest.Builder(ctx)
+                                        .data(u)
+                                        .size(384, 216)
+                                        .bitmapConfig(Bitmap.Config.RGB_565)
+                                        .crossfade(false)
+                                        .build()
+                                )
+                            }
+                        }
+                    }
                     LazyVerticalGrid(
                         state = homeState.gridState,
                         columns = GridCells.Fixed(settings.homeGridColumns.coerceIn(3, 4)),

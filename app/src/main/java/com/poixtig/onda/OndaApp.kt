@@ -61,7 +61,9 @@ class OndaApp : Application(), ImageLoaderFactory {
             maxRequests = 6
             maxRequestsPerHost = 3
         }
+        val imagePool = ConnectionPool(4, 3, TimeUnit.MINUTES)
         coilHttpClient = httpClient.newBuilder()
+            .connectionPool(imagePool)
             .dispatcher(imageDispatcher)
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)

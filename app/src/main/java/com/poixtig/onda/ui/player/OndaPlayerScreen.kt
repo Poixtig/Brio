@@ -642,16 +642,19 @@ fun OndaPlayerScreen(
         var tick = 0
         while (isActive) {
             delay(500L)
+            if (!playerHost.isAppForeground) continue
+            val ps = playerHost.state.value
+            val curSettings = app.preferences.settings.value
             val posNow = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
             if (ui.pausedBarVisible || ui.seekBarVisible) {
                 ui.currentPosMs = posNow
                 ui.bufferedPosMs = playerHost.exoPlayer.bufferedPosition.coerceAtLeast(0L)
             }
-            if (playerState.isBuffering || ui.loadingHint != null) {
+            if (ps.isBuffering || ui.loadingHint != null) {
                 playerHost.sampleRealtimeSpeed()
             }
             tick++
-            if (settings.skipOpEd && playerState.isPlaying) {
+            if (curSettings.skipOpEd && ps.isPlaying) {
                 if (!ui.skippedOpThisEp && ui.opEndMs > ui.opStartMs + 2_000L && posNow in ui.opStartMs until (ui.opEndMs - 1_500L)) {
                     ui.skippedOpThisEp = true
                     playerHost.seekTo(ui.opEndMs)
@@ -662,12 +665,12 @@ fun OndaPlayerScreen(
                     ui.currentIdx++
                 }
             }
-            if (settings.subtitleEnabled && ui.subtitleCues.isNotEmpty()) {
+            if (curSettings.subtitleEnabled && ui.subtitleCues.isNotEmpty()) {
                 ui.activeSubtitleText = BiliPlayerExtras.findActiveCue(ui.subtitleCues, posNow)
             } else if (ui.activeSubtitleText != null) {
                 ui.activeSubtitleText = null
             }
-            if (settings.sponsorBlockEnabled && playerState.isPlaying && ui.sponsorSegments.isNotEmpty()) {
+            if (curSettings.sponsorBlockEnabled && ps.isPlaying && ui.sponsorSegments.isNotEmpty()) {
                 val hit = ui.sponsorSegments.firstOrNull { seg ->
                     posNow in seg.startMs until (seg.endMs - 1_200L) && ui.skippedSponsorStarts.add(seg.startMs)
                 }
@@ -689,7 +692,8 @@ fun OndaPlayerScreen(
                                 val raw = BiliDanmakuRepo.fetchSegment(app.httpClient, cidNow, sIdx, ck)
                                 if (ui.activeCid == cidNow) {
                                     ui.loadedDmSegs.add(sIdx)
-                                    val flt = BiliDanmakuRepo.applyFilters(raw, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
+                                    val liveSet = app.preferences.settings.value
+                                    val flt = BiliDanmakuRepo.applyFilters(raw, liveSet.danmakuDedupMerge, liveSet.danmakuBlockColor, liveSet.danmakuAiLevel)
                                     ui.danmakuViewRef?.appendTimeline(flt)
                                 }
                             } finally {
@@ -699,7 +703,7 @@ fun OndaPlayerScreen(
                     }
                 }
             }
-            if ((tick == 2 || tick % 15 == 0) && playerState.isPlaying) {
+            if ((tick == 2 || tick % 15 == 0) && ps.isPlaying) {
                 val d = ui.detail
                 if (d != null) scope.launch { app.apiClient.reportHeartbeat(d.aid, d.cid, posNow / 1000L) }
             }

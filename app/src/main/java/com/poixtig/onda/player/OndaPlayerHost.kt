@@ -176,9 +176,20 @@ class OndaPlayerHost(
         .setDefaultRequestProperties(mapOf("Referer" to "https://live.bilibili.com/"))
         .setTransferListener(realtimeTransferListener)
 
+    private val isLowMemoryTier: Boolean = run {
+        val maxHeapMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        maxHeapMb <= 256L || (am?.isLowRamDevice == true)
+    }
+
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(10_000, 24_000, 500, 1_200)
-        .setTargetBufferBytes(16 * 1024 * 1024)
+        .setBufferDurationsMs(
+            if (isLowMemoryTier) 6_000 else 8_000,
+            if (isLowMemoryTier) 16_000 else 22_000,
+            if (isLowMemoryTier) 350 else 400,
+            if (isLowMemoryTier) 1_000 else 1_100
+        )
+        .setTargetBufferBytes((if (isLowMemoryTier) 12 else 16) * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
 
