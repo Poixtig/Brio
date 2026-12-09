@@ -49,9 +49,10 @@ class BiliLiveDanmakuClient(
     private var lastEmitMs = 0L
     private var emitBucketCount = 0
 
+    @Synchronized
     fun start(roomId: Long) {
         if (roomId <= 0L) { stop(); return }
-        if (roomId == activeRoomId && mainJob?.isActive == true) return
+        if (roomId == activeRoomId && (mainJob?.isActive == true || wsConnected || ws != null)) return
         stop()
         activeRoomId = roomId
         val gen = sessionGen.incrementAndGet()
@@ -80,6 +81,7 @@ class BiliLiveDanmakuClient(
         }
     }
 
+    @Synchronized
     fun stop() {
         sessionGen.incrementAndGet()
         activeRoomId = 0L

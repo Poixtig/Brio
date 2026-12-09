@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.0",
-  "versionCode": 66,
+  "versionName": "1.0.1",
+  "versionCode": 67,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.0/Onda-v1.0.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.0 正式版：\n1. 全新自适应线性变速快进引擎：点按左/右精确 1 秒步进，长按平滑线性提速并附带时长分级封顶、尾部 1 秒边界锁与反方向即刻重置；\n2. 方案 1A 沉浸播控：全屏单击下键不暂停呼出半透明控制/选集/推荐栏（5秒自动收起），单击上键不暂停呼出右侧评论抽屉，双击上/下键（260ms 窗口）防误触快速切上/下一条视频，直播间保留单击上下切台；\n3. 修复进度条缩略图 4 格重叠与 CDN 403 黑框、修复直播弹幕重复建连与延迟报错、接入番剧云端进度同步、加入首帧封面防黑屏遮罩；\n4. 完整解耦播放器架构并新增 Stable / Beta 双通道 OTA 更新与更新日志弹窗。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.1/Onda-v1.0.1-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.1：\n1. 修复全链路退播焦点跳顶问题：从首页、分区、直播、我的、影视详情页及 UP 主主页进入播放（含在播放器内切集或切推荐视频）后按返回退出，焦点精准回到原视频或对应剧集卡片；\n2. 修复「历史记录」与「UP 主主页」退回时列表重刷或旧 BVID 覆盖导致的焦点错位问题；\n3. 修复影视详情页 `epFocusMap` 变量遮蔽导致分集卡片无法聚焦的问题。"
 }
