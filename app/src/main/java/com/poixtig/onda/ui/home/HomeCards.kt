@@ -1,0 +1,403 @@
+package com.poixtig.onda.ui.home
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+
+import android.graphics.Bitmap
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.poixtig.onda.OndaApp
+import com.poixtig.onda.data.api.BiliFavFolder
+import com.poixtig.onda.data.api.BiliLiveArea
+import com.poixtig.onda.data.api.BiliPartition
+import com.poixtig.onda.data.api.BiliPgcFilterGroup
+import com.poixtig.onda.data.api.BiliPgcSearchItem
+import com.poixtig.onda.data.api.BiliVideoCard
+import com.poixtig.onda.data.prefs.OndaSettings
+import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.components.OndaSkeletonGrid
+import com.poixtig.onda.ui.components.formatPubDate
+import com.poixtig.onda.ui.components.smoothScrollToTop
+import com.poixtig.onda.ui.components.tvOsGlassSurface
+import com.poixtig.onda.ui.theme.LocalOndaPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Clean 5-Tab Top Navigation modeled on newBV */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+internal fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
+    val p = LocalOndaPalette.current
+    val ctx = LocalContext.current
+    val lpScope = rememberCoroutineScope()
+    var focused by remember { mutableStateOf(false) }
+    var okDownTime by remember { mutableLongStateOf(0L) }
+    var okLongFired by remember { mutableStateOf(false) }
+    var longPressJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "hv_sc")
+    val imgReq = remember(card.coverUrl) {
+        ImageRequest.Builder(ctx).data(card.coverUrl).size(384, 216).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+    }
+    Column(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(if (focused) p.surfaceElevated else p.surface, RoundedCornerShape(12.dp))
+            .border(if (focused) 2.2.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(12.dp))
+            .onFocusChanged {
+                focused = it.isFocused
+                if (!it.isFocused) {
+                    longPressJob?.cancel()
+                    longPressJob = null
+                    okDownTime = 0L
+                    okLongFired = false
+                }
+            }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                val k = ev.nativeKeyEvent.keyCode
+                if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
+                    if (ev.type == KeyEventType.KeyDown) {
+                        if (ev.nativeKeyEvent.repeatCount == 0) {
+                            okDownTime = System.currentTimeMillis()
+                            okLongFired = false
+                            longPressJob?.cancel()
+                            longPressJob = lpScope.launch {
+                                delay(480L)
+                                if (okDownTime > 0L && !okLongFired) {
+                                    okLongFired = true
+                                    onLongClick()
+                                }
+                            }
+                        }
+                        true
+                    } else if (ev.type == KeyEventType.KeyUp) {
+                        longPressJob?.cancel()
+                        longPressJob = null
+                        val downAt = okDownTime
+                        val wasLong = okLongFired
+                        okDownTime = 0L
+                        okLongFired = false
+                        if (downAt <= 0L) return@onPreviewKeyEvent true
+                        val elapsed = System.currentTimeMillis() - downAt
+                        if (!wasLong) {
+                            if (elapsed >= 480L) onLongClick() else onClick()
+                        }
+                        true
+                    } else false
+                } else false
+            }
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(p.surfaceElevated)) {
+            AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(36.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
+            if (card.isLive) {
+                Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xEEFB7299), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    if (card.viewCount >= 10000L) "%.1f万人气".format(card.viewCount / 10000f) else "${card.viewCount}人气",
+                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            } else {
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (card.viewCount >= 10000L) "%.1f万".format(card.viewCount / 10000f) else if (card.viewCount > 0L) "${card.viewCount}" else "",
+                        color = Color(0xEEFFFFFF), fontSize = 10.sp
+                    )
+                    if (card.durationSec > 0L) {
+                        val m = card.durationSec / 60L
+                        val s = card.durationSec % 60L
+                        val isDone = card.progressSec > 0L && card.progressSec >= (card.durationSec * 0.95).toLong()
+                        Text(
+                            if (isDone) "已看完" else "%02d:%02d".format(m, s),
+                            color = if (isDone) p.pink else Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                if (card.progressSec > 0L && card.durationSec > 0L) {
+                    val progRatio = (card.progressSec.toFloat() / card.durationSec.toFloat()).coerceIn(0.03f, 1f)
+                    Box(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp)
+                            .background(Color(0x55000000))
+                    ) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(progRatio).background(p.pink))
+                    }
+                }
+            }
+        }
+        Text(
+            card.title,
+            color = p.textPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = 17.sp,
+            modifier = Modifier.height(34.dp)
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(card.authorName, color = p.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (!card.isLive && card.pubDate > 0L) {
+                Text(formatPubDate(card.pubDate), color = p.textSecondary, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+internal fun HomePgcPosterCard(item: BiliPgcSearchItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalOndaPalette.current
+    val ctx = LocalContext.current
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.05f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "hp_sc")
+    val imgReq = remember(item.coverUrl) {
+        ImageRequest.Builder(ctx).data(item.coverUrl).size(240, 320).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+    }
+    Column(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(if (focused) p.surfaceElevated else p.surface, RoundedCornerShape(10.dp))
+            .border(if (focused) 2.2.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(10.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .padding(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(7.dp)).background(p.surfaceElevated)) {
+            AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (item.badge.isNotBlank()) {
+                Box(Modifier.align(Alignment.TopEnd).padding(4.dp).background(p.pink, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)) {
+                    Text(item.badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (item.score.isNotBlank()) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)) {
+                    Text(item.score, color = Color(0xFFFFC857), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Text(item.title, color = p.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item.desc.isNotBlank()) Text(item.desc, color = p.textSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+internal fun PgcFeaturedCarouselBanner(
+    items: List<BiliPgcSearchItem>,
+    onOpenPgc: (Long) -> Unit
+) {
+    if (items.isEmpty()) return
+    val p = LocalOndaPalette.current
+    val ctx = LocalContext.current
+    val stableKey = remember(items) { items.joinToString(",") { it.seasonId.toString() } }
+    var idx by remember(stableKey) { mutableIntStateOf(0) }
+    var slideDir by remember(stableKey) { mutableIntStateOf(1) }
+    var focused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(stableKey, focused) {
+        if (items.size <= 1 || focused) return@LaunchedEffect
+        while (true) {
+            delay(4_800L)
+            slideDir = 1
+            idx = (idx + 1) % items.size
+        }
+    }
+
+    val cur = items[idx.coerceIn(0, items.lastIndex)]
+    val scale by animateFloatAsState(if (focused) 1.016f else 1f, spring(0.76f, Spring.StiffnessMediumLow), label = "car_sc")
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(210.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF151823))
+            .border(if (focused) 2.4.dp else 1.dp, if (focused) p.pink else p.border, RoundedCornerShape(18.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown) {
+                    when (ev.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> { slideDir = 1; idx = (idx + 1) % items.size; true }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> { slideDir = -1; idx = (idx - 1 + items.size) % items.size; true }
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { onOpenPgc(cur.seasonId); true }
+                        else -> false
+                    }
+                } else false
+            }
+    ) {
+        AnimatedContent(
+            targetState = idx.coerceIn(0, items.lastIndex),
+            transitionSpec = {
+                (fadeIn(tween(380, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 320f)) { (it / 7) * slideDir }) togetherWith
+                    (fadeOut(tween(240, easing = FastOutSlowInEasing)) +
+                        slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -(it / 9) * slideDir })
+            },
+            label = "pgc_carousel_anim"
+        ) { targetIdx ->
+        val itemCur = items[targetIdx]
+        val posterReq = remember(itemCur.coverUrl) {
+            ImageRequest.Builder(ctx).data(itemCur.coverUrl).size(300, 400).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+        }
+        val bgReq = remember(itemCur.coverUrl) {
+            ImageRequest.Builder(ctx).data(itemCur.coverUrl).size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+        }
+        Box(Modifier.fillMaxSize()) {
+        // Soft atmospheric backdrop (never squishes the real poster!)
+        AsyncImage(
+            model = bgReq,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.26f }
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(listOf(Color(0xE6121520), Color(0xCC151926), Color(0x99151926)))
+            )
+        )
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            // Left: Full un-cropped crisp 3:4 portrait poster!
+            AsyncImage(
+                model = posterReq,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(136.dp)
+                    .height(182.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0x22FFFFFF))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
+            )
+            // Right: Spacious Title, Badges, Score, Description & Carousel Dots
+            Column(
+                Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.background(p.pink, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Text("精选轮播 ${idx + 1}/${items.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (itemCur.badge.isNotBlank()) {
+                            Box(Modifier.background(Color(0x38FFFFFF), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                Text(itemCur.badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        if (itemCur.score.isNotBlank()) {
+                            Box(Modifier.background(Color(0x33FFB84D), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                Text(itemCur.score, color = Color(0xFFFFC857), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Text(
+                        itemCur.title,
+                        color = Color.White,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        itemCur.desc.ifBlank { "高分热门精选剧集，按确认键直达剧集详情" },
+                        color = Color(0xCCFFFFFF),
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "按确认键进入详情 · 左右键切换精选",
+                        color = if (focused) p.pink else Color(0x99FFFFFF),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        items.indices.forEach { di ->
+                            Box(
+                                Modifier
+                                    .width(if (di == idx) 22.dp else 7.dp)
+                                    .height(7.dp)
+                                    .background(if (di == idx) p.pink else Color(0x55FFFFFF), RoundedCornerShape(999.dp))
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        }
+        }
+    }
+}

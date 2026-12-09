@@ -1,0 +1,389 @@
+package com.poixtig.onda.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import android.view.KeyEvent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Surface
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import com.poixtig.onda.OndaApp
+import com.poixtig.onda.BuildConfig
+import androidx.compose.ui.focus.focusProperties
+import com.poixtig.onda.data.api.BiliPgcSearchItem
+import com.poixtig.onda.data.api.BiliUserSearchItem
+import com.poixtig.onda.data.api.BiliVideoCard
+import com.poixtig.onda.data.prefs.AspectMode
+import com.poixtig.onda.data.api.QrPollStatus
+import com.poixtig.onda.data.prefs.OndaSettings
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import com.poixtig.onda.data.prefs.CodecPref
+import com.poixtig.onda.data.prefs.DnsMode
+import com.poixtig.onda.data.prefs.QualityPref
+import com.poixtig.onda.data.prefs.ThemeMode
+import com.poixtig.onda.diag.OndaDiagnostics
+import com.poixtig.onda.ui.theme.LocalOndaPalette
+import com.poixtig.onda.update.OndaUpdateInfo
+import com.poixtig.onda.update.OndaUpdater
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaSettingsDialog(
+    app: OndaApp,
+    settings: OndaSettings,
+    availableUpdate: OndaUpdateInfo?,
+    onUpdateFound: (OndaUpdateInfo?) -> Unit,
+    dlnaStatusText: String = "",
+    onToast: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalOndaPalette.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val firstFocus = remember { FocusRequester() }
+    var lanLogUrl by remember { mutableStateOf<String?>(null) }
+    var lanQr by remember { mutableStateOf<ImageBitmap?>(null) }
+    var downloadPct by remember { mutableIntStateOf(-1) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { delay(60); runCatching { firstFocus.requestFocus() } }
+    DisposableEffect(Unit) { onDispose { app.lanLogServer.stop() } }
+
+    Box(
+        Modifier.fillMaxSize().background(Color(0x48000000))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) { onDismiss(); true } else false
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        CompositionLocalProvider(
+            LocalOndaPalette provides p.copy(
+                isDark = true,
+                surface = Color(0x40252A36),
+                surfaceElevated = Color(0x5532394A),
+                textPrimary = Color(0xFFF6F7FA),
+                textSecondary = Color(0xFFA9B2C3),
+                border = Color(0x2EFFFFFF)
+            )
+        ) {
+        Row(
+            Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.84f)
+                .tvOsGlassSurface(RoundedCornerShape(24.dp), dark = true)
+                .padding(22.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item { Text("Onda 设置 · v${BuildConfig.VERSION_NAME}", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                item {
+                    SettingRow("外观主题", settings.themeMode.label, Modifier.focusRequester(firstFocus)) {
+                        val all = ThemeMode.values()
+                        val next = all[(all.indexOf(settings.themeMode) + 1) % all.size]
+                        app.preferences.update { it.copy(themeMode = next) }
+                    }
+                }
+                item {
+                    SettingRow("液态玻璃质感", settings.liquidGlassMode.label) {
+                        val all = com.poixtig.onda.data.prefs.LiquidGlassMode.values()
+                        val next = all[(all.indexOf(settings.liquidGlassMode) + 1) % all.size]
+                        app.preferences.update { it.copy(liquidGlassMode = next) }
+                        onToast("液态玻璃质感：${next.label}")
+                    }
+                }
+                item {
+                    SettingRow("网络 DNS 策略", settings.dnsMode.label) {
+                        val all = DnsMode.values()
+                        val next = all[(all.indexOf(settings.dnsMode) + 1) % all.size]
+                        app.preferences.update { it.copy(dnsMode = next) }
+                    }
+                }
+                item {
+                    SettingRow("默认清晰度", settings.qualityPref.label) {
+                        val all = QualityPref.values()
+                        val next = all[(all.indexOf(settings.qualityPref) + 1) % all.size]
+                        app.preferences.update { it.copy(qualityPref = next) }
+                    }
+                }
+                item {
+                    SettingRow("默认画面比例", settings.aspectMode.label) {
+                        val all = AspectMode.values()
+                        val next = all[(all.indexOf(settings.aspectMode) + 1) % all.size]
+                        app.preferences.update { it.copy(aspectMode = next) }
+                    }
+                }
+                item {
+                    SettingRow("视频编码偏好", settings.effectiveCodecPref.label) {
+                        val all = CodecPref.values()
+                        val next = all[(all.indexOf(settings.effectiveCodecPref) + 1) % all.size]
+                        app.preferences.update { it.copy(codecPref = next, forceH264 = (next == CodecPref.AVC)) }
+                    }
+                }
+                item {
+                    SettingRow("5 秒重复弹幕合并 (×N)", if (settings.danmakuDedupMerge) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(danmakuDedupMerge = !it.danmakuDedupMerge) }
+                    }
+                }
+                item {
+                    SettingRow("人像防挡弹幕 (官方蒙版)", if (settings.danmakuAntiBlock) "开启" else "关闭") {
+                        app.preferences.update { it.copy(danmakuAntiBlock = !it.danmakuAntiBlock) }
+                    }
+                }
+                item {
+                    SettingRow("自动跳过片头片尾 (OP/ED)", if (settings.skipOpEd) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(skipOpEd = !it.skipOpEd) }
+                    }
+                }
+                item {
+                    SettingRow("极客播放信息浮窗", if (settings.showPlayerStats) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(showPlayerStats = !it.showPlayerStats) }
+                    }
+                    SettingRow("官方字幕字号", when { settings.subtitleSizeScale >= 1.35f -> "超大"; settings.subtitleSizeScale >= 1.15f -> "偏大"; else -> "标准" }) {
+                        val next = when { settings.subtitleSizeScale < 1.1f -> 1.2f; settings.subtitleSizeScale < 1.3f -> 1.4f; else -> 1.0f }
+                        app.preferences.update { it.copy(subtitleSizeScale = next) }
+                    }
+                    SettingRow("开屏直接播放推荐流", if (settings.startupAutoPlayRecommend) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(startupAutoPlayRecommend = !it.startupAutoPlayRecommend) }
+                    }
+                    SettingRow("首页每行列数", "${settings.homeGridColumns} 列") {
+                        val next = if (settings.homeGridColumns == 4) 3 else 4
+                        app.preferences.update { it.copy(homeGridColumns = next) }
+                    }
+                    SettingRow("播放页右上角时钟", if (settings.showClockCapsule) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(showClockCapsule = !it.showClockCapsule) }
+                    }
+                    var cacheSizeText by remember { mutableStateOf("计算中...") }
+                    var isClearingCache by remember { mutableStateOf(false) }
+                    LaunchedEffect(settings.cacheLimitTier) {
+                        cacheSizeText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val bytes = app.getCacheSizeBytes()
+                            String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+                        }
+                    }
+                    SettingRow("缓存上限（自动清理）", settings.cacheLimitTier.label) {
+                        val tiers = com.poixtig.onda.data.prefs.CacheLimitTier.entries
+                        val next = tiers[(tiers.indexOf(settings.cacheLimitTier) + 1) % tiers.size]
+                        app.preferences.update { it.copy(cacheLimitTier = next) }
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            val rem = app.enforceCacheQuota()
+                            cacheSizeText = String.format("%.1f MB", rem / (1024.0 * 1024.0))
+                        }
+                    }
+                    val limitSuffix = if (settings.cacheLimitTier.limitMb > 0) " / ${settings.cacheLimitTier.limitMb} MB" else " / 无限制"
+                    SettingRow("当前缓存占用", if (isClearingCache) "清理中..." else "$cacheSizeText$limitSuffix · 点击清理") {
+                        if (!isClearingCache) {
+                            isClearingCache = true
+                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching {
+                                    coil.Coil.imageLoader(app).memoryCache?.clear()
+                                    coil.Coil.imageLoader(app).diskCache?.clear()
+                                    app.cacheDir.listFiles()?.forEach { f ->
+                                        if (f.name != "onda-update.apk" && f.name != "updates") runCatching { f.deleteRecursively() }
+                                    }
+                                }
+                                val rem = app.getCacheSizeBytes()
+                                cacheSizeText = String.format("%.1f MB", rem / (1024.0 * 1024.0))
+                                isClearingCache = false
+                            }
+                        }
+                    }
+                    SettingRow("空降助手 (自动跳过恰饭)", if (settings.sponsorBlockEnabled) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(sponsorBlockEnabled = !it.sponsorBlockEnabled) }
+                    }
+                }
+                item {
+                    SettingRow("官方 CC / AI 中文字幕", if (settings.subtitleEnabled) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(subtitleEnabled = !it.subtitleEnabled) }
+                    }
+                }
+                item {
+                    val aiLbl = if (settings.danmakuAiLevel == 0) "关闭" else "${settings.danmakuAiLevel} 级"
+                    SettingRow("弹幕智能云屏蔽", aiLbl) {
+                        val next = (settings.danmakuAiLevel + 1) % 11
+                        app.preferences.update { it.copy(danmakuAiLevel = next) }
+                    }
+                }
+                item {
+                    val aLbl = when {
+                        settings.danmakuAreaRatio <= 0.30f -> "1/4 屏 (25%)"
+                        settings.danmakuAreaRatio <= 0.55f -> "半屏 (50%)"
+                        settings.danmakuAreaRatio <= 0.80f -> "3/4 屏 (75%)"
+                        else -> "全屏 (100%)"
+                    }
+                    SettingRow("弹幕占屏比", aLbl) {
+                        val areas = listOf(0.25f, 0.50f, 0.75f, 1.0f)
+                        val idx = areas.indexOfFirst { kotlin.math.abs(it - settings.danmakuAreaRatio) < 0.08f }.coerceAtLeast(0)
+                        app.preferences.update { it.copy(danmakuAreaRatio = areas[(idx + 1) % areas.size]) }
+                    }
+                }
+                item {
+                    SettingRow("屏蔽彩色弹幕", if (settings.danmakuBlockColor) "已开启" else "已关闭") {
+                        app.preferences.update { it.copy(danmakuBlockColor = !it.danmakuBlockColor) }
+                    }
+                }
+                item {
+                    val castLabel = if (settings.dlnaCastEnabled) dlnaStatusText.ifBlank { "已开启 (Onda)" } else "已关闭"
+                    SettingRow("原生投屏接收 (DLNA)", castLabel) {
+                        val next = !settings.dlnaCastEnabled
+                        app.preferences.update { it.copy(dlnaCastEnabled = next) }
+                        onToast(if (next) "已开启原生投屏接收（设备名：Onda）" else "已关闭原生投屏接收")
+                    }
+                }
+                item {
+                    val updStatus = when {
+                        downloadPct >= 0 -> "正在加速下载 $downloadPct%"
+                        checkingUpdate -> "正在 6 镜像并发测速..."
+                        availableUpdate != null -> "发现新版本 v${availableUpdate.versionName}（点击下载）"
+                        else -> "点击立即检查"
+                    }
+                    SettingRow("检查应用更新", updStatus) {
+                        if (checkingUpdate || downloadPct >= 0) return@SettingRow
+                        if (availableUpdate != null) {
+                            downloadPct = 0
+                            onToast("正在通过最快镜像下载 v${availableUpdate.versionName}...")
+                            scope.launch {
+                                OndaUpdater.downloadApk(ctx, app.httpClient, availableUpdate) { downloadPct = it }
+                                    .onSuccess { f -> downloadPct = -1; OndaUpdater.launchInstaller(ctx, f) }
+                                    .onFailure { downloadPct = -1; onToast("下载失败：${it.message}") }
+                            }
+                        } else {
+                            checkingUpdate = true
+                            onToast("正在 6 镜像并发检测更新...")
+                            scope.launch {
+                                OndaUpdater.checkLatest(app.httpClient)
+                                    .onSuccess { info ->
+                                        checkingUpdate = false
+                                        onUpdateFound(info)
+                                        onToast(if (info != null) "发现新版本 v${info.versionName}（${info.sourceLabel}），再按确认下载" else "当前已是最新版本")
+                                    }
+                                    .onFailure {
+                                        checkingUpdate = false
+                                        onToast("检查更新失败：${it.message}")
+                                    }
+                            }
+                        }
+                    }
+                }
+                if (downloadPct >= 0) {
+                    item { Text("正在下载安装包... $downloadPct%", color = p.pink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                }
+                item {
+                    SettingRow("局域网扫码查看日志", if (lanLogUrl != null) "服务运行中" else "一键开启") {
+                        val u = app.lanLogServer.start(scope)
+                        if (u != null) { lanLogUrl = u; lanQr = generateQrBitmap(u, 280) }
+                        else onToast("未获取到局域网 IP")
+                    }
+                }
+                item {
+                    SettingRow("导出诊断报告到本地", "点击导出 .txt") {
+                        OndaDiagnostics.exportToLocalFile(ctx)
+                            .onSuccess { onToast("已导出：${it.name}") }
+                            .onFailure { onToast("导出失败：${it.message}") }
+                    }
+                }
+                if (settings.isLoggedIn) {
+                    item {
+                        SettingRow("退出登录 (${settings.nickname.ifBlank { settings.dedeUserId }})", "清除会话") {
+                            app.preferences.update { it.copy(sessdata = "", biliJct = "", dedeUserId = "", nickname = "") }
+                            onToast("已退出登录")
+                        }
+                    }
+                }
+            }
+
+            if (lanQr != null && lanLogUrl != null) {
+                Column(
+                    Modifier.width(220.dp).fillMaxHeight().background(p.surfaceElevated, RoundedCornerShape(14.dp)).padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("手机扫码看日志", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    Image(lanQr!!, contentDescription = null, modifier = Modifier.size(170.dp).clip(RoundedCornerShape(8.dp)))
+                    Spacer(Modifier.height(8.dp))
+                    Text(lanLogUrl!!, color = p.textSecondary, fontSize = 11.sp)
+                }
+            }
+        }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SettingRow(title: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalOndaPalette.current
+    var f by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .onFocusChanged { f = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .background(if (f) p.pink else p.surfaceElevated, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = if (f) Color.White else p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = if (f) Color.White else p.textSecondary, fontSize = 13.sp)
+    }
+}
+

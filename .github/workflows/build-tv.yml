@@ -6,11 +6,11 @@ on:
       version_name:
         description: "Release version name"
         required: false
-        default: "1.0.0"
+        default: "1.7.0"
       version_code:
         description: "Release version code"
         required: false
-        default: "36"
+        default: "65"
   push:
     branches: [ main ]
     tags: [ "v*" ]

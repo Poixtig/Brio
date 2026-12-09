@@ -1,7 +1,7 @@
 {
-  "versionName": "1.6.0",
-  "versionCode": 64,
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.6.0/Onda-v1.6.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.6.0/Onda-v1.6.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.6.0：1) UP 主空间与播放菜单新增「正序连播 (旧→新) / 倒序连播 (新→旧) / 关闭连播」三态切换（仅作用于 UP 主空间，不污染推荐流），轻松从旧视频一口气追到最新更新；2) 从播放页进入 UP 主主页时自动定位并滚动聚焦到当前正在看的视频卡片。"
+  "versionName": "1.7.0",
+  "versionCode": 65,
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.7.0/Onda-v1.7.0-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Onda/releases/download/v1.7.0/Onda-v1.7.0-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.7.0：1) 全功能按域解耦（B站分域API 7文件、搜索/键盘/设置/扫码登录独立拆分、首页状态与卡片解耦、播放页HUD组件解耦）；2) 升级 Apple tvOS 丝滑搜索键盘（独立重组域 60fps 零卡顿、九宫格/全键盘平滑过渡动画、键盘上方拼音候选词条选词后自动回焦）。"
 }
