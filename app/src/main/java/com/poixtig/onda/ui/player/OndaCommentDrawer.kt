@@ -5,6 +5,15 @@ import com.poixtig.onda.data.api.*
 import android.graphics.Bitmap
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -25,6 +34,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -90,6 +100,7 @@ fun OndaCommentDrawer(
     aid: Long,
     bvid: String = "",
     initialTotalCount: Long = 0L,
+    commentCache: MutableMap<Pair<Long, Int>, BiliCommentPage>? = null,
     onDismiss: () -> Unit
 ) {
     val p = LocalOndaPalette.current
@@ -107,14 +118,17 @@ fun OndaCommentDrawer(
     var readingReturnRpid by remember { mutableLongStateOf(0L) }
     val readerFocus = remember { FocusRequester() }
 
-    var comments by remember { mutableStateOf<List<BiliCommentItem>>(emptyList()) }
+    val initialCached = remember(aid) { if (aid > 0L) commentCache?.get(aid to 3) else null }
+    var comments by remember { mutableStateOf<List<BiliCommentItem>>(initialCached?.items.orEmpty()) }
     var resolvedAid by remember(aid, bvid) { mutableLongStateOf(aid) }
-    var totalCommentCount by remember(aid, bvid, initialTotalCount) { mutableIntStateOf(initialTotalCount.toInt().coerceAtLeast(0)) }
-    var nextOffset by remember { mutableStateOf("") }
+    var totalCommentCount by remember(aid, bvid, initialTotalCount) {
+        mutableIntStateOf(maxOf(initialTotalCount.toInt().coerceAtLeast(0), initialCached?.totalCount ?: 0))
+    }
+    var nextOffset by remember { mutableStateOf(initialCached?.nextOffset.orEmpty()) }
     var retryNonce by remember { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(initialCached == null) }
     var loadingMore by remember { mutableStateOf(false) }
-    var hasMore by remember { mutableStateOf(true) }
+    var hasMore by remember { mutableStateOf(initialCached?.let { !it.isEnd } ?: true) }
     var err by remember { mutableStateOf<String?>(null) }
     val retryFocus = remember { FocusRequester() }
 
@@ -149,7 +163,6 @@ fun OndaCommentDrawer(
     BackHandler(enabled = true) { handleLayeredBack() }
 
     LaunchedEffect(aid, bvid, sortMode, retryNonce) {
-        comments = emptyList()
         readingComment = null
         readingReturnRpid = 0L
         pendingExpandParentRpid = 0L
@@ -158,9 +171,25 @@ fun OndaCommentDrawer(
         replyPages = emptyMap()
         replyTotals = emptyMap()
         pagePickerRpid = 0L
-        nextOffset = ""
-        loading = true; err = null; hasMore = true
+        err = null
+
         var targetAid = if (aid > 0L) aid else resolvedAid
+        val cachedPage = if (retryNonce == 0 && targetAid > 0L) commentCache?.get(targetAid to sortMode) else null
+        if (cachedPage != null) {
+            comments = cachedPage.items
+            totalCommentCount = maxOf(totalCommentCount, cachedPage.totalCount, cachedPage.items.size)
+            nextOffset = cachedPage.nextOffset
+            hasMore = !cachedPage.isEnd
+            loading = false
+            delay(20)
+            if (comments.isNotEmpty()) runCatching { firstFocus.requestFocus() }
+            else runCatching { retryFocus.requestFocus() }
+            return@LaunchedEffect
+        }
+
+        comments = emptyList()
+        nextOffset = ""
+        loading = true; hasMore = true
         if (targetAid <= 0L && bvid.isNotBlank()) {
             targetAid = withTimeoutOrNull(8_000L) {
                 app.apiClient.fetchVideoDetail(bvid).getOrNull()?.aid ?: 0L
@@ -171,7 +200,7 @@ fun OndaCommentDrawer(
             OndaDiagnostics.log("Comment", "open aborted: aid=0 bvid=$bvid")
             loading = false
             err = "无法获取当前视频评论 ID"
-            delay(50)
+            delay(40)
             runCatching { retryFocus.requestFocus() }
             return@LaunchedEffect
         }
@@ -189,6 +218,7 @@ fun OndaCommentDrawer(
                 totalCommentCount = maxOf(totalCommentCount, pageData.totalCount, pageData.items.size)
                 nextOffset = pageData.nextOffset
                 hasMore = !pageData.isEnd
+                commentCache?.put(targetAid to sortMode, pageData)
             }.onFailure {
                 OndaDiagnostics.logError("Comment", "load failed aid=$targetAid mode=$sortMode", it)
                 err = it.message ?: "评论加载失败"
@@ -196,7 +226,7 @@ fun OndaCommentDrawer(
             }
         }
         loading = false
-        delay(60)
+        delay(30)
         if (comments.isNotEmpty()) {
             runCatching { firstFocus.requestFocus() }
         } else {
@@ -370,23 +400,35 @@ fun OndaCommentDrawer(
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1EFFFFFF)))
 
+            val bodyMode = when {
+                loading -> "loading"
+                !err.isNullOrBlank() && comments.isEmpty() -> "error"
+                comments.isEmpty() -> "empty"
+                else -> "list_$sortMode"
+            }
+            AnimatedContent(
+                targetState = bodyMode,
+                transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(90)) },
+                modifier = Modifier.fillMaxSize(),
+                label = "comment_body"
+            ) { modeKey ->
             when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                modeKey == "loading" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("正在加载评论...", color = Color(0xDDFFFFFF), fontSize = 14.sp)
                         OndaFocusPill("关闭", modifier = Modifier.focusRequester(retryFocus)) { onDismiss() }
                     }
                 }
-                !err.isNullOrBlank() && comments.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                modeKey == "error" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(err!!, color = Color(0xDDFFFFFF), fontSize = 14.sp)
+                        Text(err ?: "评论加载失败", color = Color(0xDDFFFFFF), fontSize = 14.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OndaFocusPill("重新加载", active = true, modifier = Modifier.focusRequester(retryFocus)) { retryNonce++ }
                             OndaFocusPill("关闭") { onDismiss() }
                         }
                     }
                 }
-                comments.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                modeKey == "empty" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("暂无评论", color = Color(0xBBFFFFFF), fontSize = 14.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -399,8 +441,8 @@ fun OndaCommentDrawer(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 24.dp)
                     ) {
                         itemsIndexed(
                             items = flatRows,
@@ -422,8 +464,29 @@ fun OndaCommentDrawer(
                                     val avatarReq = remember(c.avatarUrl) {
                                         ImageRequest.Builder(ctx).data(c.avatarUrl).size(56, 56).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
                                     }
+                                    val focusScale by animateFloatAsState(
+                                        targetValue = if (focused) 1.018f else 1f,
+                                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+                                        label = "root_scale"
+                                    )
+                                    val cardBg by animateColorAsState(
+                                        targetValue = if (focused) Color(0x2AFFFFFF) else Color(0x12FFFFFF),
+                                        animationSpec = tween(140),
+                                        label = "root_bg"
+                                    )
+                                    val cardBorder by animateColorAsState(
+                                        targetValue = if (focused) p.pink else Color(0x18FFFFFF),
+                                        animationSpec = tween(140),
+                                        label = "root_border"
+                                    )
                                     Column(
                                         Modifier.fillMaxWidth()
+                                            .animateItem(
+                                                fadeInSpec = tween(140),
+                                                placementSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                                                fadeOutSpec = tween(100)
+                                            )
+                                            .graphicsLayer { scaleX = focusScale; scaleY = focusScale }
                                             .focusRequester(rootReq)
                                             .let { if (idx == 0) it.focusRequester(firstFocus) else it }
                                             .onFocusChanged { focused = it.isFocused }
@@ -443,8 +506,8 @@ fun OndaCommentDrawer(
                                                     }
                                                 } else false
                                             }
-                                            .background(if (focused) Color(0x28FFFFFF) else Color(0x12FFFFFF), RoundedCornerShape(12.dp))
-                                            .border(if (focused) 1.5.dp else 1.dp, if (focused) p.pink else Color(0x18FFFFFF), RoundedCornerShape(12.dp))
+                                            .background(cardBg, RoundedCornerShape(12.dp))
+                                            .border(if (focused) 1.5.dp else 1.dp, cardBorder, RoundedCornerShape(12.dp))
                                             .padding(11.dp),
                                         verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
@@ -501,8 +564,34 @@ fun OndaCommentDrawer(
                                     val subAvatarReq = remember(rep.avatarUrl) {
                                         ImageRequest.Builder(ctx).data(rep.avatarUrl).size(44, 44).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
                                     }
+                                    val subScale by animateFloatAsState(
+                                        targetValue = if (focused) 1.015f else 1f,
+                                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+                                        label = "sub_scale"
+                                    )
+                                    val subBarColor by animateColorAsState(
+                                        targetValue = if (focused) p.pink else Color(0x2EFFFFFF),
+                                        animationSpec = tween(140),
+                                        label = "sub_bar"
+                                    )
+                                    val subBg by animateColorAsState(
+                                        targetValue = if (focused) Color(0x2AFFFFFF) else Color(0x14FFFFFF),
+                                        animationSpec = tween(140),
+                                        label = "sub_bg"
+                                    )
+                                    val subBorder by animateColorAsState(
+                                        targetValue = if (focused) p.pink else Color(0x1CFFFFFF),
+                                        animationSpec = tween(140),
+                                        label = "sub_border"
+                                    )
                                     Row(
-                                        Modifier.fillMaxWidth().padding(start = 24.dp),
+                                        Modifier.fillMaxWidth()
+                                            .animateItem(
+                                                fadeInSpec = tween(140),
+                                                placementSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                                                fadeOutSpec = tween(100)
+                                            )
+                                            .padding(start = 24.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.Top
                                     ) {
@@ -511,12 +600,13 @@ fun OndaCommentDrawer(
                                             Modifier.padding(top = 6.dp)
                                                 .width(2.dp)
                                                 .height(34.dp)
-                                                .background(if (focused) p.pink else Color(0x2EFFFFFF), RoundedCornerShape(1.dp))
+                                                .background(subBarColor, RoundedCornerShape(1.dp))
                                         )
                                         val subFocus = remember(rep.rpid) { subReplyFocusMap.getOrPut(rep.rpid) { FocusRequester() } }
                                         val isLongSub = remember(rep.content) { rep.content.length > 90 || rep.content.count { it == '\n' } >= 4 }
                                         Row(
                                             Modifier.weight(1f)
+                                                .graphicsLayer { scaleX = subScale; scaleY = subScale }
                                                 .focusRequester(subFocus)
                                                 .onFocusChanged { focused = it.isFocused }
                                                 .focusable()
@@ -525,8 +615,8 @@ fun OndaCommentDrawer(
                                                         readingReturnRpid = rep.rpid; readingComment = rep; true
                                                     } else false
                                                 }
-                                                .background(if (focused) Color(0x2AFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(10.dp))
-                                                .border(if (focused) 1.5.dp else 0.8.dp, if (focused) p.pink else Color(0x1CFFFFFF), RoundedCornerShape(10.dp))
+                                                .background(subBg, RoundedCornerShape(10.dp))
+                                                .border(if (focused) 1.5.dp else 0.8.dp, subBorder, RoundedCornerShape(10.dp))
                                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.Top
@@ -576,7 +666,13 @@ fun OndaCommentDrawer(
                                 is CommentRow.LoadMoreSub -> {
                                     val triggerReq = remember(row.parentRpid) { pageTriggerFocusMap.getOrPut(row.parentRpid) { FocusRequester() } }
                                     Row(
-                                        Modifier.fillMaxWidth().padding(start = 34.dp, top = 2.dp, bottom = 2.dp),
+                                        Modifier.fillMaxWidth()
+                                            .animateItem(
+                                                fadeInSpec = tween(140),
+                                                placementSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                                                fadeOutSpec = tween(100)
+                                            )
+                                            .padding(start = 34.dp, top = 2.dp, bottom = 2.dp),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -626,6 +722,7 @@ fun OndaCommentDrawer(
                         }
                     }
                 }
+            }
             }
         }
 

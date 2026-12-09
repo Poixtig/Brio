@@ -194,11 +194,11 @@ internal fun handleOndaPlayerKeyEvent(
                     }
                 }
             } else {
-                // First tap: wait 260ms; if no second tap arrives, trigger Scheme 1A overlay
+                // First tap: wait 180ms; if no second tap arrives, trigger Scheme 1A overlay
                 ui.cancelPendingUdTap()
                 ui.pendingUdKeyCode = code
                 ui.udSingleTapJob = scope.launch {
-                    delay(260L)
+                    delay(180L)
                     ui.pendingUdKeyCode = 0
                     ui.udSingleTapJob = null
                     if (ui.hasAnyOverlayOpen() || ui.curCard?.isLive == true) return@launch

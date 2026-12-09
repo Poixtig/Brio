@@ -485,6 +485,7 @@ fun OndaPlayerScreen(
         ui.activeCid = targetCid
         ui.loadedDmSegs.clear()
         ui.inFlightDmSegs.clear()
+        ui.commentPageCache.clear()
         ui.videoshotInfo = null
         ui.webMaskSession?.clear()
         ui.webMaskSession = null
@@ -603,6 +604,20 @@ fun OndaPlayerScreen(
                     ui.liked = rel.liked
                     ui.coinCount = rel.coinCount
                     ui.favoured = rel.favoured
+                }
+            }
+            val prewarmAid = d?.aid ?: card.aid
+            if (prewarmAid > 0L) {
+                scope.launch {
+                    delay(1_200L)
+                    if (ui.activeCid != targetCid) return@launch
+                    val cacheKey = prewarmAid to 3
+                    if (ui.commentPageCache.containsKey(cacheKey)) return@launch
+                    app.apiClient.fetchVideoCommentsCursor(prewarmAid, "", 3).onSuccess { pageData ->
+                        if (ui.activeCid == targetCid) {
+                            ui.commentPageCache[cacheKey] = pageData
+                        }
+                    }
                 }
             }
         }

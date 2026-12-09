@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import com.poixtig.onda.data.api.BiliAiSummary
 import com.poixtig.onda.data.api.BiliChapter
+import com.poixtig.onda.data.api.BiliCommentPage
 import com.poixtig.onda.data.api.BiliStreamOption
 import com.poixtig.onda.data.api.BiliSubtitleCue
 import com.poixtig.onda.data.api.BiliSubtitleTrack
@@ -127,6 +128,8 @@ class OndaPlayerUiState(
     var aiSummaryLoading by mutableStateOf(false)
     val loadedDmSegs = mutableSetOf<Int>()
     val inFlightDmSegs: MutableSet<Int> = java.util.Collections.synchronizedSet(HashSet())
+    val commentPageCache: MutableMap<Pair<Long, Int>, BiliCommentPage> =
+        java.util.Collections.synchronizedMap(LinkedHashMap())
     var liveDanmakuList by mutableStateOf<List<BiliLiveDanmakuMsg>>(emptyList())
 
     // --- Adaptive Linear Seek Engine internals ---

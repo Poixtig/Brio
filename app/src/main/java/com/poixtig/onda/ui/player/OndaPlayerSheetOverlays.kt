@@ -287,7 +287,7 @@ internal fun OndaPlayerSheetOverlays(
     ) {
         val aidNow = ui.detail?.aid ?: curCard?.aid ?: 0L
         val bvidNow = ui.detail?.bvid?.ifBlank { curCard?.bvid.orEmpty() } ?: curCard?.bvid.orEmpty()
-        OndaCommentDrawer(app = app, aid = aidNow, bvid = bvidNow, initialTotalCount = ui.detail?.replyCount ?: 0L, onDismiss = {
+        OndaCommentDrawer(app = app, aid = aidNow, bvid = bvidNow, initialTotalCount = ui.detail?.replyCount ?: 0L, commentCache = ui.commentPageCache, onDismiss = {
             ui.commentDrawerOpen = false
             scope.launch { delay(30); runCatching { ui.rootFocus.requestFocus() } }
         })

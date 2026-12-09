@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.3",
-  "versionCode": 69,
+  "versionName": "1.0.4",
+  "versionCode": 70,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.3/Onda-v1.0.3-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.3：\n1. 根治评论区一直停在「正在加载评论...」的协程死锁问题（移除 LazyColumn 挂载前调用 scrollToItem(0) 导致的永久挂起）；\n2. 补齐评论区全链路异常日志与首次请求异常自动回退兜底，并为 API 连接池增加 10 秒 callTimeout 硬上限防止单次请求卡死。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.4/Onda-v1.0.4-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.4：\n1. 优化评论区打开速度：视频起播 1.2 秒后后台静默预热第 1 页热评并内存缓存、收紧遥控器上键防抖窗口至 180ms，打开评论抽屉即开即看；\n2. 优化评论区交互动效：为主评论与二级回复补齐 GPU 合成焦点微缩放与颜色平滑过渡、列表项展开/收起位移动画及状态淡入淡出过渡；\n3. 升级 GitHub Actions 构建工作流至 Node.js 24 原生版本（checkout@v6 / setup-java@v5 / setup-gradle@v5 / upload-artifact@v6）。"
 }
