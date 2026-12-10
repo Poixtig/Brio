@@ -475,5 +475,3 @@ fun OndaFooterLoadMoreBar(label: String = "正在加载更多", modifier: Modifi
     }
 }
 
-/** Official-style Bilibili Triple-Like (一键三连) Charge Ring + Overshoot Spring + Particle Burst! */
-@OptIn(ExperimentalTvMaterial3Api::class)

@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.poixtig.onda.data.api.BiliSteinChoice
 import com.poixtig.onda.data.api.BiliVideoCard
-import com.poixtig.onda.data.api.BiliVideoStream
+import com.poixtig.onda.data.api.BiliStreamOption
 import com.poixtig.onda.data.prefs.OndaSettings
 import com.poixtig.onda.player.OndaPlayerHost
 import com.poixtig.onda.player.OndaPlayerState
@@ -189,7 +189,7 @@ internal fun BoxScope.OndaCloudResumePrompt(ui: OndaPlayerUiState) {
 internal fun BoxScope.OndaPlayerStatsHud(
     ui: OndaPlayerUiState,
     curCard: BiliVideoCard?,
-    curStream: BiliVideoStream?,
+    curStream: BiliStreamOption?,
     settings: OndaSettings,
     playerHost: OndaPlayerHost,
     playerState: OndaPlayerState,

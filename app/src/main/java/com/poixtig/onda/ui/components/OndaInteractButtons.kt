@@ -49,6 +49,7 @@ import java.util.Date
 import java.util.Locale
 
 
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun OndaTripleChargeOverlay(progress: Float, burst: Boolean = false, modifier: Modifier = Modifier) {
     val pink = Color(0xFFFB7299)
