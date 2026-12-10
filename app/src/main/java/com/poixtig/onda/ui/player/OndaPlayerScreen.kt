@@ -58,7 +58,7 @@ import com.poixtig.onda.player.OndaDanmakuView
 import com.poixtig.onda.player.OndaPlayerHost
 import com.poixtig.onda.ui.components.OndaSeekCenterBadge
 import com.poixtig.onda.ui.components.OndaTripleChargeOverlay
-import com.poixtig.onda.ui.components.OndaTvLoadingIndicator
+import com.poixtig.onda.ui.components.OndaPlayerBufferLoader
 import com.poixtig.onda.ui.components.formatPubDate
 import com.poixtig.onda.ui.components.tvOsGlassSurface
 import com.poixtig.onda.ui.theme.LocalOndaPalette
@@ -856,7 +856,7 @@ fun OndaPlayerScreen(
                 realBps >= 1_024L -> "${realBps / 1_024L} KB/s"
                 else -> ""
             }
-            OndaTvLoadingIndicator(label = ui.loadingHint ?: "正在缓冲...", speedText = spd)
+            OndaPlayerBufferLoader(label = ui.loadingHint ?: "正在缓冲...", speedText = spd)
         }
 
         // Top-right isolated clock capsule

@@ -44,6 +44,7 @@ import coil.request.ImageRequest
 import com.poixtig.onda.OndaApp
 import com.poixtig.onda.player.OndaPlayerHost
 import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.components.OndaInlineWaveLoader
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -385,7 +386,7 @@ internal fun OndaPlayerSheetOverlays(
                 when {
                     ui.aiSummaryLoading -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("正在获取官方 AI 解读...", color = Color(0xCCFFFFFF), fontSize = 14.sp)
+                            OndaInlineWaveLoader("正在生成官方 AI 解读", isAiMode = true)
                         }
                     }
                     ui.aiSummary?.errorHint != null -> {

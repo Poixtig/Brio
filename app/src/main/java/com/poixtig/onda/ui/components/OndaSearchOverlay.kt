@@ -675,7 +675,7 @@ fun OndaSearchOverlay(
 
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
-                        loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OndaTvLoadingIndicator("正在搜索「$activeSearchKw」...") }
+                        loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OndaSearchRadarLoader("正在搜索「$activeSearchKw」") }
                         err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(err!!, color = p.textSecondary, fontSize = 15.sp) }
                         filterTab == SearchFilterTab.VIDEO -> {
                             LazyVerticalGrid(

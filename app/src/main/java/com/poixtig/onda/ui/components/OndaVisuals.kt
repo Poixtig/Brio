@@ -67,15 +67,20 @@ fun formatPubDate(sec: Long): String {
     }
 }
 
-/** Reference official-style 120x120 Little-TV (chunky rounded frame, V-antennae, stubby feet, tilted bar eyes, w cat mouth) */
-private fun DrawScope.drawRedrawnLittleTv(color: Color, eyeScaleY: Float = 1f, topOffset: Float = 0f) {
+/** Reference official-style 120x120 Little-TV matching the new minimalist sakura-pink & white app icon */
+private fun DrawScope.drawRedrawnLittleTv(
+    color: Color,
+    eyeScaleY: Float = 1f,
+    eyeOffsetX: Float = 0f,
+    topOffset: Float = 0f
+) {
     val sx = size.width / 120f
     val sy = (size.height - topOffset) / 120f
     val oy = topOffset
 
     // V-shaped chunky round antennae
-    drawLine(color, Offset(40f * sx, oy + 20f * sy), Offset(54f * sx, oy + 34f * sy), strokeWidth = 9f * sx, cap = StrokeCap.Round)
-    drawLine(color, Offset(80f * sx, oy + 20f * sy), Offset(66f * sx, oy + 34f * sy), strokeWidth = 9f * sx, cap = StrokeCap.Round)
+    drawLine(color, Offset(40f * sx, oy + 20f * sy), Offset(54f * sx, oy + 34f * sy), strokeWidth = 9.2f * sx, cap = StrokeCap.Round)
+    drawLine(color, Offset(80f * sx, oy + 20f * sy), Offset(66f * sx, oy + 34f * sy), strokeWidth = 9.2f * sx, cap = StrokeCap.Round)
 
     // Thick rounded TV frame: rect(14, 34, 92, 64, rx=18)
     drawRoundRect(
@@ -83,28 +88,29 @@ private fun DrawScope.drawRedrawnLittleTv(color: Color, eyeScaleY: Float = 1f, t
         topLeft = Offset(14f * sx, oy + 34f * sy),
         size = Size(92f * sx, 64f * sy),
         cornerRadius = CornerRadius(18f * sx, 18f * sy),
-        style = Stroke(width = 10f * sx)
+        style = Stroke(width = 10.5f * sx)
     )
 
     // Stubby round bottom feet
-    drawCircle(color, radius = 6f * sx, center = Offset(34f * sx, oy + 102f * sy))
-    drawCircle(color, radius = 6f * sx, center = Offset(86f * sx, oy + 102f * sy))
+    drawCircle(color, radius = 6.2f * sx, center = Offset(34f * sx, oy + 102f * sy))
+    drawCircle(color, radius = 6.2f * sx, center = Offset(86f * sx, oy + 102f * sy))
 
-    // Iconic tilted rectangular sleepy bar eyes (-12deg left / +12deg right) with blink scaling
-    val eh = (7.5f * eyeScaleY).coerceAtLeast(1.4f)
+    // Iconic tilted rectangular bar eyes (-12deg left / +12deg right) with optional blink & horizontal scan offset
+    val eh = (7.8f * eyeScaleY).coerceAtLeast(1.4f)
     val ey = 60.75f - eh / 2f
-    rotate(degrees = -12f, pivot = Offset(41f * sx, oy + 60.75f * sy)) {
+    val ex = eyeOffsetX
+    rotate(degrees = -12f, pivot = Offset((41f + ex) * sx, oy + 60.75f * sy)) {
         drawRoundRect(
             color = color,
-            topLeft = Offset(31f * sx, oy + ey * sy),
+            topLeft = Offset((31f + ex) * sx, oy + ey * sy),
             size = Size(20f * sx, eh * sy),
             cornerRadius = CornerRadius(1.5f * sx, 1.5f * sy)
         )
     }
-    rotate(degrees = 12f, pivot = Offset(79f * sx, oy + 60.75f * sy)) {
+    rotate(degrees = 12f, pivot = Offset((79f + ex) * sx, oy + 60.75f * sy)) {
         drawRoundRect(
             color = color,
-            topLeft = Offset(69f * sx, oy + ey * sy),
+            topLeft = Offset((69f + ex) * sx, oy + ey * sy),
             size = Size(20f * sx, eh * sy),
             cornerRadius = CornerRadius(1.5f * sx, 1.5f * sy)
         )
@@ -116,7 +122,7 @@ private fun DrawScope.drawRedrawnLittleTv(color: Color, eyeScaleY: Float = 1f, t
         quadraticTo(54.5f * sx, oy + 84f * sy, 60f * sx, oy + 77f * sy)
         quadraticTo(65.5f * sx, oy + 84f * sy, 71f * sx, oy + 77f * sy)
     }
-    drawPath(mouth, color = color, style = Stroke(width = 5.2f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(mouth, color = color, style = Stroke(width = 5.4f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 /** Unified top-bar brand icon matching the redrawn Little-TV */
@@ -127,108 +133,68 @@ fun OndaLittleTvLogo(modifier: Modifier = Modifier, size: Dp = 26.dp, tint: Colo
     }
 }
 
-/** Exact 1:1 port of user's mode-splash transition: spring pop-in + blink + "哔哩哔哩 (゜-゜)つロ 干杯~" */
-@OptIn(ExperimentalTvMaterial3Api::class)
+/** Redesigned Minimalist Splash Screen: full-bleed Sakura Pink (#FB7299) + pure white Little-TV matching launcher & TV banner 1:1 */
 @Composable
 fun OndaSplashScreen() {
-    val p = LocalOndaPalette.current
-    val pink = Color(0xFFFB7299)
+    val sakuraPink = Color(0xFFFB7299)
     val anim = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        anim.animateTo(1f, animationSpec = tween(durationMillis = 2400, easing = LinearEasing))
+        anim.animateTo(1f, animationSpec = tween(durationMillis = 1450, easing = LinearEasing))
     }
     val t = anim.value
 
-    // Map t in [0..1] to the exact HTML splash keyframes
     val tvAlpha = when {
         t < 0.18f -> (t / 0.18f)
-        t < 0.82f -> 1f
-        else -> (1f - (t - 0.82f) / 0.18f).coerceIn(0f, 1f)
+        t < 0.78f -> 1f
+        else -> (1f - (t - 0.78f) / 0.22f).coerceIn(0f, 1f)
     }
     val tvScale = when {
-        t < 0.18f -> 0.65f + (1.06f - 0.65f) * (t / 0.18f)
-        t < 0.28f -> 1.06f + (0.98f - 1.06f) * ((t - 0.18f) / 0.10f)
-        t < 0.36f -> 0.98f + (1.00f - 0.98f) * ((t - 0.28f) / 0.08f)
-        t < 0.82f -> 1.0f
-        else -> 1.0f + 0.10f * ((t - 0.82f) / 0.18f)
-    }
-    val tvTy = when {
-        t < 0.18f -> 20f + (-4f - 20f) * (t / 0.18f)
-        t < 0.28f -> -4f + (0f - -4f) * ((t - 0.18f) / 0.10f)
-        else -> 0f
+        t < 0.20f -> 0.74f + (1.05f - 0.74f) * (t / 0.20f)
+        t < 0.30f -> 1.05f + (0.985f - 1.05f) * ((t - 0.20f) / 0.10f)
+        t < 0.38f -> 0.985f + (1.0f - 0.985f) * ((t - 0.30f) / 0.08f)
+        t < 0.78f -> 1.0f
+        else -> 1.0f + 0.08f * ((t - 0.78f) / 0.22f)
     }
     val eyeScaleY = when {
-        t in 0.42f..0.47f -> 1f - 0.9f * ((t - 0.42f) / 0.05f)
-        t in 0.47f..0.52f -> 0.1f + 0.9f * ((t - 0.47f) / 0.05f)
+        t in 0.40f..0.46f -> 1f - 0.88f * ((t - 0.40f) / 0.06f)
+        t in 0.46f..0.52f -> 0.12f + 0.88f * ((t - 0.46f) / 0.06f)
         else -> 1f
     }
-    val tagAlpha = when {
-        t < 0.16f -> 0f
-        t < 0.32f -> (t - 0.16f) / 0.16f
-        t < 0.80f -> 1f
-        else -> (1f - (t - 0.80f) / 0.20f).coerceIn(0f, 1f)
-    }
-    val tagTy = if (t < 0.32f) 10f * (1f - ((t - 0.16f).coerceAtLeast(0f) / 0.16f)) else 0f
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF12141A)), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Canvas(
-                Modifier.size(96.dp).graphicsLayer {
-                    alpha = tvAlpha
-                    scaleX = tvScale
-                    scaleY = tvScale
-                    translationY = tvTy.dp.toPx()
-                }
-            ) {
-                drawRedrawnLittleTv(pink, eyeScaleY = eyeScaleY)
+    Box(Modifier.fillMaxSize().background(sakuraPink), contentAlignment = Alignment.Center) {
+        Canvas(
+            Modifier.size(124.dp).graphicsLayer {
+                alpha = tvAlpha
+                scaleX = tvScale
+                scaleY = tvScale
             }
-            Text(
-                "Onda",
-                color = pink,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.5.sp,
-                modifier = Modifier.graphicsLayer {
-                    alpha = tagAlpha
-                    translationY = tagTy.dp.toPx()
-                }
-            )
-            Text(
-                "哔哩哔哩 (゜-゜)つロ 干杯~",
-                color = Color(0xAAFFFFFF),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 1.sp,
-                modifier = Modifier.graphicsLayer {
-                    alpha = tagAlpha * 0.82f
-                    translationY = tagTy.dp.toPx()
-                }
-            )
+        ) {
+            drawRedrawnLittleTv(Color.White, eyeScaleY = eyeScaleY)
         }
     }
 }
 
-/** Plan C Sakura-Pink Loader: antenna radio-wave signal pulses + gentle bob + blinking tilted eyes */
+/** Scenario 1: Player buffering / stream startup — compact dark capsule + mini sakura TV + dual radio-wave signal + speed */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun OndaTvLoadingIndicator(label: String, speedText: String = "", modifier: Modifier = Modifier) {
-    val inf = rememberInfiniteTransition(label = "tv_signal")
+fun OndaPlayerBufferLoader(label: String, speedText: String = "", modifier: Modifier = Modifier) {
+    val inf = rememberInfiniteTransition(label = "player_buf")
     val bobY by inf.animateFloat(
         initialValue = 0f,
-        targetValue = -4.5f,
-        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        targetValue = -3.2f,
+        animationSpec = infiniteRepeatable(tween(680, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "bobY"
     )
     val wave1 by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart),
         label = "w1"
     )
     val wave2 by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, delayMillis = 350, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(1300, delayMillis = 360, easing = LinearEasing), RepeatMode.Restart),
         label = "w2"
     )
     val eyeScaleY by inf.animateFloat(
@@ -236,68 +202,227 @@ fun OndaTvLoadingIndicator(label: String, speedText: String = "", modifier: Modi
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = keyframes {
-                durationMillis = 3200
+                durationMillis = 3000
                 1f at 0
-                1f at 1344
-                0.15f at 1440
-                1f at 1536
-                1f at 3200
+                1f at 1280
+                0.15f at 1370
+                1f at 1460
+                1f at 3000
             }
         ),
         label = "blink"
     )
-    val dot1 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "d1")
-    val dot2 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(700, delayMillis = 180), RepeatMode.Reverse), label = "d2")
-    val dot3 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(700, delayMillis = 360), RepeatMode.Reverse), label = "d3")
     val pink = Color(0xFFFB7299)
-    val lightPink = Color(0xFFFF9EB8)
+    val lightPink = Color(0xFFFFA8C1)
 
-    Column(
+    Row(
         modifier = modifier
-            .background(Color(0xB80E1014), RoundedCornerShape(18.dp))
-            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(18.dp))
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(Color(0xC40B0D12), RoundedCornerShape(999.dp))
+            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(999.dp))
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Canvas(
-            Modifier.size(width = 72.dp, height = 78.dp).graphicsLayer {
+            Modifier.size(width = 40.dp, height = 44.dp).graphicsLayer {
                 translationY = bobY.dp.toPx()
             }
         ) {
             val sx = size.width / 120f
-            val topSpace = 14f * sx
-            // Ascending radio signal wave 1
+            val topSpace = 16f * sx
             val a1 = if (wave1 < 0.4f) wave1 / 0.4f else (1f - (wave1 - 0.4f) / 0.6f).coerceIn(0f, 1f)
-            val dy1 = (3f - 10f * wave1) * sx
+            val dy1 = (4f - 12f * wave1) * sx
             val p1 = Path().apply {
-                moveTo(44f * sx, 18f * sx + dy1)
-                quadraticTo(60f * sx, 6f * sx + dy1, 76f * sx, 18f * sx + dy1)
+                moveTo(42f * sx, 20f * sx + dy1)
+                quadraticTo(60f * sx, 6f * sx + dy1, 78f * sx, 20f * sx + dy1)
             }
-            drawPath(p1, color = pink.copy(alpha = a1 * 0.95f), style = Stroke(width = 4.5f * sx, cap = StrokeCap.Round))
+            drawPath(p1, color = pink.copy(alpha = a1 * 0.95f), style = Stroke(width = 5.5f * sx, cap = StrokeCap.Round))
 
-            // Ascending radio signal wave 2
             val a2 = if (wave2 < 0.4f) wave2 / 0.4f else (1f - (wave2 - 0.4f) / 0.6f).coerceIn(0f, 1f)
-            val dy2 = (3f - 10f * wave2) * sx
+            val dy2 = (4f - 12f * wave2) * sx
             val p2 = Path().apply {
-                moveTo(35f * sx, 11f * sx + dy2)
-                quadraticTo(60f * sx, -4f * sx + dy2, 85f * sx, 11f * sx + dy2)
+                moveTo(32f * sx, 12f * sx + dy2)
+                quadraticTo(60f * sx, -4f * sx + dy2, 88f * sx, 12f * sx + dy2)
             }
-            drawPath(p2, color = lightPink.copy(alpha = a2 * 0.85f), style = Stroke(width = 4f * sx, cap = StrokeCap.Round))
+            drawPath(p2, color = lightPink.copy(alpha = a2 * 0.85f), style = Stroke(width = 5f * sx, cap = StrokeCap.Round))
 
             drawRedrawnLittleTv(pink, eyeScaleY = eyeScaleY, topOffset = topSpace)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val baseText = label.trimEnd('.', '…')
-            Text(baseText, color = Color(0xEEFFFFFF), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(".", color = Color.White.copy(alpha = dot1), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(".", color = Color.White.copy(alpha = dot2), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(".", color = Color.White.copy(alpha = dot3), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, color = Color(0xF2FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.Medium)
             if (speedText.isNotBlank()) {
-                Spacer(Modifier.width(6.dp))
-                Text(speedText, color = pink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(speedText, color = pink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+/** Compatibility alias for player buffering loader */
+@Composable
+fun OndaTvLoadingIndicator(label: String, speedText: String = "", modifier: Modifier = Modifier) {
+    OndaPlayerBufferLoader(label = label, speedText = speedText, modifier = modifier)
+}
+
+/** Scenario 3: Search & PGC Detail full-page loader — Sakura badge + white Little-TV + dual expanding radar rings + scanning eyes */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaSearchRadarLoader(label: String, modifier: Modifier = Modifier) {
+    val inf = rememberInfiniteTransition(label = "search_radar")
+    val ring1 by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "r1"
+    )
+    val ring2 by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500, delayMillis = 750, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "r2"
+    )
+    val eyeScanX by inf.animateFloat(
+        initialValue = -3.8f,
+        targetValue = 3.8f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "scanX"
+    )
+    val eyeScaleY by inf.animateFloat(
+        initialValue = 1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 3400
+                1f at 0
+                1f at 1500
+                0.14f at 1600
+                1f at 1700
+                1f at 3400
+            }
+        ),
+        label = "blink"
+    )
+    val pink = Color(0xFFFB7299)
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(Modifier.size(116.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val maxR = size.minDimension * 0.48f
+                val minR = size.minDimension * 0.28f
+                val rad1 = minR + (maxR - minR) * ring1
+                drawCircle(
+                    color = pink.copy(alpha = (1f - ring1) * 0.55f),
+                    radius = rad1,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 2.5.dp.toPx())
+                )
+                val rad2 = minR + (maxR - minR) * ring2
+                drawCircle(
+                    color = pink.copy(alpha = (1f - ring2) * 0.45f),
+                    radius = rad2,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 2.dp.toPx())
+                )
+            }
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(pink),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(Modifier.size(44.dp)) {
+                    drawRedrawnLittleTv(Color.White, eyeScaleY = eyeScaleY, eyeOffsetX = eyeScanX)
+                }
+            }
+        }
+        Text(label, color = Color(0xE8FFFFFF), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** Scenario 4: Lightweight overlay / drawer / AI summary loader — mini sakura TV + 3 bouncing dots (+ shimmer bar for AI mode) */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaInlineWaveLoader(label: String, isAiMode: Boolean = false, modifier: Modifier = Modifier) {
+    val inf = rememberInfiniteTransition(label = "inline_wave")
+    val d1 by inf.animateFloat(0f, -5f, infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "d1")
+    val d2 by inf.animateFloat(0f, -5f, infiniteRepeatable(tween(520, delayMillis = 140, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "d2")
+    val d3 by inf.animateFloat(0f, -5f, infiniteRepeatable(tween(520, delayMillis = 280, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "d3")
+    val barShift by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "bar")
+    val pink = Color(0xFFFB7299)
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OndaLittleTvLogo(size = 24.dp, tint = pink)
+            Text(label, color = Color(0xE5FFFFFF), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf(d1, d2, d3).forEach { dy ->
+                    Box(
+                        Modifier
+                            .size(5.dp)
+                            .graphicsLayer { translationY = dy.dp.toPx() }
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(pink)
+                    )
+                }
+            }
+        }
+        if (isAiMode) {
+            Box(
+                Modifier
+                    .width(220.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0x26FFFFFF))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.42f)
+                        .graphicsLayer { translationX = (barShift * 2.2f - 0.6f) * size.width }
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Brush.horizontalGradient(listOf(Color.Transparent, pink, Color(0xFFFFB2C8), Color.Transparent)))
+                )
+            }
+        }
+    }
+}
+
+/** Scenario 5: Bottom pagination load-more bar — 18dp nodding mini sakura TV + animated dots */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaFooterLoadMoreBar(label: String = "正在加载更多", modifier: Modifier = Modifier) {
+    val inf = rememberInfiniteTransition(label = "footer_more")
+    val nodY by inf.animateFloat(0f, -2.5f, infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "nod")
+    val a1 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a1")
+    val a2 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(600, delayMillis = 160), RepeatMode.Reverse), label = "a2")
+    val a3 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(600, delayMillis = 320), RepeatMode.Reverse), label = "a3")
+    val pink = Color(0xFFFB7299)
+
+    Row(
+        modifier = modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OndaLittleTvLogo(
+            size = 18.dp,
+            tint = pink,
+            modifier = Modifier.graphicsLayer { translationY = nodY.dp.toPx() }
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(label.trimEnd('.', '…'), color = Color(0xCCFFFFFF), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+        Text(".", color = pink.copy(alpha = a1), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(".", color = pink.copy(alpha = a2), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(".", color = pink.copy(alpha = a3), fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -481,12 +606,24 @@ fun OndaSeekCenterBadge(
     }
 }
 
-/** Apple tvOS Clean Borderless Skeleton Grid */
+/** Scenario 2: Feed & UP Space first-screen Skeleton Grid with subtle Sakura-Pink shimmer sweep */
 @Composable
 fun OndaSkeletonGrid(modifier: Modifier = Modifier) {
     val p = LocalOndaPalette.current
-    val inf = rememberInfiniteTransition(label = "skel")
-    val alpha by inf.animateFloat(0.42f, 0.85f, infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "skel_a")
+    val inf = rememberInfiniteTransition(label = "skel_sakura")
+    val shift by inf.animateFloat(
+        initialValue = -0.5f,
+        targetValue = 1.5f,
+        animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
+        label = "skel_shift"
+    )
+    val baseCol = p.surfaceElevated.copy(alpha = 0.65f)
+    val sakuraHighlight = Color(0x38FB7299)
+    val shimmerBrush = Brush.linearGradient(
+        colors = listOf(baseCol, sakuraHighlight, baseCol),
+        start = Offset(shift * 420f - 220f, 0f),
+        end = Offset(shift * 420f + 220f, 220f)
+    )
     LazyVerticalGrid(
         columns = GridCells.Fixed(4),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -496,9 +633,9 @@ fun OndaSkeletonGrid(modifier: Modifier = Modifier) {
     ) {
         items(8) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(14.dp)).background(p.surfaceElevated.copy(alpha = alpha)))
-                Box(Modifier.fillMaxWidth(0.84f).height(14.dp).clip(RoundedCornerShape(5.dp)).background(p.surfaceElevated.copy(alpha = alpha)))
-                Box(Modifier.fillMaxWidth(0.52f).height(11.dp).clip(RoundedCornerShape(5.dp)).background(p.surfaceElevated.copy(alpha = alpha)))
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(14.dp)).background(shimmerBrush))
+                Box(Modifier.fillMaxWidth(0.84f).height(14.dp).clip(RoundedCornerShape(5.dp)).background(shimmerBrush))
+                Box(Modifier.fillMaxWidth(0.52f).height(11.dp).clip(RoundedCornerShape(5.dp)).background(shimmerBrush))
             }
         }
     }

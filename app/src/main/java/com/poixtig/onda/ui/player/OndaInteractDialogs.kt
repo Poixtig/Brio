@@ -29,6 +29,7 @@ import androidx.tv.material3.Text
 import com.poixtig.onda.OndaApp
 import com.poixtig.onda.data.api.BiliFavFolderWithState
 import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.components.OndaInlineWaveLoader
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -180,7 +181,7 @@ fun OndaFavPickerDialog(
 
             when {
                 loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    Text("正在拉取收藏夹列表...", color = Color(0xBBFFFFFF), fontSize = 14.sp)
+                    OndaInlineWaveLoader("正在拉取收藏夹列表")
                 }
                 !err.isNullOrBlank() -> Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
                     Text(err!!, color = Color(0xCCFFFFFF), fontSize = 14.sp)

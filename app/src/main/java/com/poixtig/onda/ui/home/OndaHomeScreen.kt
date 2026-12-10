@@ -62,6 +62,7 @@ import com.poixtig.onda.data.api.BiliPgcSearchItem
 import com.poixtig.onda.data.api.BiliVideoCard
 import com.poixtig.onda.data.prefs.OndaSettings
 import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.components.OndaFooterLoadMoreBar
 import com.poixtig.onda.ui.components.OndaSkeletonGrid
 import com.poixtig.onda.ui.components.formatPubDate
 import com.poixtig.onda.ui.components.smoothScrollToTop
@@ -669,9 +670,7 @@ fun OndaHomeScreen(
                         }
                         if (homeState.loadingMore) {
                             item(span = { GridItemSpan(6) }) {
-                                Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                                    Text("正在加载更多...", color = p.textSecondary, fontSize = 12.sp)
-                                }
+                                OndaFooterLoadMoreBar("正在加载更多")
                             }
                         }
                     }
@@ -771,9 +770,7 @@ fun OndaHomeScreen(
                         }
                         if (homeState.loadingMore) {
                             item(span = { GridItemSpan(4) }) {
-                                Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                                    Text("正在加载更多...", color = p.textSecondary, fontSize = 12.sp)
-                                }
+                                OndaFooterLoadMoreBar("正在加载更多")
                             }
                         }
                     }

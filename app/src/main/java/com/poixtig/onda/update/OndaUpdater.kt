@@ -33,32 +33,44 @@ data class OndaUpdateInfo(
 object OndaUpdater {
     private const val RAW_BASE = "https://raw.githubusercontent.com/Poixtig/Onda/main/"
     private val MIRROR_PREFIXES = listOf(
+        "gh-proxy.org" to "https://gh-proxy.org/",
+        "hk.gh-proxy.org" to "https://hk.gh-proxy.org/",
+        "cdn.gh-proxy.org" to "https://cdn.gh-proxy.org/",
+        "edgeone.gh-proxy.org" to "https://edgeone.gh-proxy.org/",
         "gh-proxy.com" to "https://gh-proxy.com/",
         "gh-proxy.net" to "https://gh-proxy.net/",
-        "gh-proxy.org" to "https://gh-proxy.org/",
         "ghfast.top" to "https://ghfast.top/",
         "ghproxy.net" to "https://ghproxy.net/",
-        "mirror.ghproxy" to "https://mirror.ghproxy.com/",
+        "ghproxy.cc" to "https://ghproxy.cc/",
+        "mirror.ghproxy.com" to "https://mirror.ghproxy.com/",
         "gh.llkk.cc" to "https://gh.llkk.cc/",
         "gh.ddlc.top" to "https://gh.ddlc.top/",
-        "moeyy" to "https://github.moeyy.xyz/",
+        "github.moeyy.xyz" to "https://github.moeyy.xyz/",
         "GitHub 直连" to ""
     )
 
     @Volatile
-    private var lastFastPrefix: String = "https://gh-proxy.com/"
+    private var lastFastPrefix: String = "https://gh-proxy.org/"
 
     private suspend fun raceManifest(
         quick: OkHttpClient,
         manifestFile: String,
         isBeta: Boolean
     ): Result<OndaUpdateInfo> = coroutineScope {
-        val wonOnce = java.util.concurrent.atomic.AtomicBoolean(false)
-        val ch = Channel<Result<OndaUpdateInfo>>(MIRROR_PREFIXES.size)
         val rawUrl = "$RAW_BASE$manifestFile"
-        for ((label, prefix) in MIRROR_PREFIXES) {
-            launch {
+        val candidates = buildList {
+            for ((label, prefix) in MIRROR_PREFIXES) {
                 val url = if (prefix.isEmpty()) rawUrl else "$prefix$rawUrl"
+                add(Triple(label, url, prefix))
+            }
+            add(Triple("jsDelivr CDN", "https://cdn.jsdelivr.net/gh/Poixtig/Onda@main/$manifestFile", ""))
+            add(Triple("Fastly jsDelivr", "https://fastly.jsdelivr.net/gh/Poixtig/Onda@main/$manifestFile", ""))
+        }
+
+        val wonOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        val ch = Channel<Result<OndaUpdateInfo>>(candidates.size)
+        for ((label, url, prefix) in candidates) {
+            launch(Dispatchers.IO) {
                 val res = runCatching {
                     val req = Request.Builder().url(url).get()
                         .header("User-Agent", "Onda/${BuildConfig.VERSION_NAME}")
@@ -66,7 +78,9 @@ object OndaUpdater {
                         .build()
                     quick.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                        val obj = JSONObject(resp.body?.string().orEmpty())
+                        val bodyText = resp.body?.string().orEmpty().trim()
+                        if (!bodyText.startsWith("{")) error("non-JSON response")
+                        val obj = JSONObject(bodyText)
                         val code = obj.optInt("versionCode", 0)
                         val ver = obj.optString("versionName").ifBlank { obj.optString("version") }.trim()
                         if (code <= 0 || ver.isBlank()) error("invalid $manifestFile")
@@ -77,10 +91,10 @@ object OndaUpdater {
                         val isTrustedApk = apkUrl.endsWith(".apk") && (
                             apkUrl.startsWith("https://github.com/Poixtig/Onda/releases/download/") ||
                                 apkUrl.startsWith("https://objects.githubusercontent.com/")
-                        )
+                            )
                         if (!isTrustedApk) error("untrusted apkUrl")
                         if (wonOnce.compareAndSet(false, true)) {
-                            lastFastPrefix = prefix
+                            if (prefix.isNotEmpty()) lastFastPrefix = prefix
                             OndaDiagnostics.log(
                                 "Update",
                                 "File=$manifestFile Winner=$label remote=$ver($code) local=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})"
@@ -94,7 +108,7 @@ object OndaUpdater {
             }
         }
         var lastErr: Throwable = IllegalStateException("所有更新镜像均不可用")
-        repeat(MIRROR_PREFIXES.size) {
+        repeat(candidates.size) {
             val r = ch.receive()
             if (r.isSuccess) {
                 coroutineContext.cancelChildren()
@@ -112,8 +126,9 @@ object OndaUpdater {
         channel: OndaUpdateChannel = OndaUpdateChannel.STABLE
     ): Result<OndaUpdateInfo?> = withContext(Dispatchers.IO) {
         val quick = httpClient.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
             .build()
         val chosen: OndaUpdateInfo = if (channel == OndaUpdateChannel.BETA) {
             coroutineScope {
@@ -135,58 +150,123 @@ object OndaUpdater {
         Result.success(if (chosen.versionCode > BuildConfig.VERSION_CODE) chosen else null)
     }
 
+    private suspend fun probeFastestPrefix(httpClient: OkHttpClient, canonicalApkUrl: String): String? = coroutineScope {
+        val probeClient = httpClient.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
+        val ch = Channel<String?>(MIRROR_PREFIXES.size)
+        for ((label, prefix) in MIRROR_PREFIXES) {
+            launch(Dispatchers.IO) {
+                val url = if (prefix.isEmpty()) canonicalApkUrl else "$prefix$canonicalApkUrl"
+                val ok = runCatching {
+                    val req = Request.Builder().url(url).get()
+                        .header("Range", "bytes=0-0")
+                        .header("User-Agent", "Onda/${BuildConfig.VERSION_NAME}")
+                        .header("Cache-Control", "no-cache")
+                        .build()
+                    probeClient.newCall(req).execute().use { resp ->
+                        if (resp.code != 200 && resp.code != 206) return@use false
+                        val ct = resp.header("Content-Type").orEmpty()
+                        if (ct.contains("text/html", true) || ct.contains("text/plain", true)) return@use false
+                        val totalFromRange = resp.header("Content-Range")
+                            ?.substringAfterLast("/")?.toLongOrNull() ?: -1L
+                        val len = resp.body?.contentLength() ?: -1L
+                        totalFromRange > 500_000L || (resp.code == 206 && len == 1L) || len > 500_000L
+                    }
+                }.getOrDefault(false)
+                if (ok) OndaDiagnostics.log("Update", "APK probe winner candidate=$label")
+                ch.trySend(if (ok) prefix else null)
+            }
+        }
+        repeat(MIRROR_PREFIXES.size) {
+            val winner = ch.receive()
+            if (winner != null) {
+                coroutineContext.cancelChildren()
+                return@coroutineScope winner
+            }
+        }
+        null
+    }
+
     suspend fun downloadApk(
         context: Context,
         httpClient: OkHttpClient,
         info: OndaUpdateInfo,
         onProgress: (Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        val orderedPrefixes = buildList {
-            if (info.winnerPrefix.isNotEmpty() || info.sourceLabel == "GitHub 直连") add(info.winnerPrefix)
-            if (lastFastPrefix !in this) add(lastFastPrefix)
-            for ((_, p) in MIRROR_PREFIXES) if (p !in this) add(p)
-        }
+        val fastestPrefix = probeFastestPrefix(httpClient, info.apkUrl)
+        val orderedPrefixes = LinkedHashSet<String>().apply {
+            fastestPrefix?.let { add(it) }
+            if (info.winnerPrefix.isNotEmpty()) add(info.winnerPrefix)
+            if (lastFastPrefix.isNotEmpty()) add(lastFastPrefix)
+            for ((_, p) in MIRROR_PREFIXES) add(p)
+        }.toList()
 
         val dlClient = httpClient.newBuilder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .build()
+
+        val safeName = info.versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val partFile = File(context.cacheDir, "onda-update-$safeName.apk.part")
+        val outFile = File(context.cacheDir, "onda-update-$safeName.apk")
 
         var lastErr: Throwable = IllegalStateException("下载失败")
         for (prefix in orderedPrefixes) {
+            partFile.delete()
             val url = if (prefix.isEmpty()) info.apkUrl else "$prefix${info.apkUrl}"
             val r = runCatching {
                 OndaDiagnostics.log("Update", "Downloading via ${prefix.ifBlank { "direct" }}")
-                val req = Request.Builder().url(url).get().header("User-Agent", "Onda/${BuildConfig.VERSION_NAME}").header("Cache-Control", "no-cache").build()
+                val req = Request.Builder().url(url).get()
+                    .header("User-Agent", "Onda/${BuildConfig.VERSION_NAME}")
+                    .header("Cache-Control", "no-cache")
+                    .build()
                 dlClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val ct = resp.header("Content-Type").orEmpty()
+                    if (ct.contains("text/html", true) || ct.contains("text/plain", true)) {
+                        error("非 APK 响应 ($ct)")
+                    }
                     val body = resp.body ?: error("empty body")
                     val total = body.contentLength().coerceAtLeast(1L)
-                    val safeName = info.versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                    val out = File(context.cacheDir, "onda-update-$safeName.apk")
+                    var headerChecked = false
                     body.byteStream().use { input ->
-                        out.outputStream().use { output ->
+                        partFile.outputStream().use { output ->
                             val buf = ByteArray(32768)
                             var read = 0L
                             var lastPct = -1
                             while (true) {
                                 val n = input.read(buf)
                                 if (n <= 0) break
+                                if (!headerChecked && n >= 2) {
+                                    if (buf[0] != 0x50.toByte() || buf[1] != 0x4B.toByte()) {
+                                        error("APK 文件头校验失败")
+                                    }
+                                    headerChecked = true
+                                }
                                 output.write(buf, 0, n)
                                 read += n
-                                val pct = ((read * 100L) / total).toInt().coerceIn(0, 100)
+                                val pct = ((read * 100L) / total).toInt().coerceIn(0, 99)
                                 if (pct != lastPct) { lastPct = pct; onProgress(pct) }
                             }
                         }
                     }
-                    if (out.length() < 500_000L) error("APK 文件不完整")
-                    out
+                    if (partFile.length() < 500_000L) error("APK 文件不完整")
+                    outFile.delete()
+                    if (!partFile.renameTo(outFile)) {
+                        partFile.copyTo(outFile, overwrite = true)
+                        partFile.delete()
+                    }
+                    onProgress(100)
+                    outFile
                 }
             }
             if (r.isSuccess) return@withContext r
             if (r.exceptionOrNull() is CancellationException) throw r.exceptionOrNull()!!
             lastErr = r.exceptionOrNull() ?: lastErr
-            OndaDiagnostics.log("Update", "Download fail ${prefix.ifBlank { "direct" }}: ${lastErr.message?.take(50)}")
+            OndaDiagnostics.log("Update", "Download fail ${prefix.ifBlank { "direct" }}: ${lastErr.message?.take(60)}")
         }
         Result.failure(lastErr)
     }

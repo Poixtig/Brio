@@ -45,7 +45,7 @@ import com.poixtig.onda.data.api.BiliPgcEpisode
 import com.poixtig.onda.data.api.BiliPgcSeasonDetail
 import com.poixtig.onda.data.api.BiliVideoCard
 import com.poixtig.onda.ui.components.OndaFocusPill
-import com.poixtig.onda.ui.components.OndaTvLoadingIndicator
+import com.poixtig.onda.ui.components.OndaSearchRadarLoader
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,7 +138,7 @@ fun OndaPgcDetailScreen(
         }
 
         when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OndaTvLoadingIndicator("正在加载剧集信息...") }
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OndaSearchRadarLoader("正在加载剧集信息") }
             detail == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(err ?: "未找到剧集信息", color = Color(0xCCFFFFFF), fontSize = 15.sp)

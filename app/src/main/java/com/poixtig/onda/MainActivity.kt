@@ -169,7 +169,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val elapsed = System.currentTimeMillis() - startMs
-                if (elapsed < 950L) delay(950L - elapsed)
+                if (elapsed < 1150L) delay(1150L - elapsed)
                 showSplash = false
             }
 

@@ -60,6 +60,8 @@ import com.poixtig.onda.data.api.BiliCommentEmote
 import com.poixtig.onda.data.api.BiliCommentItem
 import com.poixtig.onda.ui.components.formatPubDate
 import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.components.OndaFooterLoadMoreBar
+import com.poixtig.onda.ui.components.OndaInlineWaveLoader
 import com.poixtig.onda.ui.components.tvOsGlassSurface
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import kotlinx.coroutines.delay
@@ -415,7 +417,7 @@ fun OndaCommentDrawer(
             when {
                 modeKey == "loading" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("正在加载评论...", color = Color(0xDDFFFFFF), fontSize = 14.sp)
+                        OndaInlineWaveLoader("正在加载评论")
                         OndaFocusPill("关闭", modifier = Modifier.focusRequester(retryFocus)) { onDismiss() }
                     }
                 }
@@ -715,9 +717,7 @@ fun OndaCommentDrawer(
                         }
                         if (loadingMore) {
                             item(key = "loading_more_comments", contentType = "footer") {
-                                Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                                    Text("加载更多评论...", color = Color(0x99FFFFFF), fontSize = 12.sp)
-                                }
+                                OndaFooterLoadMoreBar("加载更多评论")
                             }
                         }
                     }
