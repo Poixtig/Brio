@@ -16,6 +16,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -107,8 +111,12 @@ fun OndaSettingsDialog(
     LaunchedEffect(Unit) { delay(60); runCatching { firstFocus.requestFocus() } }
     DisposableEffect(Unit) { onDispose { app.lanLogServer.stop() } }
 
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
     Box(
-        Modifier.fillMaxSize().background(Color(0x48000000))
+        Modifier.fillMaxSize().background(Color(0x5A000000))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) { onDismiss(); true } else false
             },
@@ -130,7 +138,10 @@ fun OndaSettingsDialog(
                 .padding(22.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(
+                Modifier.weight(1f).focusProperties { left = FocusRequester.Cancel; right = FocusRequester.Cancel },
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 item { Text("Onda 设置 · v${BuildConfig.VERSION_NAME}", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
                 item {
                     SettingRow("外观主题", settings.themeMode.label, Modifier.focusRequester(firstFocus)) {
@@ -227,8 +238,8 @@ fun OndaSettingsDialog(
                         val tiers = com.poixtig.onda.data.prefs.CacheLimitTier.entries
                         val next = tiers[(tiers.indexOf(settings.cacheLimitTier) + 1) % tiers.size]
                         app.preferences.update { it.copy(cacheLimitTier = next) }
-                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            val rem = app.enforceCacheQuota()
+                        scope.launch {
+                            val rem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.enforceCacheQuota() }
                             cacheSizeText = String.format("%.1f MB", rem / (1024.0 * 1024.0))
                         }
                     }
@@ -236,15 +247,17 @@ fun OndaSettingsDialog(
                     SettingRow("当前缓存占用", if (isClearingCache) "清理中..." else "$cacheSizeText$limitSuffix · 点击清理") {
                         if (!isClearingCache) {
                             isClearingCache = true
-                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                runCatching {
-                                    coil.Coil.imageLoader(app).memoryCache?.clear()
-                                    coil.Coil.imageLoader(app).diskCache?.clear()
-                                    app.cacheDir.listFiles()?.forEach { f ->
-                                        if (f.name != "onda-update.apk" && f.name != "updates") runCatching { f.deleteRecursively() }
+                            scope.launch {
+                                val rem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching {
+                                        coil.Coil.imageLoader(app).memoryCache?.clear()
+                                        coil.Coil.imageLoader(app).diskCache?.clear()
+                                        app.cacheDir.listFiles()?.forEach { f ->
+                                            if (f.name != "onda-update.apk" && f.name != "updates") runCatching { f.deleteRecursively() }
+                                        }
                                     }
+                                    app.getCacheSizeBytes()
                                 }
-                                val rem = app.getCacheSizeBytes()
                                 cacheSizeText = String.format("%.1f MB", rem / (1024.0 * 1024.0))
                                 isClearingCache = false
                             }
@@ -343,7 +356,7 @@ fun OndaSettingsDialog(
                 item {
                     SettingRow("局域网扫码查看日志", if (lanLogUrl != null) "服务运行中" else "一键开启") {
                         val u = app.lanLogServer.start(scope)
-                        if (u != null) { lanLogUrl = u; lanQr = generateQrBitmap(u, 280) }
+                        if (u != null) { lanLogUrl = u; lanQr = runCatching { generateQrBitmap(u, 280) }.getOrNull() }
                         else onToast("未获取到局域网 IP")
                     }
                 }
@@ -381,61 +394,116 @@ fun OndaSettingsDialog(
         }
         if (showUpdateNotesModal && availableUpdate != null) {
             val dlFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { kotlinx.coroutines.delay(50); runCatching { dlFocus.requestFocus() } }
-            BackHandler(enabled = true) { showUpdateNotesModal = false }
-            Box(
-                Modifier.fillMaxSize().background(Color(0xB8000000)),
-                contentAlignment = Alignment.Center
+            val laterFocus = remember { FocusRequester() }
+            val notesFocus = remember { FocusRequester() }
+            val notesScroll = rememberScrollState()
+            var notesFocused by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { delay(50); runCatching { dlFocus.requestFocus() } }
+            Dialog(
+                onDismissRequest = { showUpdateNotesModal = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
             ) {
-                Column(
-                    Modifier.width(580.dp)
-                        .background(p.surface, RoundedCornerShape(20.dp))
-                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                Box(
+                    Modifier.fillMaxSize().background(Color(0xC2000000))
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                                showUpdateNotesModal = false; true
+                            } else false
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        "发现新版本 v${availableUpdate.versionName}",
-                        color = p.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "线路：${availableUpdate.sourceLabel} · code ${availableUpdate.versionCode}",
-                        color = p.textSecondary, fontSize = 12.sp
-                    )
-                    Box(
-                        Modifier.fillMaxWidth().heightIn(min = 90.dp, max = 220.dp)
-                            .background(p.surfaceElevated, RoundedCornerShape(12.dp))
-                            .padding(14.dp)
+                    Column(
+                        Modifier.width(600.dp)
+                            .background(Color(0xFF1A1E29), RoundedCornerShape(22.dp))
+                            .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(22.dp))
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
-                            availableUpdate.notes,
-                            color = p.textPrimary, fontSize = 14.sp, lineHeight = 21.sp
+                            "发现新版本 v${availableUpdate.versionName}",
+                            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingRow(
-                            "立即下载更新",
-                            if (downloadPct >= 0) "$downloadPct%" else "确认",
-                            modifier = Modifier.weight(1f).focusRequester(dlFocus)
+                        Text(
+                            "线路：${availableUpdate.sourceLabel} · code ${availableUpdate.versionCode}（方向键上下可滚动更新内容）",
+                            color = Color(0xFFA9B2C3), fontSize = 12.sp
+                        )
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 240.dp)
+                                .background(Color(0xFF232938), RoundedCornerShape(12.dp))
+                                .border(if (notesFocused) 1.6.dp else 1.dp, if (notesFocused) p.pink else Color(0x28FFFFFF), RoundedCornerShape(12.dp))
+                                .focusRequester(notesFocus)
+                                .onFocusChanged { notesFocused = it.isFocused }
+                                .focusProperties {
+                                    left = FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                    up = FocusRequester.Cancel
+                                }
+                                .focusable()
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown) {
+                                        when (ev.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_UP -> {
+                                                if (notesScroll.value > 0) {
+                                                    scope.launch { notesScroll.animateScrollTo((notesScroll.value - 140).coerceAtLeast(0)) }
+                                                }
+                                                true
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                if (notesScroll.value < notesScroll.maxValue) {
+                                                    scope.launch { notesScroll.animateScrollTo((notesScroll.value + 140).coerceAtMost(notesScroll.maxValue)) }
+                                                    true
+                                                } else {
+                                                    runCatching { dlFocus.requestFocus() }
+                                                    true
+                                                }
+                                            }
+                                            else -> false
+                                        }
+                                    } else false
+                                }
+                                .padding(14.dp)
                         ) {
-                            showUpdateNotesModal = false
-                            downloadPct = 0
-                            onToast("正在下载 v${availableUpdate.versionName}...")
-                            scope.launch {
-                                OndaUpdater.downloadApk(ctx, app.httpClient, availableUpdate) { downloadPct = it }
-                                    .onSuccess { f -> downloadPct = -1; OndaUpdater.launchInstaller(ctx, f) }
-                                    .onFailure { downloadPct = -1; onToast("下载失败：${it.message}") }
+                            Column(Modifier.fillMaxWidth().verticalScroll(notesScroll)) {
+                                Text(
+                                    availableUpdate.notes.ifBlank { "常规性能优化与体验改进" },
+                                    color = Color(0xFFF3F5FA), fontSize = 14.sp, lineHeight = 22.sp
+                                )
                             }
                         }
-                        SettingRow(
-                            "稍后再说",
-                            "返回",
-                            modifier = Modifier.weight(1f)
-                        ) { showUpdateNotesModal = false }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SettingRow(
+                                "立即下载更新",
+                                if (downloadPct >= 0) "$downloadPct%" else "确认",
+                                modifier = Modifier.weight(1f).focusRequester(dlFocus).focusProperties {
+                                    left = FocusRequester.Cancel
+                                    down = FocusRequester.Cancel
+                                    up = notesFocus
+                                }
+                            ) {
+                                showUpdateNotesModal = false
+                                downloadPct = 0
+                                onToast("正在下载 v${availableUpdate.versionName}...")
+                                scope.launch {
+                                    OndaUpdater.downloadApk(ctx, app.httpClient, availableUpdate) { downloadPct = it }
+                                        .onSuccess { f -> downloadPct = -1; OndaUpdater.launchInstaller(ctx, f) }
+                                        .onFailure { downloadPct = -1; onToast("下载失败：${it.message}") }
+                                }
+                            }
+                            SettingRow(
+                                "稍后再说",
+                                "返回",
+                                modifier = Modifier.weight(1f).focusRequester(laterFocus).focusProperties {
+                                    right = FocusRequester.Cancel
+                                    down = FocusRequester.Cancel
+                                    up = notesFocus
+                                }
+                            ) { showUpdateNotesModal = false }
+                        }
                     }
                 }
             }
         }
+    }
     }
 }
 

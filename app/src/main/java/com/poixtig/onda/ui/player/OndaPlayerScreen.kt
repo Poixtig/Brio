@@ -27,7 +27,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -114,6 +119,12 @@ fun OndaPlayerScreen(
             context = ctx,
             httpClient = app.mediaHttpClient,
             onVideoEnded = {
+                val edge = ui.steinEdgeInfo
+                if (ui.isInteractiveVideo && edge != null && !edge.isLeaf && edge.choices.isNotEmpty()) {
+                    ui.steinCountdownSec = 8
+                    ui.steinChoiceOverlayOpen = true
+                    return@OndaPlayerHost
+                }
                 val stNow = app.preferences.settings.value
                 if (stNow.sleepTimerMinutes == -1) {
                     app.preferences.update { it.copy(sleepTimerMinutes = 0) }
@@ -505,6 +516,11 @@ fun OndaPlayerScreen(
         ui.aiSummary = null
         ui.aiSummaryCid = 0L
         ui.aiSummaryOpen = false
+        ui.isInteractiveVideo = (d?.isInteractive == true)
+        ui.steinGraphVersion = 0L
+        ui.steinEdgeInfo = null
+        ui.steinChoiceOverlayOpen = false
+        ui.steinSwitching = false
 
         if (!card.isLive) {
             liveDanmakuClient.stop()
@@ -524,6 +540,14 @@ fun OndaPlayerScreen(
                         ui.subtitleTrackLabel = firstSub.lanDoc
                         val cues = BiliPlayerExtras.fetchSubtitleCues(app.httpClient, firstSub.url)
                         if (ui.activeCid == targetCid) ui.subtitleCues = cues
+                    }
+                    if (meta.graphVersion > 0L) {
+                        ui.isInteractiveVideo = true
+                        ui.steinGraphVersion = meta.graphVersion
+                        val edge = BiliPlayerExtras.fetchSteinEdgeInfo(app.httpClient, eBvid, meta.graphVersion, 0L, ck)
+                        if (ui.activeCid == targetCid && edge != null) {
+                            ui.steinEdgeInfo = edge
+                        }
                     }
                 }
             }
@@ -724,8 +748,74 @@ fun OndaPlayerScreen(
     }
 
     // Layered BACK handling + Double-press BACK confirmation to exit playback
+    fun selectSteinChoice(choice: BiliSteinChoice) {
+        val card = ui.curCard ?: return
+        val bvid = ui.detail?.bvid?.ifBlank { card.bvid } ?: card.bvid
+        val gv = ui.steinGraphVersion
+        if (bvid.isBlank() || choice.cid <= 0L || ui.steinSwitching) return
+        ui.steinSwitching = true
+        ui.steinChoiceOverlayOpen = false
+        ui.loadingHint = "正在切换剧情：${choice.option.take(14)}"
+        scope.launch {
+            val ck = app.preferences.settings.value.buildCookieHeader()
+            val pair = coroutineScope {
+                val bDef = async { app.apiClient.fetchPlayBundle(bvid, choice.cid, settings.qualityPref, settings.effectiveCodecPref) }
+                val eDef = async { BiliPlayerExtras.fetchSteinEdgeInfo(app.httpClient, bvid, gv, choice.id, ck) }
+                bDef.await() to eDef.await()
+            }
+            val bundle = pair.first.getOrNull()
+            if (bundle == null || bundle.streams.isEmpty()) {
+                ui.steinSwitching = false
+                ui.loadingHint = null
+                ui.showToast("切换分支失败，请重试")
+                return@launch
+            }
+            ui.streams = bundle.streams
+            val pIdx = playerHost.pickBestStreamIndex(bundle.streams, settings.qualityPref)
+            ui.activeStreamIdx = pIdx
+            ui.activeBackupIdx = 0
+            ui.activeCid = choice.cid
+            ui.steinEdgeInfo = pair.second
+            ui.loadedDmSegs.clear()
+            ui.inFlightDmSegs.clear()
+            ui.loadingHint = null
+            ui.steinSwitching = false
+            playerHost.playStream(bundle.streams[pIdx], 0L, settings.playbackSpeed)
+            ui.showToast("已选择：${choice.option}")
+            runCatching { ui.rootFocus.requestFocus() }
+            if (ui.inFlightDmSegs.add(1)) {
+                try {
+                    val seg1 = BiliDanmakuRepo.fetchSegment(app.httpClient, choice.cid, 1, ck)
+                    if (ui.activeCid == choice.cid) {
+                        ui.loadedDmSegs.add(1)
+                        val f1 = BiliDanmakuRepo.applyFilters(seg1, settings.danmakuDedupMerge, settings.danmakuBlockColor, settings.danmakuAiLevel)
+                        ui.danmakuViewRef?.setTimeline(f1, 0L)
+                    }
+                } finally {
+                    ui.inFlightDmSegs.remove(1)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(ui.steinChoiceOverlayOpen, ui.steinEdgeInfo) {
+        if (!ui.steinChoiceOverlayOpen) return@LaunchedEffect
+        delay(50)
+        runCatching { ui.steinFirstFocus.requestFocus() }
+        while (ui.steinChoiceOverlayOpen && ui.steinCountdownSec > 0) {
+            delay(1_000L)
+            if (ui.steinChoiceOverlayOpen) ui.steinCountdownSec--
+        }
+        if (ui.steinChoiceOverlayOpen) {
+            val edge = ui.steinEdgeInfo
+            val defChoice = edge?.choices?.firstOrNull { it.isDefault } ?: edge?.choices?.firstOrNull()
+            if (defChoice != null) selectSteinChoice(defChoice)
+        }
+    }
+
     BackHandler(enabled = !isBackgrounded) {
         when {
+            ui.steinChoiceOverlayOpen -> ui.steinChoiceOverlayOpen = false
             ui.coinDialogOpen -> ui.coinDialogOpen = false
             ui.favDialogOpen -> ui.favDialogOpen = false
             ui.commentDrawerOpen -> ui.commentDrawerOpen = false
@@ -1049,6 +1139,75 @@ fun OndaPlayerScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(statsTxt, color = Color(0xDD7CE8FF), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+
+        // Interactive Video Branch Choice Overlay (互动视频剧情选择)
+        val steinEdge = ui.steinEdgeInfo
+        if (ui.steinChoiceOverlayOpen && steinEdge != null && steinEdge.choices.isNotEmpty()) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color(0x9E090B10))
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                            ui.steinChoiceOverlayOpen = false
+                            true
+                        } else false
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier.widthIn(min = 420.dp, max = 660.dp)
+                        .tvOsGlassSurface(RoundedCornerShape(24.dp), dark = true)
+                        .padding(26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.background(p.pink, RoundedCornerShape(999.dp)).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                            Text("互动剧情分支", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text("${ui.steinCountdownSec}s 后自动选择默认分支", color = Color(0xBBFFFFFF), fontSize = 12.sp)
+                    }
+                    if (steinEdge.questionTitle.isNotBlank() || steinEdge.title.isNotBlank()) {
+                        Text(
+                            steinEdge.questionTitle.ifBlank { steinEdge.title },
+                            color = Color.White,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().focusProperties { left = FocusRequester.Cancel; right = FocusRequester.Cancel },
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        steinEdge.choices.forEachIndexed { idx, choice ->
+                            var cf by remember { mutableStateOf(false) }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .let { if (idx == 0) it.focusRequester(ui.steinFirstFocus) else it }
+                                    .background(if (cf) p.pink else Color(0x28FFFFFF), RoundedCornerShape(14.dp))
+                                    .border(if (cf) 2.dp else 1.dp, if (cf) Color.White else Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                                    .onFocusChanged { cf = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ENTER)) {
+                                            selectSteinChoice(choice)
+                                            true
+                                        } else false
+                                    }
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(choice.option, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                if (choice.isDefault) {
+                                    Text("默认", color = if (cf) Color.White else p.pink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

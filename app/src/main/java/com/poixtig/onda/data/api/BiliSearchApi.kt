@@ -215,7 +215,9 @@ suspend fun BiliApiClient.searchLiveRooms(keyword: String, page: Int = 1): Resul
                     viewCount = o.optLong("online", 0L),
                     isLive = true,
                     liveRoomId = rid,
-                    liveAreaName = o.optString("cate_name").cleanHtml()
+                    liveAreaName = o.optString("cate_name").cleanHtml(),
+                    watchedCount = o.optJSONObject("watched_show")?.optLong("num", 0L) ?: o.optLong("watched_num", 0L),
+                    likeCount = o.optJSONObject("praise_info")?.optLong("num", 0L) ?: o.optLong("like_count", 0L)
                 ))
             }
             out

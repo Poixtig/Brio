@@ -169,7 +169,9 @@ internal fun OndaTvKeyboardPanel(
                         },
                         update = { et ->
                             if (et.text?.toString() != query) {
-                                et.setText(query); et.setSelection(query.length)
+                                et.setText(query)
+                                val safePos = query.length.coerceIn(0, et.text?.length ?: 0)
+                                runCatching { et.setSelection(safePos) }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().height(40.dp)
@@ -335,11 +337,16 @@ internal fun OndaTvKeyboardPanel(
                                 KeyEvent.KEYCODE_DPAD_RIGHT -> lRight
                                 KeyEvent.KEYCODE_DPAD_DOWN -> lDown
                                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> digit
-                                KeyEvent.KEYCODE_BACK -> { onCloseCrossWheel(); return@onPreviewKeyEvent true }
+                                KeyEvent.KEYCODE_BACK -> {
+                                    runCatching { nineKeyFocusMap[digit]?.requestFocus() }
+                                    onCloseCrossWheel()
+                                    return@onPreviewKeyEvent true
+                                }
                                 else -> ""
                             }
                             if (picked.isNotBlank()) {
                                 if (query.length < 32) onQueryChange(query + picked)
+                                runCatching { nineKeyFocusMap[digit]?.requestFocus() }
                                 onCloseCrossWheel()
                             }
                             true

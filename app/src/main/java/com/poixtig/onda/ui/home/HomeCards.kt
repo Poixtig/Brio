@@ -61,6 +61,9 @@ import com.poixtig.onda.data.api.BiliPgcSearchItem
 import com.poixtig.onda.data.api.BiliVideoCard
 import com.poixtig.onda.data.prefs.OndaSettings
 import com.poixtig.onda.ui.components.OndaFocusPill
+import com.poixtig.onda.ui.components.OndaLiveStatBar
+import com.poixtig.onda.ui.components.OndaVideoStatBar
+import com.poixtig.onda.ui.components.formatOndaStatCount
 import com.poixtig.onda.ui.components.OndaSkeletonGrid
 import com.poixtig.onda.ui.components.formatPubDate
 import com.poixtig.onda.ui.components.smoothScrollToTop
@@ -142,35 +145,27 @@ internal fun HomeVideoCard(card: BiliVideoCard, modifier: Modifier = Modifier, o
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(36.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
             if (card.isLive) {
                 Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xEEFB7299), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
-                Text(
-                    if (card.viewCount >= 10000L) "%.1f万人气".format(card.viewCount / 10000f) else "${card.viewCount}人气",
-                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                if (card.viewCount > 0L) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xB8000000), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("${formatOndaStatCount(card.viewCount)}人气", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                OndaLiveStatBar(
+                    watchedCount = card.watchedCount,
+                    viewCount = card.viewCount,
+                    likeCount = card.likeCount,
                     modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 4.dp)
                 )
             } else {
-                Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (card.viewCount >= 10000L) "%.1f万".format(card.viewCount / 10000f) else if (card.viewCount > 0L) "${card.viewCount}" else "",
-                        color = Color(0xEEFFFFFF), fontSize = 12.sp
-                    )
-                    if (card.durationSec > 0L) {
-                        val m = card.durationSec / 60L
-                        val s = card.durationSec % 60L
-                        val isDone = card.progressSec > 0L && card.progressSec >= (card.durationSec * 0.95).toLong()
-                        Text(
-                            if (isDone) "已看完" else "%02d:%02d".format(m, s),
-                            color = if (isDone) p.pink else Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
+                OndaVideoStatBar(
+                    viewCount = card.viewCount,
+                    danmakuCount = card.danmakuCount,
+                    durationSec = card.durationSec,
+                    progressSec = card.progressSec,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 6.dp, vertical = 4.dp)
+                )
                 if (card.progressSec > 0L && card.durationSec > 0L) {
                     val progRatio = (card.progressSec.toFloat() / card.durationSec.toFloat()).coerceIn(0.03f, 1f)
                     Box(

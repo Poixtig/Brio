@@ -14,7 +14,22 @@ data class BiliSubtitleTrack(val lan: String, val lanDoc: String, val url: Strin
 data class BiliSubtitleCue(val fromMs: Long, val toMs: Long, val content: String)
 data class BiliPlayerV2Meta(
     val chapters: List<BiliChapter> = emptyList(),
-    val subtitles: List<BiliSubtitleTrack> = emptyList()
+    val subtitles: List<BiliSubtitleTrack> = emptyList(),
+    val graphVersion: Long = 0L
+)
+data class BiliSteinChoice(
+    val id: Long,
+    val cid: Long,
+    val option: String,
+    val isDefault: Boolean = false
+)
+data class BiliSteinEdgeInfo(
+    val title: String = "",
+    val edgeId: Long = 0L,
+    val questionTitle: String = "",
+    val showTimeSec: Long = -1L,
+    val choices: List<BiliSteinChoice> = emptyList(),
+    val isLeaf: Boolean = false
 )
 data class BiliAiPoint(val timestampSec: Long, val title: String, val content: String)
 data class BiliAiSummary(val summary: String, val points: List<BiliAiPoint> = emptyList(), val errorHint: String? = null)
@@ -106,13 +121,14 @@ object BiliPlayerExtras {
                             else -> 3
                         }
                     }
-                    if (chapters.isNotEmpty() || sortedSubs.isNotEmpty()) {
-                        OndaDiagnostics.log("Extras", "v2meta cid=$cid chapters=${chapters.size} subs=${sortedSubs.size}")
+                    val graphVersion = data.optJSONObject("interaction")?.optLong("graph_version", 0L) ?: 0L
+                    if (chapters.isNotEmpty() || sortedSubs.isNotEmpty() || graphVersion > 0L) {
+                        OndaDiagnostics.log("Extras", "v2meta cid=$cid chapters=${chapters.size} subs=${sortedSubs.size} steinGv=$graphVersion")
                     }
-                    BiliPlayerV2Meta(chapters = chapters, subtitles = sortedSubs)
+                    BiliPlayerV2Meta(chapters = chapters, subtitles = sortedSubs, graphVersion = graphVersion)
                 }
             }.getOrNull()
-            if (res != null && (res.chapters.isNotEmpty() || res.subtitles.isNotEmpty())) {
+            if (res != null && (res.chapters.isNotEmpty() || res.subtitles.isNotEmpty() || res.graphVersion > 0L)) {
                 return@withContext res
             }
         }
@@ -326,5 +342,70 @@ object BiliPlayerExtras {
                 out.sortedBy { it.startMs }
             }
         }.getOrDefault(emptyList())
+    }
+
+    /** Fetch official interactive video node & branch choices via /x/stein/edgeinfo_v2. */
+    suspend fun fetchSteinEdgeInfo(
+        client: OkHttpClient,
+        bvid: String,
+        graphVersion: Long,
+        edgeId: Long = 0L,
+        cookieHeader: String = ""
+    ): BiliSteinEdgeInfo? = withContext(Dispatchers.IO) {
+        if (bvid.isBlank() || graphVersion <= 0L) return@withContext null
+        runCatching {
+            val edgeParam = if (edgeId > 0L) "&edge_id=$edgeId" else ""
+            val url = "https://api.bilibili.com/x/stein/edgeinfo_v2?bvid=$bvid&graph_version=$graphVersion$edgeParam"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", UA)
+                .header("Referer", BiliApiClient.REFERER)
+                .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val root = JSONObject(resp.body?.string().orEmpty())
+                if (root.optInt("code", -1) != 0) return@use null
+                val data = root.optJSONObject("data") ?: return@use null
+                val title = data.optString("title").trim()
+                val curEdgeId = data.optLong("edge_id", edgeId)
+                val edgesObj = data.optJSONObject("edges")
+                val qArr = edgesObj?.optJSONArray("questions")
+                val q0 = qArr?.optJSONObject(0)
+                val qTitle = q0?.optString("title").orEmpty().trim()
+                val showTime = q0?.optLong("pause_video", -1L) ?: -1L
+                val choicesArr = q0?.optJSONArray("choices")
+                val choices = ArrayList<BiliSteinChoice>()
+                if (choicesArr != null) {
+                    for (i in 0 until choicesArr.length()) {
+                        val c = choicesArr.optJSONObject(i) ?: continue
+                        val cid = c.optLong("cid", 0L)
+                        val id = c.optLong("id", 0L)
+                        val opt = c.optString("option").trim()
+                        if (cid > 0L && id > 0L && opt.isNotBlank()) {
+                            choices.add(
+                                BiliSteinChoice(
+                                    id = id,
+                                    cid = cid,
+                                    option = opt,
+                                    isDefault = c.optInt("is_default", 0) == 1
+                                )
+                            )
+                        }
+                    }
+                }
+                val isLeaf = choices.isEmpty() || (data.optInt("is_leaf", 0) == 1)
+                OndaDiagnostics.log("Stein", "edge=$curEdgeId gv=$graphVersion choices=${choices.size} leaf=$isLeaf")
+                BiliSteinEdgeInfo(
+                    title = title,
+                    edgeId = curEdgeId,
+                    questionTitle = qTitle,
+                    showTimeSec = showTime,
+                    choices = choices,
+                    isLeaf = isLeaf
+                )
+            }
+        }.getOrNull()
     }
 }

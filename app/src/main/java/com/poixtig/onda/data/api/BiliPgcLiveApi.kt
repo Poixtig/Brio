@@ -47,6 +47,21 @@ suspend fun BiliApiClient.fetchUserFollowPgc(type: Int = 1, page: Int = 1): Resu
 
 /** 直播列表：0=推荐直播(getMoreRecList), -1=关注直播(GetWebList), >0=分区直播(/room/v1/Area/getRoomList，均无需 WBI!) */
 
+private fun parseLiveWatchedCount(o: org.json.JSONObject): Long {
+    val ws = o.optJSONObject("watched_show")
+    if (ws != null) {
+        val num = ws.optLong("num", 0L)
+        if (num > 0L) return num
+    }
+    return o.optLong("watched_num", 0L)
+}
+
+private fun parseLiveLikeCount(o: org.json.JSONObject): Long {
+    return o.optJSONObject("praise_info")?.optLong("num", 0L)
+        ?: o.optJSONObject("like_info")?.optLong("count", 0L)
+        ?: o.optLong("like_count", 0L)
+}
+
 suspend fun BiliApiClient.fetchLiveList(parentAreaId: Int = 0, page: Int = 1): Result<List<BiliVideoCard>> = withContext(Dispatchers.IO) {
     ensureBootstrap()
     runCatching {
@@ -74,7 +89,9 @@ suspend fun BiliApiClient.fetchLiveList(parentAreaId: Int = 0, page: Int = 1): R
                             viewCount = o.optLong("online", 0L),
                             isLive = true,
                             liveRoomId = rid,
-                            liveAreaName = o.optString("area_name_v2").ifBlank { o.optString("area_name") }
+                            liveAreaName = o.optString("area_name_v2").ifBlank { o.optString("area_name") },
+                            watchedCount = parseLiveWatchedCount(o),
+                            likeCount = parseLiveLikeCount(o)
                         ))
                     }
                     OndaDiagnostics.log("Live", "Follow p=$page count=${out.size}")
@@ -104,7 +121,9 @@ suspend fun BiliApiClient.fetchLiveList(parentAreaId: Int = 0, page: Int = 1): R
                                             viewCount = o.optLong("online", 0L),
                                             isLive = true,
                                             liveRoomId = rid,
-                                            liveAreaName = o.optString("area_v2_name").ifBlank { o.optString("area_v2_parent_name") }
+                                            liveAreaName = o.optString("area_v2_name").ifBlank { o.optString("area_v2_parent_name") },
+                                            watchedCount = parseLiveWatchedCount(o),
+                                            likeCount = parseLiveLikeCount(o)
                                         ))
                                     }
                                 }
@@ -131,7 +150,9 @@ suspend fun BiliApiClient.fetchLiveList(parentAreaId: Int = 0, page: Int = 1): R
                                     viewCount = o.optLong("online", 0L),
                                     isLive = true,
                                     liveRoomId = rid,
-                                    liveAreaName = o.optString("area_name").ifBlank { o.optString("parent_name") }
+                                    liveAreaName = o.optString("area_name").ifBlank { o.optString("parent_name") },
+                                    watchedCount = parseLiveWatchedCount(o),
+                                    likeCount = parseLiveLikeCount(o)
                                 ))
                             }
                         }
@@ -159,7 +180,9 @@ suspend fun BiliApiClient.fetchLiveList(parentAreaId: Int = 0, page: Int = 1): R
                             viewCount = o.optLong("online", 0L),
                             isLive = true,
                             liveRoomId = rid,
-                            liveAreaName = o.optString("area_name").ifBlank { o.optString("parent_name") }
+                            liveAreaName = o.optString("area_name").ifBlank { o.optString("parent_name") },
+                            watchedCount = parseLiveWatchedCount(o),
+                            likeCount = parseLiveLikeCount(o)
                         ))
                     }
                     OndaDiagnostics.log("Live", "Area=$parentAreaId p=$page count=${out.size}")

@@ -59,6 +59,7 @@ suspend fun BiliApiClient.fetchVideoDetail(bvid: String): Result<BiliVideoDetail
                 dimWidth = data.optJSONObject("dimension")?.optInt("width", 0) ?: 0,
                 dimHeight = data.optJSONObject("dimension")?.optInt("height", 0) ?: 0,
                 dimRotate = data.optJSONObject("dimension")?.optInt("rotate", 0) ?: 0,
+                isInteractive = (data.optJSONObject("rights")?.optInt("is_stein_gate", 0) ?: 0) == 1,
                 ugcSeasonTitle = data.optJSONObject("ugc_season")?.optString("title").orEmpty(),
                 ugcSeasonEpisodes = run {
                     val ugc = data.optJSONObject("ugc_season") ?: return@run emptyList<BiliVideoCard>()

@@ -17,6 +17,7 @@ import com.poixtig.onda.data.api.BiliSubtitleTrack
 import com.poixtig.onda.data.api.BiliVideoCard
 import com.poixtig.onda.data.api.BiliVideoDetail
 import com.poixtig.onda.data.api.BiliVideoshotInfo
+import com.poixtig.onda.data.api.BiliSteinEdgeInfo
 import com.poixtig.onda.data.api.SponsorSegment
 import com.poixtig.onda.player.BiliLiveDanmakuMsg
 import com.poixtig.onda.player.BiliWebMaskSession
@@ -107,6 +108,13 @@ class OndaPlayerUiState(
     }
 
     var activeCid by mutableLongStateOf(0L)
+    var isInteractiveVideo by mutableStateOf(false)
+    var steinGraphVersion by mutableLongStateOf(0L)
+    var steinEdgeInfo by mutableStateOf<BiliSteinEdgeInfo?>(null)
+    var steinChoiceOverlayOpen by mutableStateOf(false)
+    var steinCountdownSec by mutableIntStateOf(8)
+    var steinSwitching by mutableStateOf(false)
+    val steinFirstFocus = FocusRequester()
     var opStartMs by mutableLongStateOf(0L)
     var opEndMs by mutableLongStateOf(0L)
     var edStartMs by mutableLongStateOf(0L)

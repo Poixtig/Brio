@@ -263,85 +263,223 @@ fun OndaTvLoadingIndicator(label: String, speedText: String = "", modifier: Modi
     OndaPlayerBufferLoader(label = label, speedText = speedText, modifier = modifier)
 }
 
-/** Scenario 3: Search & PGC Detail full-page loader — Sakura badge + white Little-TV + dual expanding radar rings + scanning eyes */
+/** Scenario 3A: Search Results Loader — sleek rotating magnifying-glass & orbiting constellation scanner */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun OndaSearchRadarLoader(label: String, modifier: Modifier = Modifier) {
-    val inf = rememberInfiniteTransition(label = "search_radar")
-    val ring1 by inf.animateFloat(
+    val inf = rememberInfiniteTransition(label = "search_constellation")
+    val orbitDeg by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+        label = "orbit"
+    )
+    val counterDeg by inf.animateFloat(
+        initialValue = 360f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+        label = "counter"
+    )
+    val lensPulse by inf.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulse"
+    )
+    val ringWave by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "r1"
-    )
-    val ring2 by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1500, delayMillis = 750, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "r2"
-    )
-    val eyeScanX by inf.animateFloat(
-        initialValue = -3.8f,
-        targetValue = 3.8f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "scanX"
-    )
-    val eyeScaleY by inf.animateFloat(
-        initialValue = 1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 3400
-                1f at 0
-                1f at 1500
-                0.14f at 1600
-                1f at 1700
-                1f at 3400
-            }
-        ),
-        label = "blink"
+        label = "wave"
     )
     val pink = Color(0xFFFB7299)
+    val cyan = Color(0xFF54D2FF)
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Box(Modifier.size(116.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
-                val maxR = size.minDimension * 0.48f
-                val minR = size.minDimension * 0.28f
-                val rad1 = minR + (maxR - minR) * ring1
+                val maxR = size.minDimension * 0.46f
+                val minR = size.minDimension * 0.25f
+
+                // Soft expanding radar wave
                 drawCircle(
-                    color = pink.copy(alpha = (1f - ring1) * 0.55f),
-                    radius = rad1,
+                    color = pink.copy(alpha = (1f - ringWave) * 0.35f),
+                    radius = minR + (maxR - minR) * ringWave,
                     center = Offset(cx, cy),
-                    style = Stroke(width = 2.5.dp.toPx())
+                    style = Stroke(width = 1.8.dp.toPx())
                 )
-                val rad2 = minR + (maxR - minR) * ring2
-                drawCircle(
-                    color = pink.copy(alpha = (1f - ring2) * 0.45f),
-                    radius = rad2,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 2.dp.toPx())
-                )
-            }
-            Box(
-                Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(pink),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(Modifier.size(44.dp)) {
-                    drawRedrawnLittleTv(Color.White, eyeScaleY = eyeScaleY, eyeOffsetX = eyeScanX)
+
+                // Outer dashed-arc scanner ring
+                rotate(degrees = orbitDeg, pivot = Offset(cx, cy)) {
+                    val rOut = size.minDimension * 0.39f
+                    drawArc(
+                        brush = Brush.sweepGradient(listOf(Color.Transparent, pink.copy(alpha = 0.88f), Color.Transparent)),
+                        startAngle = 0f,
+                        sweepAngle = 210f,
+                        useCenter = false,
+                        topLeft = Offset(cx - rOut, cy - rOut),
+                        size = Size(rOut * 2f, rOut * 2f),
+                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    // Orbiting sakura node
+                    drawCircle(color = pink, radius = 3.8.dp.toPx(), center = Offset(cx + rOut, cy))
                 }
+
+                // Inner counter-rotating cyan arc
+                rotate(degrees = counterDeg, pivot = Offset(cx, cy)) {
+                    val rIn = size.minDimension * 0.28f
+                    drawArc(
+                        color = cyan.copy(alpha = 0.72f),
+                        startAngle = 30f,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        topLeft = Offset(cx - rIn, cy - rIn),
+                        size = Size(rIn * 2f, rIn * 2f),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawCircle(color = cyan, radius = 2.6.dp.toPx(), center = Offset(cx - rIn, cy))
+                }
+
+                // Crisp Vector Magnifying Glass at center
+                val glassR = 13.dp.toPx() * lensPulse
+                val gcx = cx - 2.5.dp.toPx()
+                val gcy = cy - 2.5.dp.toPx()
+                drawCircle(
+                    color = Color(0x28FB7299),
+                    radius = glassR,
+                    center = Offset(gcx, gcy)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = glassR,
+                    center = Offset(gcx, gcy),
+                    style = Stroke(width = 2.8.dp.toPx())
+                )
+                // Lens specular highlight arc
+                drawArc(
+                    color = Color(0xCCFFFFFF),
+                    startAngle = 205f,
+                    sweepAngle = 55f,
+                    useCenter = false,
+                    topLeft = Offset(gcx - glassR * 0.65f, gcy - glassR * 0.65f),
+                    size = Size(glassR * 1.3f, glassR * 1.3f),
+                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                )
+                // Handle
+                val hx1 = gcx + glassR * 0.72f
+                val hy1 = gcy + glassR * 0.72f
+                val hx2 = gcx + glassR * 1.48f
+                val hy2 = gcy + glassR * 1.48f
+                drawLine(
+                    color = pink,
+                    start = Offset(hx1, hy1),
+                    end = Offset(hx2, hy2),
+                    strokeWidth = 3.4.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
             }
         }
-        Text(label, color = Color(0xE8FFFFFF), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = Color(0xEBFFFFFF), fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** Scenario 3B: PGC / Media Detail Loader — distinct Cinema Film-Reel & Glowing Play-Prism animation */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaMediaDetailLoader(label: String, modifier: Modifier = Modifier) {
+    val inf = rememberInfiniteTransition(label = "media_reel")
+    val reelDeg by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
+        label = "reelDeg"
+    )
+    val prismScale by inf.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "prism"
+    )
+    val shimmer by inf.animateFloat(
+        initialValue = -0.3f,
+        targetValue = 1.3f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "shimmer"
+    )
+    val pink = Color(0xFFFB7299)
+    val violet = Color(0xFFA78BFA)
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val outerR = size.minDimension * 0.40f
+
+                // Rotating Cinema Film Sprocket Ring
+                rotate(degrees = reelDeg, pivot = Offset(cx, cy)) {
+                    drawCircle(
+                        brush = Brush.sweepGradient(listOf(pink, violet, pink.copy(alpha = 0.35f), pink)),
+                        radius = outerR,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2.6.dp.toPx())
+                    )
+                    // 6 film-reel perforation dots
+                    for (i in 0 until 6) {
+                        val a = (i * 60.0) * kotlin.math.PI / 180.0
+                        val px = cx + (kotlin.math.cos(a) * (outerR * 0.78f)).toFloat()
+                        val py = cy + (kotlin.math.sin(a) * (outerR * 0.78f)).toFloat()
+                        drawCircle(
+                            color = if (i % 2 == 0) pink.copy(alpha = 0.85f) else violet.copy(alpha = 0.85f),
+                            radius = 3.2.dp.toPx(),
+                            center = Offset(px, py)
+                        )
+                    }
+                }
+
+                // Glowing Center Cinema Play-Prism
+                val pSize = 18.dp.toPx() * prismScale
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(pink.copy(alpha = 0.32f), Color.Transparent), center = Offset(cx, cy), radius = pSize * 1.45f),
+                    radius = pSize * 1.45f,
+                    center = Offset(cx, cy)
+                )
+                val tri = Path().apply {
+                    moveTo(cx - pSize * 0.42f, cy - pSize * 0.56f)
+                    lineTo(cx + pSize * 0.62f, cy)
+                    lineTo(cx - pSize * 0.42f, cy + pSize * 0.56f)
+                    close()
+                }
+                drawPath(tri, brush = Brush.linearGradient(listOf(Color.White, Color(0xFFFFC2D4))))
+            }
+        }
+        Text(label, color = Color(0xEBFFFFFF), fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+        Box(
+            Modifier
+                .width(156.dp)
+                .height(3.5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0x24FFFFFF))
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.45f)
+                    .graphicsLayer { translationX = shimmer * size.width * 1.2f }
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Brush.horizontalGradient(listOf(Color.Transparent, pink, violet, Color.Transparent)))
+            )
+        }
     }
 }
 
@@ -970,5 +1108,159 @@ fun Modifier.ondaLiquidGlassBackdrop(active: Boolean): Modifier {
                 ).asComposeRenderEffect()
             } else null
         }.getOrNull()
+    }
+}
+
+fun formatOndaStatCount(count: Long): String = when {
+    count <= 0L -> ""
+    count >= 100_000_000L -> "%.1f亿".format(count / 100_000_000f)
+    count >= 10_000L -> "%.1f万".format(count / 10_000f)
+    else -> count.toString()
+}
+
+fun formatOndaDuration(sec: Long): String {
+    if (sec <= 0L) return ""
+    val h = sec / 3600L
+    val m = (sec % 3600L) / 60L
+    val s = sec % 60L
+    return if (h > 0L) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+}
+
+/** Bilibili-style bottom stat bar for video cards: [PlayIcon count] [DanmakuIcon count] ... [Duration] */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaVideoStatBar(
+    viewCount: Long,
+    danmakuCount: Long,
+    durationSec: Long,
+    progressSec: Long = 0L,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalOndaPalette.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (viewCount > 0L) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Canvas(Modifier.size(12.dp)) {
+                        val s = size.minDimension / 24f
+                        drawRoundRect(
+                            color = Color(0xEEFFFFFF),
+                            topLeft = Offset(2f * s, 4.5f * s),
+                            size = Size(20f * s, 15f * s),
+                            cornerRadius = CornerRadius(4f * s, 4f * s),
+                            style = Stroke(width = 2.0f * s)
+                        )
+                        val tri = Path().apply {
+                            moveTo(9.8f * s, 8.6f * s)
+                            lineTo(16.2f * s, 12f * s)
+                            lineTo(9.8f * s, 15.4f * s)
+                            close()
+                        }
+                        drawPath(tri, color = Color(0xEEFFFFFF))
+                    }
+                    Text(formatOndaStatCount(viewCount), color = Color(0xF2FFFFFF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(12.dp)) {
+                    val s = size.minDimension / 24f
+                    drawRoundRect(
+                        color = Color(0xEEFFFFFF),
+                        topLeft = Offset(2f * s, 4.5f * s),
+                        size = Size(20f * s, 15f * s),
+                        cornerRadius = CornerRadius(4f * s, 4f * s),
+                        style = Stroke(width = 2.0f * s)
+                    )
+                    drawLine(Color(0xEEFFFFFF), Offset(6f * s, 9.5f * s), Offset(13.5f * s, 9.5f * s), strokeWidth = 2.0f * s, cap = StrokeCap.Round)
+                    drawLine(Color(0xEEFFFFFF), Offset(16f * s, 9.5f * s), Offset(18f * s, 9.5f * s), strokeWidth = 2.0f * s, cap = StrokeCap.Round)
+                    drawLine(Color(0xEEFFFFFF), Offset(6f * s, 14.5f * s), Offset(9.5f * s, 14.5f * s), strokeWidth = 2.0f * s, cap = StrokeCap.Round)
+                    drawLine(Color(0xEEFFFFFF), Offset(12f * s, 14.5f * s), Offset(18f * s, 14.5f * s), strokeWidth = 2.0f * s, cap = StrokeCap.Round)
+                }
+                Text(
+                    if (danmakuCount > 0L) formatOndaStatCount(danmakuCount) else "-",
+                    color = Color(0xF2FFFFFF),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        if (durationSec > 0L) {
+            val isDone = progressSec > 0L && progressSec >= (durationSec * 0.95).toLong()
+            Text(
+                if (isDone) "已看完" else formatOndaDuration(durationSec),
+                color = if (isDone) p.pink else Color.White,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+/** Bilibili-style bottom stat bar for live cards: [EyeIcon watchedCount] [ThumbIcon likeCount] */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun OndaLiveStatBar(
+    watchedCount: Long,
+    viewCount: Long,
+    likeCount: Long,
+    modifier: Modifier = Modifier
+) {
+    val shownWatched = if (watchedCount > 0L) watchedCount else viewCount
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (shownWatched > 0L) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(12.5.dp)) {
+                    val s = size.minDimension / 24f
+                    val eye = Path().apply {
+                        moveTo(2f * s, 12f * s)
+                        quadraticTo(12f * s, 4f * s, 22f * s, 12f * s)
+                        quadraticTo(12f * s, 20f * s, 2f * s, 12f * s)
+                        close()
+                    }
+                    drawPath(eye, color = Color(0xF2FFFFFF), style = Stroke(width = 2.0f * s, join = StrokeJoin.Round))
+                    drawCircle(Color(0xF2FFFFFF), radius = 2.8f * s, center = Offset(12f * s, 12f * s))
+                }
+                Text(formatOndaStatCount(shownWatched), color = Color(0xF2FFFFFF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        if (likeCount > 0L) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(12.dp)) {
+                    val s = size.minDimension / 24f
+                    val thumb = Path().apply {
+                        moveTo(8.5f * s, 10.5f * s)
+                        lineTo(12.2f * s, 4.5f * s)
+                        quadraticTo(13.2f * s, 3f * s, 14.8f * s, 3.8f * s)
+                        quadraticTo(16f * s, 4.5f * s, 15.2f * s, 9.2f * s)
+                        lineTo(19.2f * s, 9.2f * s)
+                        quadraticTo(21.4f * s, 9.2f * s, 20.8f * s, 12f * s)
+                        lineTo(19.4f * s, 18.2f * s)
+                        quadraticTo(18.8f * s, 20.2f * s, 16.6f * s, 20.2f * s)
+                        lineTo(8.5f * s, 20.2f * s)
+                        close()
+                    }
+                    drawPath(thumb, color = Color(0xF2FFFFFF), style = Stroke(width = 1.9f * s, join = StrokeJoin.Round))
+                    drawRoundRect(
+                        color = Color(0xF2FFFFFF),
+                        topLeft = Offset(3.2f * s, 10.5f * s),
+                        size = Size(3.4f * s, 9.7f * s),
+                        cornerRadius = CornerRadius(1.2f * s, 1.2f * s),
+                        style = Stroke(width = 1.9f * s)
+                    )
+                }
+                Text(formatOndaStatCount(likeCount), color = Color(0xF2FFFFFF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }

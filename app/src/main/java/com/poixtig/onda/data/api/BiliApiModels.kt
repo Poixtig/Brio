@@ -18,7 +18,9 @@ data class BiliVideoCard(
     val isLive: Boolean = false,
     val liveRoomId: Long = 0L,
     val liveAreaName: String = "",
-    val progressSec: Long = 0L
+    val progressSec: Long = 0L,
+    val watchedCount: Long = 0L,
+    val likeCount: Long = 0L
 )
 
 data class BiliPageEpisode(
@@ -50,7 +52,8 @@ data class BiliVideoDetail(
     val dimHeight: Int = 0,
     val dimRotate: Int = 0,
     val ugcSeasonTitle: String = "",
-    val ugcSeasonEpisodes: List<BiliVideoCard> = emptyList()
+    val ugcSeasonEpisodes: List<BiliVideoCard> = emptyList(),
+    val isInteractive: Boolean = false
 )
 
 data class BiliStreamOption(

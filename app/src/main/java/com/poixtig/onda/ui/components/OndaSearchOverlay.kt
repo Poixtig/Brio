@@ -370,7 +370,10 @@ fun OndaSearchOverlay(
             }
             delay(80)
             if (got) runCatching { firstResultFocus.requestFocus() }
-            else runCatching { resultTabRequesters[SearchFilterTab.values().indexOf(tab)].requestFocus() }
+            else {
+                val tIdx = SearchFilterTab.values().indexOf(tab)
+                if (tIdx in resultTabRequesters.indices) runCatching { resultTabRequesters[tIdx].requestFocus() }
+            }
         }
     }
 
@@ -464,19 +467,19 @@ fun OndaSearchOverlay(
         if (base != null) {
             val sUrl = "${base.trimEnd('/')}/search"
             lanSearchUrl = sUrl
-            lanSearchQr = generateQrBitmap(sUrl, 280)
+            lanSearchQr = runCatching { generateQrBitmap(sUrl, 280) }.getOrNull()
         }
         onDispose { app.lanLogServer.stop() }
     }
 
     LaunchedEffect(crossWheelKey) {
         if (crossWheelKey != null) {
-            delay(40)
+            withFrameNanos {}
             runCatching { crossWheelFocus.requestFocus() }
         } else if (lastWheelDigit.isNotEmpty()) {
-            delay(40)
-            runCatching { nineKeyFocusMap[lastWheelDigit]?.requestFocus() }
+            val restoreDigit = lastWheelDigit
             lastWheelDigit = ""
+            runCatching { nineKeyFocusMap[restoreDigit]?.requestFocus() }
         }
     }
 
@@ -778,29 +781,27 @@ private fun SearchVideoResultCard(card: BiliVideoCard, modifier: Modifier = Modi
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
             if (card.isLive) {
                 Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xEEFB7299), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
-                Text(
-                    if (card.viewCount >= 10000L) "%.1f万人气".format(card.viewCount / 10000f) else "${card.viewCount}人气",
-                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                if (card.viewCount > 0L) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xB8000000), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("${formatOndaStatCount(card.viewCount)}人气", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                OndaLiveStatBar(
+                    watchedCount = card.watchedCount,
+                    viewCount = card.viewCount,
+                    likeCount = card.likeCount,
                     modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 4.dp)
                 )
             } else {
-                Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (card.viewCount >= 10000L) "%.1f万".format(card.viewCount / 10000f) else if (card.viewCount > 0L) "${card.viewCount}" else "",
-                        color = Color(0xEEFFFFFF), fontSize = 12.sp
-                    )
-                    if (card.durationSec > 0L) {
-                        val m = card.durationSec / 60L
-                        val s = card.durationSec % 60L
-                        Text("%02d:%02d".format(m, s), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
+                OndaVideoStatBar(
+                    viewCount = card.viewCount,
+                    danmakuCount = card.danmakuCount,
+                    durationSec = card.durationSec,
+                    progressSec = card.progressSec,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 6.dp, vertical = 4.dp)
+                )
             }
         }
         Text(card.title, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp, modifier = Modifier.height(34.dp))
