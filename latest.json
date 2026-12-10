@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.12",
-  "versionCode": 78,
+  "versionName": "1.0.13",
+  "versionCode": 79,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.12/Onda-v1.0.12-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.12（全套小电视加载动画升级 + 搜索返回闪退修复）：\n1. 搜索加载动画升级为 S2（樱花粉小电视举冰蓝放大镜左右巡检）；\n2. 影视/番剧详情页加载动画升级为 M3（小电视居中坐镇 + 两侧呼吸海报剪影）；\n3. 剧集/视频起播缓冲胶囊升级为 P2（小电视屏内白粉双色律动缓冲柱 + 实时网速）；\n4. 修复从搜索结果进入视频播放后按返回键导致焦点丢失、误触退出桌面闪退的问题，补全搜索页原生 BackHandler 与全标签卡片焦点恢复。",
-  "notes": "Onda v1.0.12（全套小电视加载动画升级 + 搜索返回闪退修复）：\n1. 搜索加载动画升级为 S2（樱花粉小电视举冰蓝放大镜左右巡检）；\n2. 影视/番剧详情页加载动画升级为 M3（小电视居中坐镇 + 两侧呼吸海报剪影）；\n3. 剧集/视频起播缓冲胶囊升级为 P2（小电视屏内白粉双色律动缓冲柱 + 实时网速）；\n4. 修复从搜索结果进入视频播放后按返回键导致焦点丢失、误触退出桌面闪退的问题，补全搜索页原生 BackHandler 与全标签卡片焦点恢复。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.13/Onda-v1.0.13-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.13（架构解耦 + GPU 渲染优化）：\n1. 架构解耦：将 OndaVisuals 拆分为 OndaLoaders、OndaInteractButtons、OndaGlassModifiers 与 OndaVisuals 四个独立模块，并将 OndaPlayerScreen 底部进度条、实时弹幕流、字幕与互动分支 HUD 抽离至 OndaPlayerHudOverlays；\n2. 性能提升：OndaPill 焦点缩放切换为 GPU graphicsLayer 渲染，消除焦点切换时的布局重算开销。",
+  "notes": "Onda v1.0.13（架构解耦 + GPU 渲染优化）：\n1. 架构解耦：将 OndaVisuals 拆分为 OndaLoaders、OndaInteractButtons、OndaGlassModifiers 与 OndaVisuals 四个独立模块，并将 OndaPlayerScreen 底部进度条、实时弹幕流、字幕与互动分支 HUD 抽离至 OndaPlayerHudOverlays；\n2. 性能提升：OndaPill 焦点缩放切换为 GPU graphicsLayer 渲染，消除焦点切换时的布局重算开销。"
 }
