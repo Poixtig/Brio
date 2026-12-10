@@ -174,79 +174,72 @@ fun OndaSplashScreen() {
     }
 }
 
-/** Scenario 1: Player buffering / stream startup — compact dark capsule + mini sakura TV + dual radio-wave signal + speed */
+/** Scenario 1 (P2): Player buffering / stream startup — compact dark capsule + Little-TV with 3 screen equalizer/buffer bars */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun OndaPlayerBufferLoader(label: String, speedText: String = "", modifier: Modifier = Modifier) {
-    val inf = rememberInfiniteTransition(label = "player_buf")
-    val bobY by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = -3.2f,
-        animationSpec = infiniteRepeatable(tween(680, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "bobY"
+    val inf = rememberInfiniteTransition(label = "player_buf_p2")
+    val bar1 by inf.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "p2b1"
     )
-    val wave1 by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart),
-        label = "w1"
+    val bar2 by inf.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(tween(700, delayMillis = 200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "p2b2"
     )
-    val wave2 by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1300, delayMillis = 360, easing = LinearEasing), RepeatMode.Restart),
-        label = "w2"
-    )
-    val eyeScaleY by inf.animateFloat(
-        initialValue = 1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 3000
-                1f at 0
-                1f at 1280
-                0.15f at 1370
-                1f at 1460
-                1f at 3000
-            }
-        ),
-        label = "blink"
+    val bar3 by inf.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(tween(700, delayMillis = 400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "p2b3"
     )
     val pink = Color(0xFFFB7299)
-    val lightPink = Color(0xFFFFA8C1)
 
     Row(
         modifier = modifier
-            .background(Color(0xC40B0D12), RoundedCornerShape(999.dp))
-            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(999.dp))
+            .background(Color(0xE60B0D12), RoundedCornerShape(999.dp))
+            .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(999.dp))
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Canvas(
-            Modifier.size(width = 40.dp, height = 44.dp).graphicsLayer {
-                translationY = bobY.dp.toPx()
-            }
-        ) {
+        Canvas(Modifier.size(36.dp)) {
             val sx = size.width / 120f
-            val topSpace = 16f * sx
-            val a1 = if (wave1 < 0.4f) wave1 / 0.4f else (1f - (wave1 - 0.4f) / 0.6f).coerceIn(0f, 1f)
-            val dy1 = (4f - 12f * wave1) * sx
-            val p1 = Path().apply {
-                moveTo(42f * sx, 20f * sx + dy1)
-                quadraticTo(60f * sx, 6f * sx + dy1, 78f * sx, 20f * sx + dy1)
-            }
-            drawPath(p1, color = pink.copy(alpha = a1 * 0.95f), style = Stroke(width = 5.5f * sx, cap = StrokeCap.Round))
+            val sy = size.height / 120f
+            // V-antennae
+            drawLine(pink, Offset(40f * sx, 22f * sy), Offset(54f * sx, 36f * sy), strokeWidth = 9f * sx, cap = StrokeCap.Round)
+            drawLine(pink, Offset(80f * sx, 22f * sy), Offset(66f * sx, 36f * sy), strokeWidth = 9f * sx, cap = StrokeCap.Round)
+            // Rounded TV frame
+            drawRoundRect(
+                color = pink,
+                topLeft = Offset(14f * sx, 36f * sy),
+                size = Size(92f * sx, 62f * sy),
+                cornerRadius = CornerRadius(18f * sx, 18f * sy),
+                style = Stroke(width = 10f * sx)
+            )
+            // Feet
+            drawCircle(pink, radius = 6f * sx, center = Offset(34f * sx, 102f * sy))
+            drawCircle(pink, radius = 6f * sx, center = Offset(86f * sx, 102f * sy))
 
-            val a2 = if (wave2 < 0.4f) wave2 / 0.4f else (1f - (wave2 - 0.4f) / 0.6f).coerceIn(0f, 1f)
-            val dy2 = (4f - 12f * wave2) * sx
-            val p2 = Path().apply {
-                moveTo(32f * sx, 12f * sx + dy2)
-                quadraticTo(60f * sx, -4f * sx + dy2, 88f * sx, 12f * sx + dy2)
+            // 3 vertical equalizer/buffer bars inside screen (pivot around y = 72)
+            fun drawEqBar(xCenter: Float, baseH: Float, scaleY: Float, color: Color) {
+                val h = (baseH * scaleY).coerceAtLeast(6f)
+                val w = 8f
+                val topY = 78f - h
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset((xCenter - w / 2f) * sx, topY * sy),
+                    size = Size(w * sx, h * sy),
+                    cornerRadius = CornerRadius(4f * sx, 4f * sy)
+                )
             }
-            drawPath(p2, color = lightPink.copy(alpha = a2 * 0.85f), style = Stroke(width = 5f * sx, cap = StrokeCap.Round))
-
-            drawRedrawnLittleTv(pink, eyeScaleY = eyeScaleY, topOffset = topSpace)
+            drawEqBar(47f, 24f, bar1, Color.White)
+            drawEqBar(60f, 30f, bar2, pink)
+            drawEqBar(73f, 22f, bar3, Color.White)
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, color = Color(0xF2FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -263,154 +256,73 @@ fun OndaTvLoadingIndicator(label: String, speedText: String = "", modifier: Modi
     OndaPlayerBufferLoader(label = label, speedText = speedText, modifier = modifier)
 }
 
-/** Scenario 3A: Search Results Loader — sleek rotating magnifying-glass & orbiting constellation scanner */
+/** Scenario 3A (S2): Search Results Loader — bobbing Sakura Little-TV + orbiting translucent ice-blue magnifying glass */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun OndaSearchRadarLoader(label: String, modifier: Modifier = Modifier) {
-    val inf = rememberInfiniteTransition(label = "search_constellation")
-    val orbitDeg by inf.animateFloat(
+    val inf = rememberInfiniteTransition(label = "search_s2")
+    val tvBob by inf.animateFloat(
         initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
-        label = "orbit"
-    )
-    val counterDeg by inf.animateFloat(
-        initialValue = 360f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
-        label = "counter"
-    )
-    val lensPulse by inf.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.07f,
+        targetValue = -4f,
         animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse"
+        label = "s2bob"
     )
-    val ringWave by inf.animateFloat(
+    val magT by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "wave"
+        animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "s2mag"
     )
     val pink = Color(0xFFFB7299)
-    val cyan = Color(0xFF54D2FF)
+    val iceBlue = Color(0xFF54D2FF)
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(108.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val maxR = size.minDimension * 0.46f
-                val minR = size.minDimension * 0.25f
+                val sx = size.width / 120f
+                val sy = size.height / 120f
 
-                // Soft expanding radar wave
-                drawCircle(
-                    color = pink.copy(alpha = (1f - ringWave) * 0.35f),
-                    radius = minR + (maxR - minR) * ringWave,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 1.8.dp.toPx())
-                )
+                // Bobbing Little-TV
+                drawRedrawnLittleTv(pink, eyeScaleY = 1f, topOffset = tvBob * sy)
 
-                // Outer dashed-arc scanner ring
-                rotate(degrees = orbitDeg, pivot = Offset(cx, cy)) {
-                    val rOut = size.minDimension * 0.39f
-                    drawArc(
-                        brush = Brush.sweepGradient(listOf(Color.Transparent, pink.copy(alpha = 0.88f), Color.Transparent)),
-                        startAngle = 0f,
-                        sweepAngle = 210f,
-                        useCenter = false,
-                        topLeft = Offset(cx - rOut, cy - rOut),
-                        size = Size(rOut * 2f, rOut * 2f),
-                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                // Orbiting ice-blue magnifying glass: (16,-6,-8deg) -> (-18,6,12deg)
+                val ox = (16f + (-34f) * magT) * sx
+                val oy = (-6f + 12f * magT) * sy
+                val deg = -8f + 20f * magT
+                val cx = 60f * sx + ox
+                val cy = 64f * sy + oy
+                rotate(degrees = deg, pivot = Offset(cx, cy)) {
+                    val r = 14f * sx
+                    drawCircle(color = Color(0x3854D2FF), radius = r, center = Offset(cx, cy))
+                    drawCircle(color = Color.White, radius = r, center = Offset(cx, cy), style = Stroke(width = 4.2f * sx))
+                    drawLine(
+                        color = iceBlue,
+                        start = Offset(cx + 10f * sx, cy + 10f * sy),
+                        end = Offset(cx + 22f * sx, cy + 22f * sy),
+                        strokeWidth = 5.5f * sx,
+                        cap = StrokeCap.Round
                     )
-                    // Orbiting sakura node
-                    drawCircle(color = pink, radius = 3.8.dp.toPx(), center = Offset(cx + rOut, cy))
                 }
-
-                // Inner counter-rotating cyan arc
-                rotate(degrees = counterDeg, pivot = Offset(cx, cy)) {
-                    val rIn = size.minDimension * 0.28f
-                    drawArc(
-                        color = cyan.copy(alpha = 0.72f),
-                        startAngle = 30f,
-                        sweepAngle = 110f,
-                        useCenter = false,
-                        topLeft = Offset(cx - rIn, cy - rIn),
-                        size = Size(rIn * 2f, rIn * 2f),
-                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                    drawCircle(color = cyan, radius = 2.6.dp.toPx(), center = Offset(cx - rIn, cy))
-                }
-
-                // Crisp Vector Magnifying Glass at center
-                val glassR = 13.dp.toPx() * lensPulse
-                val gcx = cx - 2.5.dp.toPx()
-                val gcy = cy - 2.5.dp.toPx()
-                drawCircle(
-                    color = Color(0x28FB7299),
-                    radius = glassR,
-                    center = Offset(gcx, gcy)
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = glassR,
-                    center = Offset(gcx, gcy),
-                    style = Stroke(width = 2.8.dp.toPx())
-                )
-                // Lens specular highlight arc
-                drawArc(
-                    color = Color(0xCCFFFFFF),
-                    startAngle = 205f,
-                    sweepAngle = 55f,
-                    useCenter = false,
-                    topLeft = Offset(gcx - glassR * 0.65f, gcy - glassR * 0.65f),
-                    size = Size(glassR * 1.3f, glassR * 1.3f),
-                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
-                )
-                // Handle
-                val hx1 = gcx + glassR * 0.72f
-                val hy1 = gcy + glassR * 0.72f
-                val hx2 = gcx + glassR * 1.48f
-                val hy2 = gcy + glassR * 1.48f
-                drawLine(
-                    color = pink,
-                    start = Offset(hx1, hy1),
-                    end = Offset(hx2, hy2),
-                    strokeWidth = 3.4.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
             }
         }
         Text(label, color = Color(0xEBFFFFFF), fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
     }
 }
 
-/** Scenario 3B: PGC / Media Detail Loader — distinct Cinema Film-Reel & Glowing Play-Prism animation */
+/** Scenario 3B (M3): PGC / Media Detail Loader — Sakura Little-TV with dark screen + breathing stacked poster silhouettes */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun OndaMediaDetailLoader(label: String, modifier: Modifier = Modifier) {
-    val inf = rememberInfiniteTransition(label = "media_reel")
-    val reelDeg by inf.animateFloat(
+    val inf = rememberInfiniteTransition(label = "media_m3")
+    val breath by inf.animateFloat(
         initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
-        label = "reelDeg"
-    )
-    val prismScale by inf.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "prism"
-    )
-    val shimmer by inf.animateFloat(
-        initialValue = -0.3f,
-        targetValue = 1.3f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "shimmer"
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "m3breath"
     )
     val pink = Color(0xFFFB7299)
     val violet = Color(0xFFA78BFA)
@@ -418,68 +330,85 @@ fun OndaMediaDetailLoader(label: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val outerR = size.minDimension * 0.40f
+        Box(Modifier.size(width = 148.dp, height = 96.dp), contentAlignment = Alignment.Center) {
+            val leftDx = (-34f - 6f * breath)
+            val leftDy = (-2f - 5f * breath)
+            val leftRot = (-9f - 3f * breath)
+            val rightDx = (34f + 6f * breath)
+            val rightDy = (-2f - 5f * breath)
+            val rightRot = (9f + 3f * breath)
+            val posterAlpha = 0.55f + 0.40f * breath
 
-                // Rotating Cinema Film Sprocket Ring
-                rotate(degrees = reelDeg, pivot = Offset(cx, cy)) {
-                    drawCircle(
-                        brush = Brush.sweepGradient(listOf(pink, violet, pink.copy(alpha = 0.35f), pink)),
-                        radius = outerR,
-                        center = Offset(cx, cy),
-                        style = Stroke(width = 2.6.dp.toPx())
-                    )
-                    // 6 film-reel perforation dots
-                    for (i in 0 until 6) {
-                        val a = (i * 60.0) * kotlin.math.PI / 180.0
-                        val px = cx + (kotlin.math.cos(a) * (outerR * 0.78f)).toFloat()
-                        val py = cy + (kotlin.math.sin(a) * (outerR * 0.78f)).toFloat()
-                        drawCircle(
-                            color = if (i % 2 == 0) pink.copy(alpha = 0.85f) else violet.copy(alpha = 0.85f),
-                            radius = 3.2.dp.toPx(),
-                            center = Offset(px, py)
-                        )
+            // Left translucent pink poster silhouette
+            Box(
+                Modifier
+                    .size(width = 46.dp, height = 62.dp)
+                    .graphicsLayer {
+                        translationX = leftDx.dp.toPx()
+                        translationY = leftDy.dp.toPx()
+                        rotationZ = leftRot
+                        alpha = posterAlpha
                     }
-                }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0x24FB7299))
+                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(8.dp))
+            )
+            // Right translucent violet poster silhouette
+            Box(
+                Modifier
+                    .size(width = 46.dp, height = 62.dp)
+                    .graphicsLayer {
+                        translationX = rightDx.dp.toPx()
+                        translationY = rightDy.dp.toPx()
+                        rotationZ = rightRot
+                        alpha = posterAlpha
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0x24A78BFA))
+                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(8.dp))
+            )
 
-                // Glowing Center Cinema Play-Prism
-                val pSize = 18.dp.toPx() * prismScale
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(pink.copy(alpha = 0.32f), Color.Transparent), center = Offset(cx, cy), radius = pSize * 1.45f),
-                    radius = pSize * 1.45f,
-                    center = Offset(cx, cy)
+            // Center Sakura Little-TV with dark #141824 screen fill and crisp white eyes/mouth
+            Canvas(Modifier.size(74.dp)) {
+                val sx = size.width / 120f
+                val sy = size.height / 120f
+                // Dark TV screen fill so it cleanly sits in front of the floating posters
+                drawRoundRect(
+                    color = Color(0xFF141824),
+                    topLeft = Offset(14f * sx, 34f * sy),
+                    size = Size(92f * sx, 64f * sy),
+                    cornerRadius = CornerRadius(18f * sx, 18f * sy)
                 )
-                val tri = Path().apply {
-                    moveTo(cx - pSize * 0.42f, cy - pSize * 0.56f)
-                    lineTo(cx + pSize * 0.62f, cy)
-                    lineTo(cx - pSize * 0.42f, cy + pSize * 0.56f)
-                    close()
+                // Antennae + Frame + Feet in Sakura Pink
+                drawLine(pink, Offset(40f * sx, 20f * sy), Offset(54f * sx, 34f * sy), strokeWidth = 9.2f * sx, cap = StrokeCap.Round)
+                drawLine(pink, Offset(80f * sx, 20f * sy), Offset(66f * sx, 34f * sy), strokeWidth = 9.2f * sx, cap = StrokeCap.Round)
+                drawRoundRect(
+                    color = pink,
+                    topLeft = Offset(14f * sx, 34f * sy),
+                    size = Size(92f * sx, 64f * sy),
+                    cornerRadius = CornerRadius(18f * sx, 18f * sy),
+                    style = Stroke(width = 10f * sx)
+                )
+                drawCircle(pink, radius = 6f * sx, center = Offset(34f * sx, 102f * sy))
+                drawCircle(pink, radius = 6f * sx, center = Offset(86f * sx, 102f * sy))
+                // White tilted eyes + 'w' mouth
+                rotate(degrees = -12f, pivot = Offset(41f * sx, 60.75f * sy)) {
+                    drawRoundRect(Color.White, Offset(31f * sx, 57f * sy), Size(20f * sx, 7.8f * sy), CornerRadius(1.5f * sx, 1.5f * sy))
                 }
-                drawPath(tri, brush = Brush.linearGradient(listOf(Color.White, Color(0xFFFFC2D4))))
+                rotate(degrees = 12f, pivot = Offset(79f * sx, 60.75f * sy)) {
+                    drawRoundRect(Color.White, Offset(69f * sx, 57f * sy), Size(20f * sx, 7.8f * sy), CornerRadius(1.5f * sx, 1.5f * sy))
+                }
+                val mouth = Path().apply {
+                    moveTo(49f * sx, 77f * sy)
+                    quadraticTo(54.5f * sx, 84f * sy, 60f * sx, 77f * sy)
+                    quadraticTo(65.5f * sx, 84f * sy, 71f * sx, 77f * sy)
+                }
+                drawPath(mouth, color = Color.White, style = Stroke(width = 5.2f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
         Text(label, color = Color(0xEBFFFFFF), fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-        Box(
-            Modifier
-                .width(156.dp)
-                .height(3.5.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0x24FFFFFF))
-        ) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.45f)
-                    .graphicsLayer { translationX = shimmer * size.width * 1.2f }
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, pink, violet, Color.Transparent)))
-            )
-        }
     }
 }
 

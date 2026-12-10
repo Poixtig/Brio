@@ -5,6 +5,7 @@ import com.poixtig.onda.data.api.*
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -258,26 +259,33 @@ fun OndaSearchOverlay(
         searchState.searchHasMore = searchHasMore
     }
 
-    LaunchedEffect(showResultScreen, searchState.lastClickedIndex, videoResults.size, liveResults.size) {
-        if (showResultScreen && searchState.lastClickedIndex >= 0 && !loading) {
+    LaunchedEffect(activeSearchKw, filterTab) {
+        resultCardFocusMap.clear()
+    }
+
+    LaunchedEffect(showResultScreen, searchState.lastClickedIndex, filterTab, videoResults.size, pgcResults.size, userResults.size, liveResults.size) {
+        if (showResultScreen && !loading) {
             val maxIdx = when (filterTab) {
+                SearchFilterTab.VIDEO -> videoResults.lastIndex
+                SearchFilterTab.BANGUMI, SearchFilterTab.CINEMA -> pgcResults.lastIndex
+                SearchFilterTab.USER -> userResults.lastIndex
                 SearchFilterTab.LIVE -> liveResults.lastIndex
-                else -> videoResults.lastIndex
             }
-            if (maxIdx >= 0) {
+            if (maxIdx >= 0 && searchState.lastClickedIndex >= 0) {
                 val tIdx = searchState.lastClickedIndex.coerceIn(0, maxIdx)
                 val vis = searchGridState.layoutInfo.visibleItemsInfo.any { it.index == tIdx }
                 if (!vis) {
                     runCatching { searchGridState.scrollToItem((tIdx - 4).coerceAtLeast(0)) }
-                    delay(65)
-                } else {
-                    delay(55)
                 }
-                val ok = runCatching { resultCardFocusMap[tIdx]?.requestFocus(); true }.getOrDefault(false) && resultCardFocusMap[tIdx] != null
-                if (!ok) {
-                    delay(80)
-                    runCatching { resultCardFocusMap[tIdx]?.requestFocus() ?: firstResultFocus.requestFocus() }
+                repeat(16) {
+                    delay(35)
+                    val req = resultCardFocusMap[tIdx]
+                    if (req != null) {
+                        val ok = runCatching { req.requestFocus(); true }.getOrDefault(false)
+                        if (ok) return@LaunchedEffect
+                    }
                 }
+                runCatching { resultCardFocusMap[0]?.requestFocus() ?: resultTabRequesters[0].requestFocus() }
             }
         }
     }
@@ -483,20 +491,27 @@ fun OndaSearchOverlay(
         }
     }
 
+    fun handleSearchBack() {
+        when {
+            crossWheelKey != null -> crossWheelKey = null
+            imeMode -> exitImeMode()
+            showResultScreen -> {
+                showResultScreen = false
+                searchState.lastClickedIndex = -1
+                scope.launch { delay(60); runCatching { searchBtnFocus.requestFocus() } }
+            }
+            else -> onDismiss()
+        }
+    }
+
+    BackHandler(enabled = true) { handleSearchBack() }
+
     Box(
         Modifier.fillMaxSize().background(p.background)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                    when {
-                        crossWheelKey != null -> { crossWheelKey = null; true }
-                        imeMode -> { exitImeMode(); true }
-                        showResultScreen -> {
-                            showResultScreen = false
-                            scope.launch { delay(60); runCatching { searchBtnFocus.requestFocus() } }
-                            true
-                        }
-                        else -> { onDismiss(); true }
-                    }
+                    handleSearchBack()
+                    true
                 } else false
             }
             .padding(24.dp)
@@ -690,7 +705,9 @@ fun OndaSearchOverlay(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 itemsIndexed(videoResults, key = { i, v -> "${v.bvid}_$i" }) { idx, card ->
-                                    SearchVideoResultCard(card, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
+                                    val cReq = remember(filterTab, activeSearchKw, idx) { resultCardFocusMap.getOrPut(idx) { FocusRequester() } }
+                                    val mod = if (idx == 0) Modifier.focusRequester(firstResultFocus).focusRequester(cReq) else Modifier.focusRequester(cReq)
+                                    SearchVideoResultCard(card, mod) {
                                         searchState.lastClickedIndex = idx; onPlayQueue(videoResults, idx)
                                     }
                                 }
@@ -706,8 +723,10 @@ fun OndaSearchOverlay(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 itemsIndexed(pgcResults, key = { i, v -> "${v.seasonId}_$i" }) { idx, item ->
-                                    SearchPgcResultCard(item, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
-                                        onOpenPgc(item.seasonId)
+                                    val cReq = remember(filterTab, activeSearchKw, idx) { resultCardFocusMap.getOrPut(idx) { FocusRequester() } }
+                                    val mod = if (idx == 0) Modifier.focusRequester(firstResultFocus).focusRequester(cReq) else Modifier.focusRequester(cReq)
+                                    SearchPgcResultCard(item, mod) {
+                                        searchState.lastClickedIndex = idx; onOpenPgc(item.seasonId)
                                     }
                                 }
                             }
@@ -722,8 +741,10 @@ fun OndaSearchOverlay(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 itemsIndexed(userResults, key = { i, u -> "${u.mid}_$i" }) { idx, user ->
-                                    SearchUserResultCard(user, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
-                                        onOpenUpSpace(user.mid, user.uname)
+                                    val cReq = remember(filterTab, activeSearchKw, idx) { resultCardFocusMap.getOrPut(idx) { FocusRequester() } }
+                                    val mod = if (idx == 0) Modifier.focusRequester(firstResultFocus).focusRequester(cReq) else Modifier.focusRequester(cReq)
+                                    SearchUserResultCard(user, mod) {
+                                        searchState.lastClickedIndex = idx; onOpenUpSpace(user.mid, user.uname)
                                     }
                                 }
                             }
@@ -738,7 +759,9 @@ fun OndaSearchOverlay(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 itemsIndexed(liveResults, key = { i, v -> "${v.liveRoomId}_$i" }) { idx, card ->
-                                    SearchVideoResultCard(card, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
+                                    val cReq = remember(filterTab, activeSearchKw, idx) { resultCardFocusMap.getOrPut(idx) { FocusRequester() } }
+                                    val mod = if (idx == 0) Modifier.focusRequester(firstResultFocus).focusRequester(cReq) else Modifier.focusRequester(cReq)
+                                    SearchVideoResultCard(card, mod) {
                                         searchState.lastClickedIndex = idx; onPlayQueue(liveResults, idx)
                                     }
                                 }
