@@ -2,200 +2,46 @@ package com.poixtig.onda.ui.components
 
 import com.poixtig.onda.data.api.*
 
-import android.graphics.Bitmap
-import android.graphics.Color as AndroidColor
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Surface
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Text
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import com.poixtig.onda.OndaApp
-import com.poixtig.onda.BuildConfig
-import androidx.compose.ui.focus.focusProperties
-import com.poixtig.onda.data.api.BiliPgcSearchItem
-import com.poixtig.onda.data.api.BiliUserSearchItem
 import com.poixtig.onda.data.api.BiliVideoCard
-import com.poixtig.onda.data.prefs.AspectMode
-import com.poixtig.onda.data.api.QrPollStatus
-import com.poixtig.onda.data.prefs.OndaSettings
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.ImeAction
-import com.poixtig.onda.data.prefs.CodecPref
-import com.poixtig.onda.data.prefs.DnsMode
-import com.poixtig.onda.data.prefs.QualityPref
-import com.poixtig.onda.data.prefs.ThemeMode
-import com.poixtig.onda.diag.OndaDiagnostics
 import com.poixtig.onda.ui.theme.LocalOndaPalette
-import com.poixtig.onda.update.OndaUpdateInfo
-import com.poixtig.onda.update.OndaUpdater
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
-enum class SearchFilterTab(val label: String) {
-    VIDEO("综合"),
-    BANGUMI("番剧"),
-    CINEMA("影视"),
-    USER("用户"),
-    LIVE("直播")
-}
-
-enum class SearchSortOrder(val label: String, val apiOrder: String) {
-    DEFAULT("综合排序", "totalrank"),
-    PUBDATE("新发布", "pubdate"),
-    CLICK("播放多", "click"),
-    DM("弹幕多", "dm")
-}
-
-
-private val T9_PINYIN_SYLLABLES = listOf(
-    "a","ai","an","ang","ao","ba","bai","ban","bang","bao","bei","ben","beng","bi","bian","biao","bie","bin","bing","bo","bu",
-    "ca","cai","can","cang","cao","ce","cen","ceng","cha","chai","chan","chang","chao","che","chen","cheng","chi","chong","chou","chu","chua","chuai","chuan","chuang","chui","chun","chuo","ci","cong","cou","cu","cuan","cui","cun","cuo",
-    "da","dai","dan","dang","dao","de","dei","den","deng","di","dia","dian","diao","die","ding","diu","dong","dou","du","duan","dui","dun","duo",
-    "e","ei","en","eng","er","fa","fan","fang","fei","fen","feng","fo","fou","fu",
-    "ga","gai","gan","gang","gao","ge","gei","gen","geng","gong","gou","gu","gua","guai","guan","guang","gui","gun","guo",
-    "ha","hai","han","hang","hao","he","hei","hen","heng","hong","hou","hu","hua","huai","huan","huang","hui","hun","huo",
-    "ji","jia","jian","jiang","jiao","jie","jin","jing","jiong","jiu","ju","juan","jue","jun",
-    "ka","kai","kan","kang","kao","ke","ken","keng","kong","kou","ku","kua","kuai","kuan","kuang","kui","kun","kuo",
-    "la","lai","lan","lang","lao","le","lei","leng","li","lia","lian","liang","liao","lie","lin","ling","liu","lo","long","lou","lu","luan","lun","luo","lv","lve",
-    "ma","mai","man","mang","mao","me","mei","men","meng","mi","mian","miao","mie","min","ming","miu","mo","mou","mu",
-    "na","nai","nan","nang","nao","ne","nei","nen","neng","ni","nian","niang","niao","nie","nin","ning","niu","nong","nou","nu","nuan","nuo","nv","nve",
-    "o","ou","pa","pai","pan","pang","pao","pei","pen","peng","pi","pian","piao","pie","pin","ping","po","pou","pu",
-    "qi","qia","qian","qiang","qiao","qie","qin","qing","qiong","qiu","qu","quan","que","qun",
-    "ran","rang","rao","re","ren","reng","ri","rong","rou","ru","rua","ruan","rui","run","ruo",
-    "sa","sai","san","sang","sao","se","sen","seng","sha","shai","shan","shang","shao","she","shei","shen","sheng","shi","shou","shu","shua","shuai","shuan","shuang","shui","shun","shuo","si","song","sou","su","suan","sui","sun","suo",
-    "ta","tai","tan","tang","tao","te","tei","teng","ti","tian","tiao","tie","ting","tong","tou","tu","tuan","tui","tun","tuo",
-    "wa","wai","wan","wang","wei","wen","weng","wo","wu",
-    "xi","xia","xian","xiang","xiao","xie","xin","xing","xiong","xiu","xu","xuan","xue","xun",
-    "ya","yan","yang","yao","ye","yi","yin","ying","yo","yong","you","yu","yuan","yue","yun",
-    "za","zai","zan","zang","zao","ze","zei","zen","zeng","zha","zhai","zhan","zhang","zhao","zhe","zhei","zhen","zheng","zhi","zhong","zhou","zhu","zhua","zhuai","zhuan","zhuang","zhui","zhun","zhuo","zi","zong","zou","zu","zuan","zui","zun","zuo"
-)
-
-private fun charToT9Digit(c: Char): Char = when (c.lowercaseChar()) {
-    'a','b','c' -> '2'
-    'd','e','f' -> '3'
-    'g','h','i' -> '4'
-    'j','k','l' -> '5'
-    'm','n','o' -> '6'
-    'p','q','r','s' -> '7'
-    't','u','v' -> '8'
-    'w','x','y','z' -> '9'
-    else -> c
-}
-
-private val T9_SYLLABLE_CODES: Map<String, List<String>> by lazy {
-    T9_PINYIN_SYLLABLES.groupBy { syl -> syl.map(::charToT9Digit).joinToString("") }
-}
-
-internal fun decodeT9PinyinCandidates(digits: String, limit: Int = 5): List<String> {
-    if (digits.isBlank() || digits.any { it !in '2'..'9' }) return emptyList()
-    val results = LinkedHashSet<String>()
-    fun dfs(pos: Int, acc: String) {
-        if (results.size >= limit * 3) return
-        if (pos == digits.length) {
-            results.add(acc)
-            return
-        }
-        val maxLen = minOf(6, digits.length - pos)
-        for (len in maxLen downTo 1) {
-            val sub = digits.substring(pos, pos + len)
-            val exact = T9_SYLLABLE_CODES[sub]
-            if (exact != null) {
-                for (syl in exact.take(2)) {
-                    dfs(pos + len, acc + syl)
-                }
-            }
-        }
-        // Prefix match at the tail so partial typing (e.g. "fa" -> "32") still yields live suggestions
-        if (results.isEmpty() && pos < digits.length) {
-            val rem = digits.substring(pos)
-            val prefMatches = T9_PINYIN_SYLLABLES.filter { syl ->
-                val code = syl.map(::charToT9Digit).joinToString("")
-                code.startsWith(rem)
-            }.take(3)
-            if (prefMatches.isNotEmpty()) {
-                for (m in prefMatches) results.add(acc + m.take(rem.length))
-            } else if (acc.isNotEmpty()) {
-                val fallback = digits.substring(pos).map { d ->
-                    when (d) { '2'->'a';'3'->'d';'4'->'g';'5'->'j';'6'->'m';'7'->'p';'8'->'t';else->'w' }
-                }.joinToString("")
-                results.add(acc + fallback)
-            }
-        }
-    }
-    dfs(0, "")
-    return results.take(limit)
-}
-
-@Stable
-class OndaSearchState {
-    var query by mutableStateOf("")
-    var showResultScreen by mutableStateOf(false)
-    var filterTab by mutableStateOf(SearchFilterTab.VIDEO)
-    var sortOrder by mutableStateOf(SearchSortOrder.DEFAULT)
-    var activeSearchKw by mutableStateOf("")
-    var videoResults by mutableStateOf<List<BiliVideoCard>>(emptyList())
-    var pgcResults by mutableStateOf<List<BiliPgcSearchItem>>(emptyList())
-    var userResults by mutableStateOf<List<BiliUserSearchItem>>(emptyList())
-    var liveResults by mutableStateOf<List<BiliVideoCard>>(emptyList())
-    var searchPage by mutableIntStateOf(1)
-    var searchHasMore by mutableStateOf(true)
-    var lastClickedIndex by mutableIntStateOf(-1)
-    val gridState = androidx.compose.foundation.lazy.grid.LazyGridState()
-}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -769,151 +615,6 @@ fun OndaSearchOverlay(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun SearchVideoResultCard(card: BiliVideoCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val p = LocalOndaPalette.current
-    val ctx = LocalContext.current
-    var f by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (f) 1.04f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "sv_sc")
-    val imgReq = remember(card.coverUrl) {
-        ImageRequest.Builder(ctx).data(card.coverUrl).size(360, 202).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
-    }
-    Column(
-        modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (f) p.surfaceElevated else p.surface, RoundedCornerShape(12.dp))
-            .border(if (f) 2.2.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(12.dp))
-            .onFocusChanged { f = it.isFocused }
-            .focusable()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    onClick(); true
-                } else false
-            }
-            .padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(p.surfaceElevated)) {
-            AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
-            if (card.isLive) {
-                Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xEEFB7299), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                }
-                if (card.viewCount > 0L) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xB8000000), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                        Text("${formatOndaStatCount(card.viewCount)}人气", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                OndaLiveStatBar(
-                    watchedCount = card.watchedCount,
-                    viewCount = card.viewCount,
-                    likeCount = card.likeCount,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 4.dp)
-                )
-            } else {
-                OndaVideoStatBar(
-                    viewCount = card.viewCount,
-                    danmakuCount = card.danmakuCount,
-                    durationSec = card.durationSec,
-                    progressSec = card.progressSec,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 6.dp, vertical = 4.dp)
-                )
-            }
-        }
-        Text(card.title, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp, modifier = Modifier.height(34.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(card.authorName, color = p.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (!card.isLive && card.pubDate > 0L) {
-                Text(formatPubDate(card.pubDate), color = p.textSecondary, fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun SearchPgcResultCard(item: BiliPgcSearchItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val p = LocalOndaPalette.current
-    val ctx = LocalContext.current
-    var f by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (f) 1.05f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "sp_sc")
-    val imgReq = remember(item.coverUrl) {
-        ImageRequest.Builder(ctx).data(item.coverUrl).size(240, 320).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
-    }
-    Column(
-        modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (f) p.surfaceElevated else p.surface, RoundedCornerShape(10.dp))
-            .border(if (f) 2.2.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(10.dp))
-            .onFocusChanged { f = it.isFocused }
-            .focusable()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    onClick(); true
-                } else false
-            }
-            .padding(5.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(7.dp)).background(p.surfaceElevated)) {
-            AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            if (item.badge.isNotBlank()) {
-                Box(Modifier.align(Alignment.TopEnd).padding(4.dp).background(p.pink, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)) {
-                    Text(item.badge, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        Text(item.title, color = p.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (item.desc.isNotBlank()) Text(item.desc, color = p.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun SearchUserResultCard(user: BiliUserSearchItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val p = LocalOndaPalette.current
-    val ctx = LocalContext.current
-    var f by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (f) 1.03f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "su_sc")
-    val imgReq = remember(user.faceUrl) {
-        ImageRequest.Builder(ctx).data(user.faceUrl).size(120, 120).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
-    }
-    Row(
-        modifier
-            .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (f) p.surfaceElevated else p.surface, RoundedCornerShape(14.dp))
-            .border(if (f) 2.2.dp else 1.dp, if (f) p.pink else p.border, RoundedCornerShape(14.dp))
-            .onFocusChanged { f = it.isFocused }
-            .focusable()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    onClick(); true
-                } else false
-            }
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AsyncImage(
-            model = imgReq,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.surfaceElevated)
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(user.uname, color = p.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val fansStr = if (user.fans >= 10000L) "%.1f万粉丝".format(user.fans / 10000f) else "${user.fans}粉丝"
-            Text("$fansStr · ${user.videos}稿件", color = p.pink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            if (user.usign.isNotBlank()) {
-                Text(user.usign, color = p.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

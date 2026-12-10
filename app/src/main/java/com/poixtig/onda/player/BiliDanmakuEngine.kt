@@ -1,22 +1,16 @@
 package com.poixtig.onda.player
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
-import android.graphics.SurfaceTexture
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.Process
 import android.graphics.RenderNode
 import android.os.Build
 import android.view.View
 import android.view.Choreographer
-import android.view.Surface
 import android.view.TextureView
 import androidx.media3.exoplayer.ExoPlayer
 import com.poixtig.onda.diag.OndaDiagnostics
@@ -25,8 +19,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.LinkedHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 data class BiliDanmakuElem(
     val id: Long,

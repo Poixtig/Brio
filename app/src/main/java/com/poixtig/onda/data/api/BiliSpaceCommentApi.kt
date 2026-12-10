@@ -1,15 +1,8 @@
 package com.poixtig.onda.data.api
 
-import com.poixtig.onda.data.prefs.OndaPreferences
-import com.poixtig.onda.data.prefs.CodecPref
-import com.poixtig.onda.data.prefs.QualityPref
-import java.net.URLEncoder
 import com.poixtig.onda.diag.OndaDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.FormBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 

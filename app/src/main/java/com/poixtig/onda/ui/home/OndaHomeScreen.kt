@@ -3,14 +3,7 @@ package com.poixtig.onda.ui.home
 import com.poixtig.onda.data.api.*
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 
 import android.graphics.Bitmap
 import android.view.KeyEvent
@@ -25,7 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -37,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
@@ -46,7 +37,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -54,17 +44,14 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.poixtig.onda.OndaApp
-import com.poixtig.onda.data.api.BiliFavFolder
 import com.poixtig.onda.data.api.BiliLiveArea
 import com.poixtig.onda.data.api.BiliPartition
-import com.poixtig.onda.data.api.BiliPgcFilterGroup
 import com.poixtig.onda.data.api.BiliPgcSearchItem
 import com.poixtig.onda.data.api.BiliVideoCard
 import com.poixtig.onda.data.prefs.OndaSettings
 import com.poixtig.onda.ui.components.OndaFocusPill
 import com.poixtig.onda.ui.components.OndaFooterLoadMoreBar
 import com.poixtig.onda.ui.components.OndaSkeletonGrid
-import com.poixtig.onda.ui.components.formatPubDate
 import com.poixtig.onda.ui.components.smoothScrollToTop
 import com.poixtig.onda.ui.components.tvOsGlassSurface
 import com.poixtig.onda.ui.theme.LocalOndaPalette

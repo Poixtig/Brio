@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.14",
-  "versionCode": 80,
+  "versionName": "1.0.15",
+  "versionCode": 81,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.14/Onda-v1.0.14-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.14（缓存档位精调 + 索引保护 + 设置页精简）：\n1. 默认缓存上限调整为更适配纯图片缓存的 128 MB（支持 64 / 128 / 256 MB），移除过大的 512 MB 与无限制档位并平滑迁移旧配置；\n2. 超限按最早修改时间自动删除时跳过 Coil journal 索引文件防损坏，并修复启动残留 OTA 安装包（onda-update-*.apk）清理路径错配；\n3. 修复设置页多行挤压无间距的布局问题并清理冗余无效导入。",
-  "notes": "Onda v1.0.14（缓存档位精调 + 索引保护 + 设置页精简）：\n1. 默认缓存上限调整为更适配纯图片缓存的 128 MB（支持 64 / 128 / 256 MB），移除过大的 512 MB 与无限制档位并平滑迁移旧配置；\n2. 超限按最早修改时间自动删除时跳过 Coil journal 索引文件防损坏，并修复启动残留 OTA 安装包（onda-update-*.apk）清理路径错配；\n3. 修复设置页多行挤压无间距的布局问题并清理冗余无效导入。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.15/Onda-v1.0.15-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.15（搜索模块解耦 + 全量冗余导入精简）：\n1. 科学解耦：将 OndaSearchOverlay 拆分为 OndaSearchModels（搜索状态、筛选排序与 T9 拼音解码）、OndaSearchResultCards（视频/番剧/UP 主结果卡片）与 OndaSearchOverlay 三个独立模块；\n2. 代码精简：全量清理 18+ 个 UI 与状态文件中的数百行冗余无效导入，提升可读性与编译效率。",
+  "notes": "Onda v1.0.15（搜索模块解耦 + 全量冗余导入精简）：\n1. 科学解耦：将 OndaSearchOverlay 拆分为 OndaSearchModels（搜索状态、筛选排序与 T9 拼音解码）、OndaSearchResultCards（视频/番剧/UP 主结果卡片）与 OndaSearchOverlay 三个独立模块；\n2. 代码精简：全量清理 18+ 个 UI 与状态文件中的数百行冗余无效导入，提升可读性与编译效率。"
 }
