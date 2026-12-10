@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.13",
-  "versionCode": 79,
+  "versionName": "1.0.14",
+  "versionCode": 80,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.13/Onda-v1.0.13-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.13（架构解耦 + GPU 渲染优化）：\n1. 架构解耦：将 OndaVisuals 拆分为 OndaLoaders、OndaInteractButtons、OndaGlassModifiers 与 OndaVisuals 四个独立模块，并将 OndaPlayerScreen 底部进度条、实时弹幕流、字幕与互动分支 HUD 抽离至 OndaPlayerHudOverlays；\n2. 性能提升：OndaPill 焦点缩放切换为 GPU graphicsLayer 渲染，消除焦点切换时的布局重算开销。",
-  "notes": "Onda v1.0.13（架构解耦 + GPU 渲染优化）：\n1. 架构解耦：将 OndaVisuals 拆分为 OndaLoaders、OndaInteractButtons、OndaGlassModifiers 与 OndaVisuals 四个独立模块，并将 OndaPlayerScreen 底部进度条、实时弹幕流、字幕与互动分支 HUD 抽离至 OndaPlayerHudOverlays；\n2. 性能提升：OndaPill 焦点缩放切换为 GPU graphicsLayer 渲染，消除焦点切换时的布局重算开销。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.14/Onda-v1.0.14-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.14（缓存档位精调 + 索引保护 + 设置页精简）：\n1. 默认缓存上限调整为更适配纯图片缓存的 128 MB（支持 64 / 128 / 256 MB），移除过大的 512 MB 与无限制档位并平滑迁移旧配置；\n2. 超限按最早修改时间自动删除时跳过 Coil journal 索引文件防损坏，并修复启动残留 OTA 安装包（onda-update-*.apk）清理路径错配；\n3. 修复设置页多行挤压无间距的布局问题并清理冗余无效导入。",
+  "notes": "Onda v1.0.14（缓存档位精调 + 索引保护 + 设置页精简）：\n1. 默认缓存上限调整为更适配纯图片缓存的 128 MB（支持 64 / 128 / 256 MB），移除过大的 512 MB 与无限制档位并平滑迁移旧配置；\n2. 超限按最早修改时间自动删除时跳过 Coil journal 索引文件防损坏，并修复启动残留 OTA 安装包（onda-update-*.apk）清理路径错配；\n3. 修复设置页多行挤压无间距的布局问题并清理冗余无效导入。"
 }

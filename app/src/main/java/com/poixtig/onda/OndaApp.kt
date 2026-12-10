@@ -26,7 +26,15 @@ class OndaApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-        Thread { runCatching { java.io.File(cacheDir, "updates/onda-update.apk").takeIf { it.exists() }?.delete() } }.start()
+        Thread {
+            runCatching {
+                val cutoff = System.currentTimeMillis() - 60L * 60_000L
+                java.io.File(cacheDir, "updates/onda-update.apk").takeIf { it.exists() }?.delete()
+                cacheDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("onda-update-") && f.lastModified() < cutoff) f.delete()
+                }
+            }
+        }.start()
         OndaDiagnostics.installCrashHandler(this)
         preferences = OndaPreferences(this)
         val dns = OndaDns { preferences.settings.value.dnsMode }
@@ -78,14 +86,17 @@ class OndaApp : Application(), ImageLoaderFactory {
         }.start()
     }
 
+    private fun isManagedCacheFile(f: java.io.File): Boolean =
+        f.isFile && !f.name.startsWith("journal") && !f.name.startsWith("onda-update-")
+
     fun getCacheSizeBytes(): Long = runCatching {
-        cacheDir.walkTopDown().filter { it.isFile && it.name != "onda-update.apk" }.sumOf { it.length() }
+        cacheDir.walkTopDown().filter { isManagedCacheFile(it) }.sumOf { it.length() }
     }.getOrDefault(0L)
 
     fun enforceCacheQuota(): Long {
         val cap = preferences.settings.value.cacheLimitTier.effectiveCapBytes(cacheDir)
         val files = runCatching {
-            cacheDir.walkTopDown().filter { it.isFile && it.name != "onda-update.apk" }.toMutableList()
+            cacheDir.walkTopDown().filter { isManagedCacheFile(it) }.toMutableList()
         }.getOrDefault(mutableListOf())
         var total = files.sumOf { it.length() }
         if (total <= cap) return total

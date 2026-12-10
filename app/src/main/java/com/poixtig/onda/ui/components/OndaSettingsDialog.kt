@@ -1,91 +1,55 @@
 package com.poixtig.onda.ui.components
-import androidx.activity.compose.BackHandler
 
-import android.graphics.Bitmap
-import android.graphics.Color as AndroidColor
 import android.view.KeyEvent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Surface
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Text
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
-import com.poixtig.onda.OndaApp
 import com.poixtig.onda.BuildConfig
-import androidx.compose.ui.focus.focusProperties
-import com.poixtig.onda.data.api.BiliPgcSearchItem
-import com.poixtig.onda.data.api.BiliUserSearchItem
-import com.poixtig.onda.data.api.BiliVideoCard
+import com.poixtig.onda.OndaApp
 import com.poixtig.onda.data.prefs.AspectMode
-import com.poixtig.onda.data.api.QrPollStatus
-import com.poixtig.onda.data.prefs.OndaSettings
-import android.content.Context
-import android.view.inputmethod.InputMethodManager
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.ImeAction
+import com.poixtig.onda.data.prefs.CacheLimitTier
 import com.poixtig.onda.data.prefs.CodecPref
 import com.poixtig.onda.data.prefs.DnsMode
+import com.poixtig.onda.data.prefs.LiquidGlassMode
+import com.poixtig.onda.data.prefs.OndaSettings
+import com.poixtig.onda.data.prefs.OndaUpdateChannel
 import com.poixtig.onda.data.prefs.QualityPref
 import com.poixtig.onda.data.prefs.ThemeMode
 import com.poixtig.onda.diag.OndaDiagnostics
 import com.poixtig.onda.ui.theme.LocalOndaPalette
 import com.poixtig.onda.update.OndaUpdateInfo
 import com.poixtig.onda.update.OndaUpdater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -107,6 +71,13 @@ fun OndaSettingsDialog(
     var downloadPct by remember { mutableIntStateOf(-1) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var showUpdateNotesModal by remember { mutableStateOf(false) }
+    var cacheSizeText by remember { mutableStateOf("计算中...") }
+    var isClearingCache by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.cacheLimitTier) {
+        cacheSizeText = withContext(Dispatchers.IO) {
+            String.format("%.1f MB", app.getCacheSizeBytes() / (1024.0 * 1024.0))
+        }
+    }
 
     LaunchedEffect(Unit) { delay(60); runCatching { firstFocus.requestFocus() } }
     DisposableEffect(Unit) { onDispose { app.lanLogServer.stop() } }
@@ -212,57 +183,65 @@ fun OndaSettingsDialog(
                     SettingRow("极客播放信息浮窗", if (settings.showPlayerStats) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(showPlayerStats = !it.showPlayerStats) }
                     }
+                }
+                item {
                     SettingRow("官方字幕字号", when { settings.subtitleSizeScale >= 1.35f -> "超大"; settings.subtitleSizeScale >= 1.15f -> "偏大"; else -> "标准" }) {
                         val next = when { settings.subtitleSizeScale < 1.1f -> 1.2f; settings.subtitleSizeScale < 1.3f -> 1.4f; else -> 1.0f }
                         app.preferences.update { it.copy(subtitleSizeScale = next) }
                     }
+                }
+                item {
                     SettingRow("开屏直接播放推荐流", if (settings.startupAutoPlayRecommend) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(startupAutoPlayRecommend = !it.startupAutoPlayRecommend) }
                     }
+                }
+                item {
                     SettingRow("首页每行列数", "${settings.homeGridColumns} 列") {
                         val next = if (settings.homeGridColumns == 4) 3 else 4
                         app.preferences.update { it.copy(homeGridColumns = next) }
                     }
+                }
+                item {
                     SettingRow("播放页右上角时钟", if (settings.showClockCapsule) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(showClockCapsule = !it.showClockCapsule) }
                     }
-                    var cacheSizeText by remember { mutableStateOf("计算中...") }
-                    var isClearingCache by remember { mutableStateOf(false) }
-                    LaunchedEffect(settings.cacheLimitTier) {
-                        cacheSizeText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            val bytes = app.getCacheSizeBytes()
-                            String.format("%.1f MB", bytes / (1024.0 * 1024.0))
-                        }
-                    }
+                }
+                item {
                     SettingRow("缓存上限（自动清理）", settings.cacheLimitTier.label) {
-                        val tiers = com.poixtig.onda.data.prefs.CacheLimitTier.entries
+                        val tiers = CacheLimitTier.entries
                         val next = tiers[(tiers.indexOf(settings.cacheLimitTier) + 1) % tiers.size]
                         app.preferences.update { it.copy(cacheLimitTier = next) }
+                        onToast("缓存上限：${next.label}")
                         scope.launch {
-                            val rem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.enforceCacheQuota() }
+                            val rem = withContext(Dispatchers.IO) { app.enforceCacheQuota() }
                             cacheSizeText = String.format("%.1f MB", rem / (1024.0 * 1024.0))
                         }
                     }
-                    val limitSuffix = if (settings.cacheLimitTier.limitMb > 0) " / ${settings.cacheLimitTier.limitMb} MB" else " / 无限制"
+                }
+                item {
+                    val limitSuffix = " / ${settings.cacheLimitTier.limitMb} MB"
                     SettingRow("当前缓存占用", if (isClearingCache) "清理中..." else "$cacheSizeText$limitSuffix · 点击清理") {
                         if (!isClearingCache) {
                             isClearingCache = true
                             scope.launch {
-                                val rem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                val rem = withContext(Dispatchers.IO) {
                                     runCatching {
                                         coil.Coil.imageLoader(app).memoryCache?.clear()
                                         coil.Coil.imageLoader(app).diskCache?.clear()
                                         app.cacheDir.listFiles()?.forEach { f ->
-                                            if (f.name != "onda-update.apk" && f.name != "updates") runCatching { f.deleteRecursively() }
+                                            if (!f.name.startsWith("onda-update-") && f.name != "updates") runCatching { f.deleteRecursively() }
                                         }
                                     }
                                     app.getCacheSizeBytes()
                                 }
                                 cacheSizeText = String.format("%.1f MB", rem / (1024.0 * 1024.0))
                                 isClearingCache = false
+                                onToast("已清理应用缓存")
                             }
                         }
                     }
+                }
+                item {
                     SettingRow("空降助手 (自动跳过恰饭)", if (settings.sponsorBlockEnabled) "已开启" else "已关闭") {
                         app.preferences.update { it.copy(sponsorBlockEnabled = !it.sponsorBlockEnabled) }
                     }
