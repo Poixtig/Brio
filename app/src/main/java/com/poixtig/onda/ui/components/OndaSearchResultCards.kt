@@ -67,7 +67,7 @@ internal fun SearchVideoResultCard(card: BiliVideoCard, modifier: Modifier = Mod
             AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
             if (card.isLive) {
-                Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xEEFB7299), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                Box(Modifier.align(Alignment.TopStart).padding(5.dp).background(p.accent.copy(alpha = 0.93f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Text("LIVE${if (card.liveAreaName.isNotBlank()) " · ${card.liveAreaName}" else ""}", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
                 if (card.viewCount > 0L) {

@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.15",
-  "versionCode": 81,
+  "versionName": "1.0.16",
+  "versionCode": 82,
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.15/Onda-v1.0.15-armeabi-v7a-release.apk",
-  "releaseNotes": "Onda v1.0.15（搜索模块解耦 + 全量冗余导入精简）：\n1. 科学解耦：将 OndaSearchOverlay 拆分为 OndaSearchModels（搜索状态、筛选排序与 T9 拼音解码）、OndaSearchResultCards（视频/番剧/UP 主结果卡片）与 OndaSearchOverlay 三个独立模块；\n2. 代码精简：全量清理 18+ 个 UI 与状态文件中的数百行冗余无效导入，提升可读性与编译效率。",
-  "notes": "Onda v1.0.15（搜索模块解耦 + 全量冗余导入精简）：\n1. 科学解耦：将 OndaSearchOverlay 拆分为 OndaSearchModels（搜索状态、筛选排序与 T9 拼音解码）、OndaSearchResultCards（视频/番剧/UP 主结果卡片）与 OndaSearchOverlay 三个独立模块；\n2. 代码精简：全量清理 18+ 个 UI 与状态文件中的数百行冗余无效导入，提升可读性与编译效率。"
+  "apkUrl": "https://github.com/Poixtig/Onda/releases/download/v1.0.16/Onda-v1.0.16-armeabi-v7a-release.apk",
+  "releaseNotes": "Onda v1.0.16（双模主题色统一 + 主题衔接开屏 + 系统弹窗/日志中心重构）：\n1. 双模品牌色：深色模式保留经典樱花粉（#FB7299），浅色模式全站（含全部加载动画、小电视图标、焦点与角标）统一为 B 站天空蓝（#00AEEC）；\n2. 全新无缝开屏：重构 OndaSplashScreen 为主题底色无缝衔接版（浅色霜白微天蓝 + 天空蓝小电视，深色炭黑柔光 + 樱花粉小电视），消除启动闪屏割裂感；\n3. 系统 UI 统一：新增主题自适应更新弹窗、统一退出确认弹窗、独立全屏「诊断日志中心」（支持全部/告警/崩溃筛选）与「生成/扫码导出日志」弹窗，告警色统一改为柔和琥珀金。",
+  "notes": "Onda v1.0.16（双模主题色统一 + 主题衔接开屏 + 系统弹窗/日志中心重构）：\n1. 双模品牌色：深色模式保留经典樱花粉（#FB7299），浅色模式全站（含全部加载动画、小电视图标、焦点与角标）统一为 B 站天空蓝（#00AEEC）；\n2. 全新无缝开屏：重构 OndaSplashScreen 为主题底色无缝衔接版（浅色霜白微天蓝 + 天空蓝小电视，深色炭黑柔光 + 樱花粉小电视），消除启动闪屏割裂感；\n3. 系统 UI 统一：新增主题自适应更新弹窗、统一退出确认弹窗、独立全屏「诊断日志中心」（支持全部/告警/崩溃筛选）与「生成/扫码导出日志」弹窗，告警色统一改为柔和琥珀金。"
 }

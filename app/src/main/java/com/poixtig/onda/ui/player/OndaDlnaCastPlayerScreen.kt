@@ -231,7 +231,7 @@ fun OndaDlnaCastPlayerScreen(
                         Text("${fmtDlnaTime(curPosMs)} / ${fmtDlnaTime(pState.durationMs)}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Box(Modifier.fillMaxWidth().height(5.dp).background(Color(0x44FFFFFF), RoundedCornerShape(3.dp))) {
-                        Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color(0xFFFB7299), RoundedCornerShape(3.dp)))
+                        Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(com.poixtig.onda.ui.theme.LocalOndaPalette.current.accent, RoundedCornerShape(3.dp)))
                     }
                 }
             }

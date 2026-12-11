@@ -270,7 +270,7 @@ internal fun BoxScope.OndaPlayerMenuOverlay(
                                         label = opt.displayLabel,
                                         active = (!opt.isLocked && idx == ui.activeStreamIdx),
                                         badgeText = opt.lockTag,
-                                        badgeColor = if (opt.lockTag == "大会员") Color(0xFFFB7299) else Color(0xFF00AEEC),
+                                        badgeColor = if (opt.lockTag == "大会员") com.poixtig.onda.ui.theme.LocalOndaPalette.current.accent else Color(0xFF00AEEC),
                                         modifier = if (idx == 0) Modifier.focusRequester(subPanelFirstFocus) else Modifier
                                     ) {
                                         if (opt.isLocked) {

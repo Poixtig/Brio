@@ -55,7 +55,7 @@ fun OndaFocusPill(
     label: String,
     active: Boolean = false,
     badgeText: String = "",
-    badgeColor: Color = Color(0xFFFB7299),
+    badgeColor: Color = LocalOndaPalette.current.accent,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -137,26 +137,28 @@ fun OndaExitConfirmDialog(
     LaunchedEffect(Unit) { delay(50); runCatching { noFocus.requestFocus() } }
 
     Box(
-        Modifier.fillMaxSize().background(Color(0x55000000))
+        Modifier.fillMaxSize().background(Color(0xB805060A))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) { onDismiss(); true } else false
             },
         contentAlignment = Alignment.Center
     ) {
         Column(
-            Modifier.width(360.dp)
-                .shadow(24.dp, RoundedCornerShape(22.dp))
-                .background(p.surface, RoundedCornerShape(22.dp))
-                .border(1.dp, p.border, RoundedCornerShape(22.dp))
+            Modifier.width(400.dp)
+                .shadow(28.dp, RoundedCornerShape(24.dp))
+                .background(p.surface, RoundedCornerShape(24.dp))
+                .border(1.dp, p.border, RoundedCornerShape(24.dp))
                 .padding(26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            OndaLittleTvLogo(size = 42.dp, tint = p.pink)
-            Text("确认退出 Onda 吗？", color = p.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            OndaLittleTvLogo(size = 42.dp, tint = p.accent)
+            Text("确认退出 Onda 吗？", color = p.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("按「取消」返回继续观看，或确认退出应用", color = p.textSecondary, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                OndaFocusPill("否", active = false, modifier = Modifier.weight(1f).focusRequester(noFocus), onClick = onDismiss)
-                OndaFocusPill("是", active = true, modifier = Modifier.weight(1f), onClick = onConfirmExit)
+                OndaFocusPill("取消", active = false, modifier = Modifier.weight(1f).focusRequester(noFocus), onClick = onDismiss)
+                OndaFocusPill("确认退出", active = true, modifier = Modifier.weight(1f), onClick = onConfirmExit)
             }
         }
     }

@@ -71,6 +71,8 @@ fun OndaSettingsDialog(
     var downloadPct by remember { mutableIntStateOf(-1) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var showUpdateNotesModal by remember { mutableStateOf(false) }
+    var updateErr by remember { mutableStateOf<String?>(null) }
+    var showDiagnosticsModal by remember { mutableStateOf(false) }
     var cacheSizeText by remember { mutableStateOf("计算中...") }
     var isClearingCache by remember { mutableStateOf(false) }
     LaunchedEffect(settings.cacheLimitTier) {
@@ -333,17 +335,8 @@ fun OndaSettingsDialog(
                     item { Text("正在下载安装包... $downloadPct%", color = p.pink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 }
                 item {
-                    SettingRow("局域网扫码查看日志", if (lanLogUrl != null) "服务运行中" else "一键开启") {
-                        val u = app.lanLogServer.start(scope)
-                        if (u != null) { lanLogUrl = u; lanQr = runCatching { generateQrBitmap(u, 280) }.getOrNull() }
-                        else onToast("未获取到局域网 IP")
-                    }
-                }
-                item {
-                    SettingRow("导出诊断报告到本地", "点击导出 .txt") {
-                        OndaDiagnostics.exportToLocalFile(ctx)
-                            .onSuccess { onToast("已导出：${it.name}") }
-                            .onFailure { onToast("导出失败：${it.message}") }
+                    SettingRow("诊断日志（查找与导出）", "查看 / 扫码导出") {
+                        showDiagnosticsModal = true
                     }
                 }
                 if (settings.isLoggedIn) {
@@ -372,115 +365,35 @@ fun OndaSettingsDialog(
         }
         }
         if (showUpdateNotesModal && availableUpdate != null) {
-            val dlFocus = remember { FocusRequester() }
-            val laterFocus = remember { FocusRequester() }
-            val notesFocus = remember { FocusRequester() }
-            val notesScroll = rememberScrollState()
-            var notesFocused by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { delay(50); runCatching { dlFocus.requestFocus() } }
-            Dialog(
-                onDismissRequest = { showUpdateNotesModal = false },
-                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-            ) {
-                Box(
-                    Modifier.fillMaxSize().background(Color(0xC2000000))
-                        .onPreviewKeyEvent { ev ->
-                            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                                showUpdateNotesModal = false; true
-                            } else false
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        Modifier.width(600.dp)
-                            .background(Color(0xFF1A1E29), RoundedCornerShape(22.dp))
-                            .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(22.dp))
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            "发现新版本 v${availableUpdate.versionName}",
-                            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "线路：${availableUpdate.sourceLabel} · code ${availableUpdate.versionCode}（方向键上下可滚动更新内容）",
-                            color = Color(0xFFA9B2C3), fontSize = 12.sp
-                        )
-                        Box(
-                            Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 240.dp)
-                                .background(Color(0xFF232938), RoundedCornerShape(12.dp))
-                                .border(if (notesFocused) 1.6.dp else 1.dp, if (notesFocused) p.pink else Color(0x28FFFFFF), RoundedCornerShape(12.dp))
-                                .focusRequester(notesFocus)
-                                .onFocusChanged { notesFocused = it.isFocused }
-                                .focusProperties {
-                                    left = FocusRequester.Cancel
-                                    right = FocusRequester.Cancel
-                                    up = FocusRequester.Cancel
-                                }
-                                .focusable()
-                                .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown) {
-                                        when (ev.nativeKeyEvent.keyCode) {
-                                            KeyEvent.KEYCODE_DPAD_UP -> {
-                                                if (notesScroll.value > 0) {
-                                                    scope.launch { notesScroll.animateScrollTo((notesScroll.value - 140).coerceAtLeast(0)) }
-                                                }
-                                                true
-                                            }
-                                            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                                if (notesScroll.value < notesScroll.maxValue) {
-                                                    scope.launch { notesScroll.animateScrollTo((notesScroll.value + 140).coerceAtMost(notesScroll.maxValue)) }
-                                                    true
-                                                } else {
-                                                    runCatching { dlFocus.requestFocus() }
-                                                    true
-                                                }
-                                            }
-                                            else -> false
-                                        }
-                                    } else false
-                                }
-                                .padding(14.dp)
-                        ) {
-                            Column(Modifier.fillMaxWidth().verticalScroll(notesScroll)) {
-                                Text(
-                                    availableUpdate.notes.ifBlank { "常规性能优化与体验改进" },
-                                    color = Color(0xFFF3F5FA), fontSize = 14.sp, lineHeight = 22.sp
-                                )
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SettingRow(
-                                "立即下载更新",
-                                if (downloadPct >= 0) "$downloadPct%" else "确认",
-                                modifier = Modifier.weight(1f).focusRequester(dlFocus).focusProperties {
-                                    left = FocusRequester.Cancel
-                                    down = FocusRequester.Cancel
-                                    up = notesFocus
-                                }
-                            ) {
+            OndaUpdateDialog(
+                info = availableUpdate,
+                downloadPct = downloadPct,
+                errorMessage = updateErr,
+                onStartDownload = {
+                    updateErr = null
+                    downloadPct = 0
+                    scope.launch {
+                        OndaUpdater.downloadApk(ctx, app.httpClient, availableUpdate) { downloadPct = it }
+                            .onSuccess { f ->
+                                downloadPct = -1
                                 showUpdateNotesModal = false
-                                downloadPct = 0
-                                onToast("正在下载 v${availableUpdate.versionName}...")
-                                scope.launch {
-                                    OndaUpdater.downloadApk(ctx, app.httpClient, availableUpdate) { downloadPct = it }
-                                        .onSuccess { f -> downloadPct = -1; OndaUpdater.launchInstaller(ctx, f) }
-                                        .onFailure { downloadPct = -1; onToast("下载失败：${it.message}") }
-                                }
+                                OndaUpdater.launchInstaller(ctx, f)
                             }
-                            SettingRow(
-                                "稍后再说",
-                                "返回",
-                                modifier = Modifier.weight(1f).focusRequester(laterFocus).focusProperties {
-                                    right = FocusRequester.Cancel
-                                    down = FocusRequester.Cancel
-                                    up = notesFocus
-                                }
-                            ) { showUpdateNotesModal = false }
-                        }
+                            .onFailure {
+                                downloadPct = -1
+                                updateErr = it.message ?: "网络异常"
+                            }
                     }
-                }
-            }
+                },
+                onDismiss = { showUpdateNotesModal = false }
+            )
+        }
+        if (showDiagnosticsModal) {
+            OndaDiagnosticsDialog(
+                app = app,
+                onToast = onToast,
+                onDismiss = { showDiagnosticsModal = false }
+            )
         }
     }
     }

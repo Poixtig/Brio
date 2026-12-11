@@ -59,6 +59,8 @@ object OndaDiagnostics {
         log(tag, "ERR $msg | ${err.javaClass.simpleName}: ${err.message}$cause")
     }
 
+    fun recentLines(): List<String> = ring.toList()
+
     fun computeQoeSummary(lines: List<String>): String {
         var starts = 0; var errors = 0; var masks = 0; var sponsors = 0
         for (l in lines) {

@@ -277,7 +277,7 @@ internal fun BoxScope.OndaPlayerPauseBar(
                                             true
                                         } else false
                                     }
-                                    .background(if (uf) Color(0x36FB7299) else Color(0x26FFFFFF), RoundedCornerShape(9.dp))
+                                    .background(if (uf) com.poixtig.onda.ui.theme.LocalOndaPalette.current.accent.copy(alpha = 0.22f) else Color(0x26FFFFFF), RoundedCornerShape(9.dp))
                                     .border(if (uf) 1.8.dp else 0.8.dp, if (uf) p.pink else Color(0x24FFFFFF), RoundedCornerShape(9.dp))
                                     .padding(6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),

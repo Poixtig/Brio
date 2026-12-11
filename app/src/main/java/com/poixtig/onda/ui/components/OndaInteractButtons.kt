@@ -39,7 +39,7 @@ import com.poixtig.onda.ui.theme.LocalOndaPalette
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun OndaTripleChargeOverlay(progress: Float, burst: Boolean = false, modifier: Modifier = Modifier) {
-    val pink = Color(0xFFFB7299)
+    val pink = com.poixtig.onda.ui.theme.LocalOndaPalette.current.accent
     val gold = Color(0xFFFFC857)
     val clamped = progress.coerceIn(0f, 1f)
     val burstAnim = remember { Animatable(0f) }
@@ -191,7 +191,7 @@ fun OndaSeekCenterBadge(
     ratio: Float,
     modifier: Modifier = Modifier
 ) {
-    val pink = Color(0xFFFB7299)
+    val pink = com.poixtig.onda.ui.theme.LocalOndaPalette.current.accent
     val arrow = if (isForward) "▸▸" else "◂◂"
     val sign = if (deltaSec >= 0) "+${deltaSec}s" else "${deltaSec}s"
 
@@ -227,7 +227,7 @@ fun OndaSkeletonGrid(modifier: Modifier = Modifier) {
         label = "skel_shift"
     )
     val baseCol = p.surfaceElevated.copy(alpha = 0.65f)
-    val sakuraHighlight = Color(0x38FB7299)
+    val sakuraHighlight = com.poixtig.onda.ui.theme.LocalOndaPalette.current.accent.copy(alpha = 0.22f)
     val shimmerBrush = Brush.linearGradient(
         colors = listOf(baseCol, sakuraHighlight, baseCol),
         start = Offset(shift * 420f - 220f, 0f),
@@ -263,7 +263,7 @@ fun OndaInteractIconButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val pink = Color(0xFFFB7299)
+    val pink = com.poixtig.onda.ui.theme.LocalOndaPalette.current.accent
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.05f else 1f,

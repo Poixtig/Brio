@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
+import com.poixtig.onda.ui.theme.LocalOndaPalette
+import com.poixtig.onda.ui.theme.LocalOndaReduceMotion
 
 
 /** Reference official-style 120x120 Little-TV matching the new minimalist sakura-pink & white app icon */
@@ -88,51 +90,79 @@ internal fun DrawScope.drawRedrawnLittleTv(
     drawPath(mouth, color = color, style = Stroke(width = 5.4f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-/** Unified top-bar brand icon matching the redrawn Little-TV */
+/** Unified top-bar brand icon matching the redrawn Little-TV (Sky Blue in Light, Sakura Pink in Dark) */
 @Composable
-fun OndaLittleTvLogo(modifier: Modifier = Modifier, size: Dp = 26.dp, tint: Color = Color(0xFFFB7299)) {
+fun OndaLittleTvLogo(modifier: Modifier = Modifier, size: Dp = 26.dp, tint: Color = LocalOndaPalette.current.accent) {
     Canvas(modifier = modifier.size(size)) {
         drawRedrawnLittleTv(tint, eyeScaleY = 1f)
     }
 }
 
-/** Redesigned Minimalist Splash Screen: full-bleed Sakura Pink (#FB7299) + pure white Little-TV matching launcher & TV banner 1:1 */
+/**
+ * Seamless Theme-Matched Splash Screen:
+ * - Light Mode: soft frost-sky gradient matching home background + subtle sky-blue halo + Sky Blue Little-TV.
+ * - Dark Mode: obsidian dark matching home background + subtle sakura-pink radial halo + Sakura Pink Little-TV.
+ */
 @Composable
 fun OndaSplashScreen() {
-    val sakuraPink = Color(0xFFFB7299)
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        anim.animateTo(1f, animationSpec = tween(durationMillis = 1450, easing = LinearEasing))
+    val p = LocalOndaPalette.current
+    val reduceMotion = LocalOndaReduceMotion.current
+    val anim = remember { Animatable(if (reduceMotion) 0.55f else 0f) }
+    LaunchedEffect(reduceMotion) {
+        if (!reduceMotion) {
+            anim.animateTo(1f, animationSpec = tween(durationMillis = 1350, easing = LinearEasing))
+        }
     }
     val t = anim.value
 
-    val tvAlpha = when {
+    val tvAlpha = if (reduceMotion) 1f else when {
         t < 0.18f -> (t / 0.18f)
-        t < 0.78f -> 1f
-        else -> (1f - (t - 0.78f) / 0.22f).coerceIn(0f, 1f)
+        t < 0.80f -> 1f
+        else -> (1f - (t - 0.80f) / 0.20f).coerceIn(0f, 1f)
     }
-    val tvScale = when {
-        t < 0.20f -> 0.74f + (1.05f - 0.74f) * (t / 0.20f)
-        t < 0.30f -> 1.05f + (0.985f - 1.05f) * ((t - 0.20f) / 0.10f)
-        t < 0.38f -> 0.985f + (1.0f - 0.985f) * ((t - 0.30f) / 0.08f)
-        t < 0.78f -> 1.0f
-        else -> 1.0f + 0.08f * ((t - 0.78f) / 0.22f)
+    val tvScale = if (reduceMotion) 1f else when {
+        t < 0.22f -> 0.80f + (1.04f - 0.80f) * (t / 0.22f)
+        t < 0.34f -> 1.04f + (0.99f - 1.04f) * ((t - 0.22f) / 0.12f)
+        t < 0.42f -> 0.99f + (1.0f - 0.99f) * ((t - 0.34f) / 0.08f)
+        t < 0.80f -> 1.0f
+        else -> 1.0f + 0.05f * ((t - 0.80f) / 0.20f)
     }
-    val eyeScaleY = when {
-        t in 0.40f..0.46f -> 1f - 0.88f * ((t - 0.40f) / 0.06f)
-        t in 0.46f..0.52f -> 0.12f + 0.88f * ((t - 0.46f) / 0.06f)
+    val eyeScaleY = if (reduceMotion) 1f else when {
+        t in 0.42f..0.48f -> 1f - 0.88f * ((t - 0.42f) / 0.06f)
+        t in 0.48f..0.54f -> 0.12f + 0.88f * ((t - 0.48f) / 0.06f)
         else -> 1f
     }
 
-    Box(Modifier.fillMaxSize().background(sakuraPink), contentAlignment = Alignment.Center) {
+    val bgBrush = if (p.isDark) {
+        Brush.radialGradient(
+            colors = listOf(p.accent.copy(alpha = 0.16f), p.background, p.background),
+            radius = 520f
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xFFF6FAFE), p.background, Color(0xFFE9F3FB))
+        )
+    }
+
+    Box(Modifier.fillMaxSize().background(bgBrush), contentAlignment = Alignment.Center) {
         Canvas(
-            Modifier.size(124.dp).graphicsLayer {
+            Modifier.size(136.dp).graphicsLayer {
                 alpha = tvAlpha
                 scaleX = tvScale
                 scaleY = tvScale
             }
         ) {
-            drawRedrawnLittleTv(Color.White, eyeScaleY = eyeScaleY)
+            // Subtle breathing ambient halo behind Little-TV
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(p.accent.copy(alpha = if (p.isDark) 0.20f else 0.15f), Color.Transparent),
+                    center = center,
+                    radius = size.minDimension * 0.68f
+                ),
+                radius = size.minDimension * 0.68f,
+                center = center
+            )
+            drawRedrawnLittleTv(p.accent, eyeScaleY = eyeScaleY)
         }
     }
 }
@@ -160,7 +190,7 @@ fun OndaPlayerBufferLoader(label: String, speedText: String = "", modifier: Modi
         animationSpec = infiniteRepeatable(tween(700, delayMillis = 400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "p2b3"
     )
-    val pink = Color(0xFFFB7299)
+    val pink = LocalOndaPalette.current.accent
 
     Row(
         modifier = modifier
@@ -236,7 +266,7 @@ fun OndaSearchRadarLoader(label: String, modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "s2mag"
     )
-    val pink = Color(0xFFFB7299)
+    val pink = LocalOndaPalette.current.accent
     val iceBlue = Color(0xFF54D2FF)
 
     Column(
@@ -287,7 +317,7 @@ fun OndaMediaDetailLoader(label: String, modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "m3breath"
     )
-    val pink = Color(0xFFFB7299)
+    val pink = LocalOndaPalette.current.accent
     val violet = Color(0xFFA78BFA)
 
     Column(
@@ -315,7 +345,7 @@ fun OndaMediaDetailLoader(label: String, modifier: Modifier = Modifier) {
                         alpha = posterAlpha
                     }
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0x24FB7299))
+                    .background(LocalOndaPalette.current.accent.copy(alpha = 0.15f))
                     .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(8.dp))
             )
             // Right translucent violet poster silhouette
@@ -384,7 +414,7 @@ fun OndaInlineWaveLoader(label: String, isAiMode: Boolean = false, modifier: Mod
     val d2 by inf.animateFloat(0f, -5f, infiniteRepeatable(tween(520, delayMillis = 140, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "d2")
     val d3 by inf.animateFloat(0f, -5f, infiniteRepeatable(tween(520, delayMillis = 280, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "d3")
     val barShift by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "bar")
-    val pink = Color(0xFFFB7299)
+    val pink = LocalOndaPalette.current.accent
 
     Column(
         modifier = modifier,
@@ -436,7 +466,7 @@ fun OndaFooterLoadMoreBar(label: String = "正在加载更多", modifier: Modifi
     val a1 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a1")
     val a2 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(600, delayMillis = 160), RepeatMode.Reverse), label = "a2")
     val a3 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(600, delayMillis = 320), RepeatMode.Reverse), label = "a3")
-    val pink = Color(0xFFFB7299)
+    val pink = LocalOndaPalette.current.accent
 
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 12.dp),

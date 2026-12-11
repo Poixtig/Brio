@@ -481,7 +481,7 @@ private fun PgcEpisodeCard(
             if (isCurrent) {
                 Row(
                     Modifier.align(Alignment.TopStart).padding(5.dp)
-                        .background(Color(0xD8FB7299), RoundedCornerShape(5.dp))
+                        .background(p.accent.copy(alpha = 0.85f), RoundedCornerShape(5.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)

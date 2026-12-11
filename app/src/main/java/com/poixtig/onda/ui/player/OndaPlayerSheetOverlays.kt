@@ -123,7 +123,7 @@ internal fun OndaPlayerSheetOverlays(
                         Row(
                             (if (pIdx == ui.activeEpIdx) Modifier.focusRequester(pgFocus) else Modifier)
                                 .fillMaxWidth()
-                                .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                .background(if (f) p.pink else if (isCur) p.accent.copy(alpha = 0.20f) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
                                 .border(1.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
                                 .onFocusChanged { f = it.isFocused }
                                 .focusable()
@@ -209,7 +209,7 @@ internal fun OndaPlayerSheetOverlays(
                         Row(
                             (if (eIdx == curEpIdx) Modifier.focusRequester(colFocus) else Modifier)
                                 .fillMaxWidth()
-                                .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(11.dp))
+                                .background(if (f) p.pink else if (isCur) p.accent.copy(alpha = 0.20f) else Color(0xFF1C202B), RoundedCornerShape(11.dp))
                                 .border(1.2.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(11.dp))
                                 .onFocusChanged { f = it.isFocused }
                                 .focusable()
@@ -320,7 +320,7 @@ internal fun OndaPlayerSheetOverlays(
                         Row(
                             (if (isCur) Modifier.focusRequester(chFocus) else Modifier)
                                 .fillMaxWidth()
-                                .background(if (f) p.pink else if (isCur) Color(0x33FB7299) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
+                                .background(if (f) p.pink else if (isCur) p.accent.copy(alpha = 0.20f) else Color(0xFF1C202B), RoundedCornerShape(10.dp))
                                 .border(1.dp, if (f) Color.White else if (isCur) p.pink else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
                                 .onFocusChanged { f = it.isFocused }
                                 .focusable()
