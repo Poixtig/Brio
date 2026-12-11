@@ -134,15 +134,15 @@ fun OndaSplashScreen() {
     }
 
     val bgBrush = if (p.isDark) {
-        Brush.radialGradient(
-            colors = listOf(p.accent.copy(alpha = 0.16f), p.background, p.background),
-            radius = 520f
+        Brush.linearGradient(
+            colors = listOf(Color(0xFFD94E78), Color(0xFFB83B64))
         )
     } else {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xFFF6FAFE), p.background, Color(0xFFE9F3FB))
+        Brush.linearGradient(
+            colors = listOf(Color(0xFF1A8EC4), Color(0xFF1271A3))
         )
     }
+    val tvTint = if (p.isDark) Color(0xFFF5ECF0) else Color(0xFFEEF4FA)
 
     Box(Modifier.fillMaxSize().background(bgBrush), contentAlignment = Alignment.Center) {
         Canvas(
@@ -152,17 +152,7 @@ fun OndaSplashScreen() {
                 scaleY = tvScale
             }
         ) {
-            // Subtle breathing ambient halo behind Little-TV
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(p.accent.copy(alpha = if (p.isDark) 0.20f else 0.15f), Color.Transparent),
-                    center = center,
-                    radius = size.minDimension * 0.68f
-                ),
-                radius = size.minDimension * 0.68f,
-                center = center
-            )
-            drawRedrawnLittleTv(p.accent, eyeScaleY = eyeScaleY)
+            drawRedrawnLittleTv(tvTint, eyeScaleY = eyeScaleY)
         }
     }
 }

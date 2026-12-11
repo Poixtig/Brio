@@ -30,9 +30,9 @@ fun Modifier.tvOsGlassSurface(
 ): Modifier {
     val gMode = com.poixtig.onda.ui.theme.LocalOndaGlassMode.current
     if (gMode == com.poixtig.onda.data.prefs.LiquidGlassMode.SOLID) {
-        val solidBg = if (dark) Color(0xFF161820) else Color(0xFFFFFFFF)
+        val solidBg = if (dark) Color(0xFF161820) else Color(0xFFE5ECF3)
         val solidRim = when {
-            focused -> if (dark) Color(0xE6FFFFFF) else Color(0xFF141518)
+            focused -> if (dark) Color(0xE6FFFFFF) else Color(0xFF0095D4)
             dark -> Color(0x38FFFFFF)
             else -> Color(0x28000000)
         }
@@ -51,15 +51,21 @@ fun Modifier.tvOsGlassSurface(
     } else {
         Brush.verticalGradient(
             listOf(
-                Color(0xFFFFFFFF).copy(alpha = gMode.alphaTopLight),
-                Color(0xFFEEF2F8).copy(alpha = gMode.alphaBottomLight)
+                Color(0xFFE8EEF5).copy(alpha = gMode.alphaTopLight),
+                Color(0xFFD6DFEA).copy(alpha = gMode.alphaBottomLight)
             )
         )
     }
     val rimBrush = if (focused) {
-        Brush.linearGradient(
-            colors = listOf(Color(0xF2FFFFFF), Color(0x55FFFFFF), Color(0xB8FFFFFF))
-        )
+        if (dark) {
+            Brush.linearGradient(
+                colors = listOf(Color(0xE8FFFFFF), Color(0x50FFFFFF), Color(0xA8FFFFFF))
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(Color(0xCC0095D4), Color(0x550095D4), Color(0xAA0095D4))
+            )
+        }
     } else if (dark) {
         Brush.linearGradient(
             colors = listOf(
@@ -90,7 +96,7 @@ fun Modifier.tvOsGlassSurface(
                 Modifier.drawWithCache {
                     val topSheen = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (dark) (if (focused) 0.18f else 0.11f) else 0.30f),
+                            Color.White.copy(alpha = if (dark) (if (focused) 0.18f else 0.11f) else 0.14f),
                             Color.Transparent
                         ),
                         startY = 0f,
@@ -99,7 +105,7 @@ fun Modifier.tvOsGlassSurface(
                     val bottomCaustic = Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = if (dark) 0.06f else 0.12f)
+                            Color.White.copy(alpha = if (dark) 0.06f else 0.06f)
                         ),
                         startY = (size.height * 0.78f).coerceAtLeast(0f),
                         endY = size.height

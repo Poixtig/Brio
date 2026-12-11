@@ -477,7 +477,7 @@ fun OndaSearchOverlay(
                     Spacer(Modifier.height(12.dp))
                     val qr = lanSearchQr
                     if (qr != null) {
-                        Box(Modifier.size(164.dp).background(Color.White, RoundedCornerShape(14.dp)).padding(8.dp)) {
+                        Box(Modifier.size(164.dp).background(Color(0xFFE8EDF2), RoundedCornerShape(14.dp)).padding(8.dp)) {
                             Image(bitmap = qr, contentDescription = "扫码搜索", modifier = Modifier.fillMaxSize())
                         }
                         Spacer(Modifier.height(10.dp))

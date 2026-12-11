@@ -28,20 +28,20 @@ data class OndaPalette(
 
 val OndaLightPalette = OndaPalette(
     isDark = false,
-    background = Color(0xFFF2F5FA),
-    surface = Color(0xFFFAFAFD),
-    surfaceElevated = Color(0xFFE7EEF6),
-    glassNav = Color(0xEBFFFFFF),
-    pink = Color(0xFF00AEEC),
-    blue = Color(0xFF00AEEC),
-    accent = Color(0xFF00AEEC),
-    accentText = Color(0xFF008AC5),
+    background = Color(0xFFDDE4EC),
+    surface = Color(0xFFE7EDF4),
+    surfaceElevated = Color(0xFFCFD9E5),
+    glassNav = Color(0xE8E2E8F0),
+    pink = Color(0xFF0095D4),
+    blue = Color(0xFF0095D4),
+    accent = Color(0xFF0095D4),
+    accentText = Color(0xFF007AB3),
     warning = Color(0xFFD97706),
-    textPrimary = Color(0xFF14171D),
-    textSecondary = Color(0xFF4B5563),
-    border = Color(0x16000000),
-    focusFill = Color(0xFF00AEEC),
-    focusText = Color(0xFFFFFFFF)
+    textPrimary = Color(0xFF161B22),
+    textSecondary = Color(0xFF465160),
+    border = Color(0x1C000000),
+    focusFill = Color(0xFF0095D4),
+    focusText = Color(0xFFF2F6FA)
 )
 
 val OndaDarkPalette = OndaPalette(

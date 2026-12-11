@@ -181,7 +181,7 @@ internal fun OndaTvKeyboardPanel(
                 var boxFocused by remember { mutableStateOf(false) }
                 Box(
                     Modifier.fillMaxWidth()
-                        .background(if (boxFocused) Color.White else if (p.isDark) Color(0x16FFFFFF) else p.surfaceElevated, RoundedCornerShape(12.dp))
+                        .background(if (boxFocused) (if (p.isDark) Color(0xFFEBEBF0) else p.accent) else if (p.isDark) Color(0x16FFFFFF) else p.surfaceElevated, RoundedCornerShape(12.dp))
                         .onFocusChanged { boxFocused = it.isFocused }
                         .focusable()
                         .onPreviewKeyEvent { ev ->
@@ -193,7 +193,7 @@ internal fun OndaTvKeyboardPanel(
                 ) {
                     Text(
                         text = if (query.isBlank()) "输首字母如 FRXXZ 或右侧扫码" else query,
-                        color = if (boxFocused) Color(0xFF0E1015) else if (query.isBlank()) p.textSecondary else p.textPrimary,
+                        color = if (boxFocused) (if (p.isDark) Color(0xFF0E1015) else p.focusText) else if (query.isBlank()) p.textSecondary else p.textPrimary,
                         fontSize = 13.5.sp,
                         fontWeight = if (query.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
@@ -387,7 +387,7 @@ internal fun OndaTvKeyboardPanel(
 @Composable
 private fun OndaWheelBubble(letter: String) {
     Box(
-        Modifier.size(46.dp).shadow(6.dp, RoundedCornerShape(12.dp)).background(Color.White, RoundedCornerShape(12.dp)),
+        Modifier.size(46.dp).shadow(6.dp, RoundedCornerShape(12.dp)).background(Color(0xFFEBEFF5), RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center
     ) {
         Text(letter, color = Color(0xFF0E1015), fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -414,7 +414,7 @@ private fun OndaTvOsKeyCap(
         modifier = modifier.height(height)
             .graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(10.dp))
-            .background(if (focused) Color.White else if (isDark) Color(0x16FFFFFF) else Color(0x14000000), RoundedCornerShape(10.dp))
+            .background(if (focused) (if (isDark) Color(0xFFEBEBF0) else Color(0xFF0095D4)) else if (isDark) Color(0x16FFFFFF) else Color(0x14000000), RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -426,14 +426,14 @@ private fun OndaTvOsKeyCap(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(
                 primary,
-                color = if (focused) Color(0xFF0E1015) else if (isDark) Color.White else Color(0xFF141518),
+                color = if (focused) (if (isDark) Color(0xFF0E1015) else Color(0xFFF2F6FA)) else if (isDark) Color.White else Color(0xFF161B22),
                 fontSize = if (secondary.isNotBlank()) 15.sp else 13.5.sp,
                 fontWeight = FontWeight.Bold
             )
             if (secondary.isNotBlank()) {
                 Text(
                     secondary,
-                    color = if (focused) Color(0xFF4A5060) else if (isDark) Color(0x88FFFFFF) else Color(0x88141518),
+                    color = if (focused) (if (isDark) Color(0xFF4A5060) else Color(0xCCF2F6FA)) else if (isDark) Color(0x88FFFFFF) else Color(0x88161B22),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -455,7 +455,7 @@ private fun OndaCandidateChip(word: String, isDark: Boolean, onClick: () -> Unit
         Modifier
             .graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 8.dp else 0.dp, RoundedCornerShape(999.dp))
-            .background(if (focused) Color.White else if (isDark) Color(0x24FFFFFF) else Color(0x18000000), RoundedCornerShape(999.dp))
+            .background(if (focused) (if (isDark) Color(0xFFEBEBF0) else Color(0xFF0095D4)) else if (isDark) Color(0x24FFFFFF) else Color(0x18000000), RoundedCornerShape(999.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -467,7 +467,7 @@ private fun OndaCandidateChip(word: String, isDark: Boolean, onClick: () -> Unit
     ) {
         Text(
             word,
-            color = if (focused) Color(0xFF0E1015) else if (isDark) Color.White else Color(0xFF141518),
+            color = if (focused) (if (isDark) Color(0xFF0E1015) else Color(0xFFF2F6FA)) else if (isDark) Color.White else Color(0xFF161B22),
             fontSize = 13.sp,
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1

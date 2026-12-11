@@ -82,7 +82,7 @@ fun OndaQrLoginDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text("哔哩哔哩扫码登录", color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Box(Modifier.size(210.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(210.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFE8EDF2)), contentAlignment = Alignment.Center) {
                 qrImg?.let { Image(it, contentDescription = null, modifier = Modifier.size(196.dp)) }
                     ?: Text("加载中...", color = Color.DarkGray, fontSize = 13.sp)
             }

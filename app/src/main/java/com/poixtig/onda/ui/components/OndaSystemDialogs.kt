@@ -369,7 +369,7 @@ private fun OndaLogExportModal(
 
             Box(
                 Modifier.size(210.dp)
-                    .background(Color.White, RoundedCornerShape(16.dp))
+                    .background(Color(0xFFE8EDF2), RoundedCornerShape(16.dp))
                     .border(1.dp, p.border, RoundedCornerShape(16.dp))
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
